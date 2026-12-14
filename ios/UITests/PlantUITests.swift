@@ -45,3 +45,48 @@ final class PlantUITests: XCTestCase {
     tap(app.buttons["English"])
   }
 }
+
+extension PlantUITests {
+  func testResultActions() {
+    continueAfterFailure = false
+    let app = XCUIApplication()
+    func check(
+      _ state: String, _ title: String, garden: Bool, frontier: Bool? = nil, upgrade: Bool = false
+    ) {
+      app.launchArguments = [
+        "-UITest", "-" + state, "-AppleLanguages", "(en)", "-AppleLocale", "en_US",
+      ]
+      if frontier == true { app.launchArguments.append("-frontier") }
+      app.launch()
+      defer { app.terminate() }
+      XCTAssertTrue(app.tabBars.buttons["Scan"].waitForExistence(timeout: 10))
+      app.tabBars.buttons["Scan"].tap()
+      app.buttons["demoScan"].tap()
+      let verdict = app.descendants(matching: .any)["verdict"].firstMatch
+      XCTAssertTrue(verdict.waitForExistence(timeout: 8))
+      XCTAssertTrue(verdict.label.contains(title), verdict.label)
+      XCTAssertEqual(app.buttons["assign"].exists, garden)
+      XCTAssertEqual(app.buttons["improve"].exists, upgrade)
+      XCTAssertEqual(app.buttons["frontier"].exists, frontier != nil)
+      if let frontier {
+        XCTAssertEqual(app.buttons["frontier"].isEnabled, frontier)
+        XCTAssertEqual(app.staticTexts["The larger model is unavailable."].exists, !frontier)
+      }
+      if !garden && !upgrade {
+        XCTAssertFalse(app.staticTexts["Care plan"].exists)
+        XCTAssertFalse(app.staticTexts["Keep the foliage dry."].exists)
+      }
+      let attachment = XCTAttachment(screenshot: app.screenshot())
+      attachment.name = state + (frontier == true ? "-available" : "")
+      attachment.lifetime = .keepAlways
+      add(attachment)
+    }
+    check("healthy", "Healthy", garden: true)
+    check("nonplant", "Not a plant", garden: false)
+    check("blur", "Blurry photo", garden: false)
+    check("ood", "Inconclusive result", garden: false, frontier: false)
+    check("offline", "Leaf spot", garden: false, upgrade: true)
+    check("uncertain", "Leaf spot", garden: true, frontier: false)
+    check("uncertain", "Leaf spot", garden: true, frontier: true)
+  }
+}

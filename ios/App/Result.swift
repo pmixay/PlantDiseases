@@ -74,6 +74,7 @@ struct ResultView: View {
               await s.analyze(data, family: d.offline ? "gamma" : "frontier", allowFallback: false)
             }
           }.buttonStyle(.bordered).disabled(!d.offline && !s.frontier)
+            .accessibilityIdentifier(d.offline ? "improve" : "frontier")
           if !d.offline && !s.frontier {
             Text(s.t("The larger model is unavailable.", "Большая модель недоступна.")).font(
               .footnote)

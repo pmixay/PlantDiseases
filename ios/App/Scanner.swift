@@ -86,10 +86,27 @@ struct ScannerView: View {
               if let photo = UIImage(named: "leaf_spot.jpg"),
                 let data = photo.jpegData(compressionQuality: 0.9)
               {
-                let example = Diagnosis(
+                var example = Diagnosis(
                   class_name: "leaf_spot", disease_name: "Leaf spot",
                   disease_name_ru: "Пятнистость листьев", confidence: 0.93,
                   treatment: ["Keep the foliage dry."], family: "gamma")
+                let args = ProcessInfo.processInfo.arguments
+                if args.contains("-healthy") {
+                  example = Diagnosis(class_name: "healthy", confidence: 0.91, is_healthy: true)
+                } else if args.contains("-nonplant") {
+                  example = Diagnosis(class_name: "not_a_plant", abstained: true)
+                } else if args.contains("-blur") {
+                  example = Diagnosis(warnings: ["blurry_image"])
+                } else if args.contains("-ood") {
+                  example.warnings = ["nap_ood_gated"]
+                } else if args.contains("-offline") {
+                  example.warnings = ["offline_aqua"]
+                  example.family = "aqua"
+                } else if args.contains("-uncertain") {
+                  example.confidence = 0.42
+                  example.warnings = ["low_confidence"]
+                  s.frontier = args.contains("-frontier")
+                }
                 do { try s.save(example, jpeg: data) } catch { s.report(error) }
               }
             }.accessibilityIdentifier("demoScan")
