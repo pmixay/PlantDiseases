@@ -386,3 +386,13 @@ final class CareNoticeTests: XCTestCase {
     XCTAssertTrue(RoomPresets.choices(existing: [], russian: true).contains("Гостиная"))
   }
 }
+
+final class CareDaysSinceTests: XCTestCase {
+  func testCountsCalendarDaysNotHours() {
+    let c = testCalendar("Europe/Moscow")
+    let now = at(c, 2026, 8, 10, 0, 30)
+    XCTAssertEqual(CareText.daysSince(at(c, 2026, 8, 9, 23, 50), now: now, calendar: c), 1)
+    XCTAssertEqual(CareText.daysSince(at(c, 2026, 8, 10, 0, 5), now: now, calendar: c), 0)
+    XCTAssertEqual(CareText.daysSince(at(c, 2026, 8, 12, 9), now: now, calendar: c), -2)
+  }
+}

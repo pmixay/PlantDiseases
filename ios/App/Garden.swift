@@ -1,22 +1,23 @@
 import SwiftUI
 
+/// The Home tab: what needs care today, the ways into a check, and the scan history.
 struct Home: View {
   @EnvironmentObject var s: Store
+  @State private var deleting: Scan?
+
   var body: some View {
     List {
       Section {
+        HomeHeader()
         Button {
           s.tab = 2
         } label: {
-          HStack {
-            VStack(alignment: .leading, spacing: 8) {
-              Text(s.t("Check a leaf", "Проверить лист")).font(.title2.bold())
-              Text(s.t("Camera or photo library", "Камера или галерея")).font(.subheadline)
-            }
-            Spacer()
-            Image(systemName: "viewfinder").font(.largeTitle)
-          }.padding(.vertical, 16)
-        }.listRowBackground(soft)
+          Label(s.t("Check a leaf", "Проверить лист"), systemImage: "viewfinder")
+            .frame(maxWidth: .infinity)
+        }.glassButton(prominent: true).controlSize(.large)
+      }.listRowBackground(Color.clear).listRowSeparator(.hidden)
+      HomeCare()
+      Section {
         if let content = AndroidContent.bundled {
           NavigationLink {
             Symptoms(content: content)
@@ -31,20 +32,79 @@ struct Home: View {
           Label(s.t("Disease guide", "Справочник болезней"), systemImage: "book")
         }
       }
-      Section(s.t("Scan history", "История анализов")) {
-        if s.garden.scans.isEmpty {
-          Text(s.t("Your first result will appear here.", "Здесь появится первый результат."))
-            .foregroundStyle(.secondary)
-        }
-        ForEach(s.garden.scans) { scan in ScanRow(scan: scan) }
-          .onDelete { indices in
-            let files = indices.map { s.photo(s.garden.scans[$0]) }
-            if s.update({ $0.scans.remove(atOffsets: indices) }) {
-              files.forEach { try? FileManager.default.removeItem(at: $0) }
-            }
-          }
+      history
+    }
+    .navigationTitle("PlantDiseases")
+    .confirmationDialog(
+      s.t("Delete this scan?", "Удалить этот анализ?"),
+      isPresented: Binding(get: { deleting != nil }, set: { if !$0 { deleting = nil } }),
+      titleVisibility: .visible
+    ) {
+      Button(s.t("Delete", "Удалить"), role: .destructive) {
+        if let scan = deleting { remove(scan) }
+        deleting = nil
       }
-    }.navigationTitle("PlantDiseases")
+    }
+  }
+
+  var history: some View {
+    Section(s.t("Scan history", "История анализов")) {
+      if s.garden.scans.isEmpty {
+        Text(s.t("Your first result will appear here.", "Здесь появится первый результат."))
+      }
+      ForEach(s.garden.scans) { scan in
+        ScanRow(scan: scan).swipeActions {
+          Button(role: .destructive) {
+            deleting = scan
+          } label: {
+            Label(s.t("Delete", "Удалить"), systemImage: "trash")
+          }
+        }
+      }
+    }
+  }
+
+  func remove(_ scan: Scan) {
+    let file = s.photo(scan)
+    if s.update({ garden in garden.scans.removeAll { $0.id == scan.id } }) {
+      try? FileManager.default.removeItem(at: file)
+    }
+  }
+}
+
+/// A greeting and one line about the garden.
+struct HomeHeader: View {
+  @EnvironmentObject var s: Store
+  var body: some View {
+    let hour = Calendar.current.component(.hour, from: Date())
+    let open = CareDay(s.garden, date: Date(), russian: s.russian).openCount
+    VStack(alignment: .leading, spacing: 4) {
+      Text(CareText.greeting(hour: hour, russian: s.russian)).font(.title2.bold())
+      Text(line(open))
+    }.frame(maxWidth: .infinity, alignment: .leading)
+  }
+
+  func line(_ open: Int) -> String {
+    if s.garden.plants.isEmpty {
+      return s.t(
+        "Add a plant to see its care here.", "Добавьте растение, чтобы видеть уход здесь.")
+    }
+    if open == 0 { return s.t("Nothing needs care today.", "Сегодня уход не нужен.") }
+    return s.t(
+      "Today: \(CareText.tasks(open, russian: false))", "Сегодня: \(CareText.tasks(open, russian: true))")
+  }
+}
+
+/// The work due today (and anything missed), with the done buttons.
+struct HomeCare: View {
+  @EnvironmentObject var s: Store
+  var body: some View {
+    let today = CareDay(s.garden, date: Date(), russian: s.russian)
+    if today.openCount > 0 {
+      Section(s.t("Do today", "На сегодня")) {
+        CareTasks(day: today, today: true)
+      }
+    }
   }
 }
 
@@ -60,13 +120,16 @@ struct ScanRow: View {
           Image(uiImage: image).resizable().scaledToFill().frame(width: 64, height: 64).clipShape(
             RoundedRectangle(cornerRadius: 12))
         }
-        VStack(alignment: .leading) {
+        VStack(alignment: .leading, spacing: 2) {
           Text(scan.result.title(s.russian)).bold()
-          Text(scan.date, style: .date).font(.caption).foregroundStyle(.secondary)
+          if let plant = scan.plantID.flatMap({ s.garden.plant($0) }) {
+            Text(plant.name).font(.caption.bold())
+          }
+          Text(scan.date, style: .date).font(.caption.bold())
         }
         Spacer()
         Image(systemName: "chevron.right").font(.caption)
-      }
+      }.foregroundStyle(.primary)
     }.buttonStyle(.plain)
   }
 }
@@ -82,46 +145,55 @@ struct CalendarLink: View {
   }
 }
 
+/// The Garden tab: plants by room with what is due, search once the list is long.
 struct GardenView: View {
   @EnvironmentObject var s: Store
-  var rooms: [String] { Set(s.garden.plants.map(\.room)).sorted() }
+  @State private var query = ""
+  static let searchFrom = 8
+
+  var plants: [Plant] { query.isEmpty ? s.garden.plants : s.garden.plants(matching: query) }
+
   var body: some View {
-    List {
-      let today = CareDay(s.garden, date: Date())
-      let count = s.garden.plants.count
-      let scans = s.garden.scans.count
-      Text(s.t("\(count) plants • \(scans) scans", "Растений: \(count) • Снимков: \(scans)"))
-        .font(.subheadline).foregroundStyle(.secondary).listRowBackground(Color.clear)
-      CalendarLink()
-      if today.state == .overdue || today.state == .pending {
-        Section(s.t("Do today", "На сегодня")) {
-          CareTasks(day: today, today: true)
-        }
+    Group {
+      if s.garden.plants.isEmpty {
+        empty
+      } else {
+        list
       }
-      ForEach(rooms, id: \.self) { room in
-        Section(room.isEmpty ? s.t("Unassigned", "Без комнаты") : room) {
-          ForEach(s.garden.plants.filter { $0.room == room }) { plant in
-            NavigationLink {
-              PlantEditor(plant: plant)
-            } label: {
-              HStack {
-                if let last = s.garden.scans.first(where: { $0.plantID == plant.id }),
-                  let image = s.image(last)
-                {
-                  Image(uiImage: image).resizable().scaledToFill().frame(width: 48, height: 48)
-                    .clipShape(RoundedRectangle(cornerRadius: 12))
-                } else {
-                  Image(systemName: "leaf.fill").foregroundStyle(leaf).padding(10).background(
-                    soft, in: Circle())
-                }
-                VStack(alignment: .leading) {
-                  Text(plant.name).bold()
-                  Text(plant.species).font(.caption)
-                }
-                Spacer()
-                if let score = s.garden.health(plant.id).score { Text("\(score)%") }
-              }
-            }.accessibilityIdentifier("plant." + plant.name)
+    }
+    .navigationTitle(s.t("My Garden", "Мой сад"))
+    .modifier(LongListSearch(enabled: s.garden.plants.count >= Self.searchFrom, text: $query))
+  }
+
+  var empty: some View {
+    ContentUnavailableView {
+      Label(s.t("Your garden is ready", "Ваш сад готов"), systemImage: "leaf")
+    } description: {
+      Text(
+        s.t(
+          "Add your first plant to keep scans, care notes and watering history together.",
+          "Добавьте первое растение, чтобы хранить сканы, заметки и полив вместе."))
+    } actions: {
+      NavigationLink {
+        PlantEditor(plant: Plant(name: ""))
+      } label: {
+        Text(s.t("Add your first plant", "Добавить первое растение"))
+      }.glassButton(prominent: true).accessibilityIdentifier("addPlant")
+    }
+  }
+
+  var list: some View {
+    List {
+      summary
+      CalendarLink()
+      HomeCare()
+      if plants.isEmpty {
+        ContentUnavailableView.search(text: query)
+      }
+      ForEach(Garden.groups(plants)) { group in
+        Section(group.room.isEmpty ? s.t("Unassigned", "Без комнаты") : group.room) {
+          ForEach(group.plantIDs, id: \.self) { id in
+            if let plant = s.garden.plant(id) { GardenRow(plant: plant) }
           }
         }
       }
@@ -130,108 +202,73 @@ struct GardenView: View {
       } label: {
         Label(s.t("Add plant", "Добавить растение"), systemImage: "plus")
       }.accessibilityIdentifier("addPlant")
-    }.navigationTitle(s.t("My Garden", "Мой сад"))
+    }
+  }
+
+  var summary: some View {
+    let plants = CareText.plants(s.garden.plants.count, russian: s.russian)
+    let scans = CareText.scans(s.garden.scans.count, russian: s.russian)
+    return Text(plants + ", " + scans).font(.subheadline).listRowBackground(Color.clear)
   }
 }
 
-struct PlantEditor: View {
+/// `.searchable` only when the list is long enough to need it.
+struct LongListSearch: ViewModifier {
+  let enabled: Bool
+  @Binding var text: String
   @EnvironmentObject var s: Store
-  @Environment(\.dismiss) var dismiss
-  @State var plant: Plant
-  var scanID: UUID? = nil
-  @State private var confirm = false
-  var existing: Bool { s.garden.plants.contains { $0.id == plant.id } }
+  func body(content: Content) -> some View {
+    if enabled {
+      content.searchable(
+        text: $text, prompt: s.t("Search plants", "Поиск растений"))
+    } else {
+      content
+    }
+  }
+}
+
+struct GardenRow: View {
+  @EnvironmentObject var s: Store
+  let plant: Plant
 
   var body: some View {
-    Form {
-      Section {
-        TextField(s.t("Name", "Название"), text: $plant.name).accessibilityIdentifier("plantName")
-        TextField(s.t("Species", "Вид"), text: $plant.species)
-        TextField(s.t("Room", "Комната"), text: $plant.room)
-        TextField(s.t("Notes", "Заметки"), text: $plant.notes, axis: .vertical)
-      }
-      Section(s.t("Watering", "Полив")) {
-        Stepper(
-          s.t("Every \(plant.interval) days", "Каждые \(plant.interval) дн."),
-          value: $plant.interval, in: 1...180)
-        DatePicker(
-          s.t("Last watered", "Последний полив"), selection: $plant.lastWatered, in: ...Date(),
-          displayedComponents: .date)
-        LabeledContent(s.t("Next watering", "Следующий полив")) {
-          Text(plant.nextWatering(), style: .date)
+    NavigationLink {
+      PlantDetail(plantID: plant.id)
+    } label: {
+      HStack(spacing: 12) {
+        thumb
+        VStack(alignment: .leading, spacing: 2) {
+          Text(plant.name).bold()
+          if !plant.species.isEmpty { Text(plant.species).font(.caption.bold()) }
+          if let line = next { Text(line).font(.caption.bold()) }
         }
-        Toggle(
-          s.t("Remind me at 9 AM", "Напомнить в 9 утра"),
-          isOn: Binding(
-            get: { plant.wateringReminder == true }, set: { plant.wateringReminder = $0 }
-          ))
-      }
-      Button(s.t("Save", "Сохранить")) {
-        plant.name = plant.name.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !plant.name.isEmpty else { return }
-        if s.update({ garden in
-          if let i = garden.plants.firstIndex(where: { $0.id == plant.id }) {
-            let treatment = garden.plants[i].treatment
-            garden.plants[i] = plant
-            garden.plants[i].treatment = treatment
-          } else {
-            garden.plants.append(plant)
-          }
-          if let scanID, let i = garden.scans.firstIndex(where: { $0.id == scanID }) {
-            garden.scans[i].plantID = plant.id
-          }
-        }) {
-          s.scheduleWatering(plant.id)
-          if scanID != nil {
-            s.selected = nil
-            s.tab = 3
-          }
-          dismiss()
-        }
-      }.accessibilityIdentifier("savePlant").disabled(
-        plant.name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
-      if existing {
-        let scans = s.garden.scans.filter { $0.plantID == plant.id }.sorted { $0.date > $1.date }
-        TreatmentSection(plantID: plant.id, scans: scans)
-        let health = s.garden.health(plant.id)
-        Section(s.t("Health", "Здоровье")) {
-          let labels = [
-            "healthy": "Здоровое", "watch": "Наблюдать", "poor": "Плохое состояние",
-            "unknown": "Мало данных", "treatment": "На лечении", "recovering": "Восстанавливается",
-          ]
-          Label(
-            s.t(health.status.rawValue.capitalized, labels[health.status.rawValue] ?? "—"),
-            systemImage: "heart")
-          if let score = health.score { ProgressView(value: Double(score), total: 100) }
-          if scans.count >= 2, let first = scans.last, let latest = scans.first {
-            NavigationLink {
-              ComparePhotos(before: first, after: latest)
-            } label: {
-              Label(
-                s.t("Compare first and latest photos", "Сравнить первый и последний снимки"),
-                systemImage: "rectangle.split.2x1")
-            }
-          }
-          ForEach(scans) { scan in ScanRow(scan: scan) }
-        }
-        Button(s.t("Delete plant", "Удалить растение"), role: .destructive) { confirm = true }
+        Spacer()
+        if let score = s.garden.health(plant.id).score { Chip(text: "\(score)%", icon: "heart") }
       }
     }
-    .navigationTitle(existing ? plant.name : s.t("Add plant", "Добавить растение"))
-    .navigationBarTitleDisplayMode(.inline)
-    .confirmationDialog(
-      s.t("Delete plant and keep scans?", "Удалить растение и оставить снимки?"),
-      isPresented: $confirm, titleVisibility: .visible
-    ) {
-      Button(s.t("Delete", "Удалить"), role: .destructive) {
-        if s.update({ g in
-          g.plants.removeAll { $0.id == plant.id }
-          for i in g.scans.indices where g.scans[i].plantID == plant.id { g.scans[i].plantID = nil }
-        }) {
-          s.scheduleWatering(plant.id)
-          dismiss()
-        }
-      }
+    .accessibilityIdentifier("plant." + plant.name)
+    .swipeActions(edge: .leading) {
+      Button {
+        if s.update({ $0.markWatered(plant.id) }) { s.scheduleCare(plant.id) }
+      } label: {
+        Label(s.t("Watered", "Полито"), systemImage: "drop")
+      }.tint(leaf)
     }
+  }
+
+  @ViewBuilder var thumb: some View {
+    if let scan = s.garden.scans(of: plant.id).first, let image = s.image(scan) {
+      Image(uiImage: image).resizable().scaledToFill().frame(width: 48, height: 48)
+        .clipShape(RoundedRectangle(cornerRadius: 12))
+    } else {
+      Image(systemName: "leaf.fill").foregroundStyle(leaf).frame(width: 48, height: 48)
+        .background(soft, in: Circle())
+    }
+  }
+
+  var next: String? {
+    guard let item = plant.nextCare() else { return nil }
+    let title = ReminderPresets.preset(forType: item.type).label(ru: s.russian)
+    return CareText.due(title, days: item.days, russian: s.russian)
   }
 }

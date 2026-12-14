@@ -95,4 +95,10 @@ enum CareText {
     if n == 1 { return russian ? "вчера" : "yesterday" }
     return russian ? "\(days(n, russian: true)) назад" : "\(days(n, russian: false)) ago"
   }
+
+  /// Whole calendar days from `date` to `now`: 0 for today, 1 for yesterday, negative for a
+  /// future date.
+  static func daysSince(_ date: Date, now: Date = Date(), calendar: Calendar = .current) -> Int {
+    CareQueue.epochDay(of: now, calendar: calendar) - CareQueue.epochDay(of: date, calendar: calendar)
+  }
 }

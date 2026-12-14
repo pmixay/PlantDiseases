@@ -1,36 +1,66 @@
 import SwiftUI
 
+/// The jobs of one day: open work with a "done" button, finished work, treatment steps.
+/// `today` is true when the day is today or earlier, which is when work can be marked done.
 struct CareTasks: View {
   @EnvironmentObject var s: Store
   let day: CareDay
   let today: Bool
   var body: some View {
-    ForEach(day.watering) { plant in
-      HStack {
-        Label(plant.name, systemImage: "drop")
-        Spacer()
-        if today {
-          Button(s.t("Watered", "Полито")) {
-            if s.update({ g in
-              if let i = g.plants.firstIndex(where: { $0.id == plant.id }) {
-                g.plants[i].lastWatered = Date()
-              }
-            }) {
-              s.scheduleWatering(plant.id)
-            }
-          }
-        } else {
-          Text(s.t("Watering", "Полив"))
-        }
-      }
-    }
+    ForEach(day.jobs) { job in CareJobRow(job: job, canComplete: today) }
     ForEach(day.checks.indices, id: \.self) { i in
       let item = day.checks[i]
-      VStack(alignment: .leading) {
-        Text(item.plant.name).font(.caption).foregroundStyle(.secondary)
+      VStack(alignment: .leading, spacing: 4) {
+        Text(item.plant.name).font(.caption.bold())
         TreatmentRow(plantID: item.plant.id, step: item.step)
       }
     }
+    ForEach(day.finished) { item in
+      Label {
+        VStack(alignment: .leading, spacing: 2) {
+          Text(item.title).strikethrough()
+          Text(item.plant.name).font(.caption.bold())
+        }
+      } icon: {
+        Image(systemName: "checkmark.circle.fill").foregroundStyle(leaf)
+      }
+    }
+  }
+}
+
+struct CareJobRow: View {
+  @EnvironmentObject var s: Store
+  let job: CareDay.Job
+  let canComplete: Bool
+
+  var body: some View {
+    HStack(spacing: 12) {
+      Image(systemName: ReminderPresets.symbol(iconKey: job.type, type: job.type))
+        .foregroundStyle(job.overdue ? danger : leaf).frame(width: 28)
+      VStack(alignment: .leading, spacing: 2) {
+        Text(job.plant.name).bold()
+        Text(job.title)
+        if job.overdue {
+          Chip(text: s.t("Overdue", "Просрочено"), tint: danger)
+        }
+      }
+      Spacer()
+      if canComplete {
+        Button(label) { complete() }.glassButton()
+      }
+    }.accessibilityElement(children: .combine)
+  }
+
+  var label: String {
+    switch job.item {
+    case ReminderPresets.watering: return s.t("Watered", "Полито")
+    case ReminderPresets.fertilize: return s.t("Fed", "Подкормлено")
+    default: return s.t("Done", "Готово")
+    }
+  }
+
+  func complete() {
+    if s.update({ $0.complete(job: job.item, of: job.plant.id) }) { s.scheduleCare(job.plant.id) }
   }
 }
 
@@ -51,6 +81,10 @@ struct CalendarView: View {
     return (-offset..<count).compactMap { calendar.date(byAdding: .day, value: $0, to: first) }
   }
 
+  func care(_ d: Date) -> CareDay {
+    CareDay(s.garden, date: d, calendar: calendar, russian: s.russian)
+  }
+
   func monthButton(_ n: Int) -> some View {
     Button {
       if let next = calendar.date(byAdding: .month, value: n, to: date) { date = next }
@@ -63,7 +97,7 @@ struct CalendarView: View {
   func color(_ state: CareDay.State) -> Color {
     switch state {
     case .empty: return .clear
-    case .overdue: return .red
+    case .overdue: return danger
     case .pending: return .orange
     case .done: return leaf
     }
@@ -82,7 +116,7 @@ struct CalendarView: View {
     if d < first {
       Color.clear.frame(height: 38)
     } else {
-      let state = CareDay(s.garden, date: d, calendar: calendar).state
+      let state = care(d).state
       let selected = calendar.isDate(d, inSameDayAs: date)
       Button {
         date = d
@@ -96,35 +130,42 @@ struct CalendarView: View {
     }
   }
 
+  var grid: some View {
+    VStack(spacing: 10) {
+      HStack {
+        monthButton(-1)
+        Spacer()
+        Text(date, format: .dateTime.month(.wide).year()).font(.headline)
+        Spacer()
+        monthButton(1)
+      }
+      LazyVGrid(
+        columns: Array(repeating: GridItem(.flexible(), spacing: 2), count: 7), spacing: 6
+      ) {
+        ForEach(0..<7, id: \.self) { i in
+          Text(calendar.shortStandaloneWeekdaySymbols[(i + 1) % 7]).font(.caption.bold())
+        }
+        ForEach(dates, id: \.self) { d in cell(d) }
+      }
+      HStack {
+        ForEach([CareDay.State.overdue, .pending, .done], id: \.self) { state in
+          Circle().fill(color(state)).frame(width: 8, height: 8)
+          Text(title(state)).font(.caption.bold())
+        }
+      }
+    }.buttonStyle(.plain).padding(.vertical, 6)
+  }
+
   var body: some View {
-    let day = CareDay(s.garden, date: date, calendar: calendar)
+    let day = care(date)
+    let canComplete = calendar.startOfDay(for: date) <= calendar.startOfDay(for: Date())
     List {
-      VStack(spacing: 10) {
-        HStack {
-          monthButton(-1)
-          Spacer()
-          Text(date, format: .dateTime.month(.wide).year()).font(.headline)
-          Spacer()
-          monthButton(1)
-        }
-        LazyVGrid(
-          columns: Array(repeating: GridItem(.flexible(), spacing: 2), count: 7), spacing: 6
-        ) {
-          ForEach(0..<7, id: \.self) { i in
-            Text(calendar.shortStandaloneWeekdaySymbols[(i + 1) % 7]).font(.caption)
-          }
-          ForEach(dates, id: \.self) { d in cell(d) }
-        }
-        HStack {
-          ForEach([CareDay.State.overdue, .pending, .done], id: \.self) { state in
-            Circle().fill(color(state)).frame(width: 8, height: 8)
-            Text(title(state)).font(.caption)
-          }
-        }
-      }.buttonStyle(.plain).padding(.vertical, 6)
+      grid
       Section {
-        if day.state == .empty { Text(title(.empty)).foregroundStyle(.secondary) }
-        CareTasks(day: day, today: calendar.isDateInToday(date))
+        if day.state == .empty && day.finished.isEmpty {
+          Text(s.t("Nothing planned for this day.", "На этот день ничего не запланировано."))
+        }
+        CareTasks(day: day, today: canComplete)
       } header: {
         Text(date, style: .date)
       }
