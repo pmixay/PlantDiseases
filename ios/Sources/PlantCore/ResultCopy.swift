@@ -169,3 +169,29 @@ enum ResultCopy {
     return words.joined(separator: ", ")
   }
 }
+
+/// The texts of the scanner screen.
+enum ScanCopy {
+  static let blurryTitle = ScanText("Blurry photo, continue anyway?", "Размытое фото. Продолжить?")
+  static let blurryBody = ScanText(
+    "The leaf looks out of focus. The diagnosis may be unreliable.",
+    "Лист выглядит нерезким. Диагноз может быть ненадёжным.")
+  static let blurryContinue = ScanText("Analyze anyway", "Всё равно анализировать")
+  static let blurryRetake = ScanText("Choose another photo", "Выбрать другое фото")
+  static let framingTitle = ScanText("Frame one leaf", "Снимите один лист")
+  static let framingTips = [
+    ScanText("The leaf fills most of the frame", "Лист занимает большую часть кадра"),
+    ScanText("Even daylight, no flash glare", "Ровный дневной свет, без бликов вспышки"),
+    ScanText("Hold steady until the focus locks", "Держите телефон ровно, пока не сработает фокус"),
+  ]
+  static let identifyHint = ScanText(
+    "Not sure what the plant is? The photo is sent to a plant identification service.",
+    "Не знаете, что за растение? Фото отправится сервису определения растений.")
+  static let identifyNotPlant = ScanText(
+    "This does not look like a plant, so no species was searched.",
+    "Это не похоже на растение, поэтому вид не искали.")
+  static let identifyUnavailable = ScanText(
+    "Species identification is not available right now.",
+    "Определение вида сейчас недоступно.")
+  static let analyzing = ScanText("Analyzing…", "Анализируем…")
+}

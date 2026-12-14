@@ -273,6 +273,7 @@ final class ScanFlowTests: XCTestCase {
       "Sources/PlantCore/ResultCopy.swift", "Sources/PlantCore/DoctorChat.swift",
       "Sources/PlantCore/FeedbackFlow.swift", "Sources/PlantCore/ScanProblems.swift",
       "Sources/PlantCore/ScanCarePlan.swift", "Sources/PlantCore/GuideModel.swift",
+      "App/Scanner.swift", "App/Result.swift", "App/Symptoms.swift", "App/Guide.swift", "App/ScanFlow.swift", "App/ScanParts.swift", "App/FeedbackCard.swift", "App/DoctorView.swift", "App/SpeciesDetail.swift", "App/SpeciesInfoCard.swift", "App/PhotoViewer.swift",
     ]
     for file in files {
       guard let text = try? String(contentsOf: root.appendingPathComponent(file), encoding: .utf8)
