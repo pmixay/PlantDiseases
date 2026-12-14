@@ -15,6 +15,8 @@ enum SignInReason: String, Identifiable {
 ///    returns true at once for a member. For a guest it opens the quick sign-in sheet in
 ///    place and returns whether the guest signed in. Never show a toast or push the account
 ///    screen instead;
+///  - `tier` is the member's plan (a guest is `.free`). Screens only hide or show with it:
+///    the server decides what a plan may do;
 ///  - a sheet or full-screen cover that offers member-only actions applies `.signInGate()`
 ///    to its root, so the quick sign-in sheet can open above it;
 ///  - requests built with `API.request` and sent with `API.send` / `API.fetch` carry the
@@ -26,7 +28,15 @@ final class Session: ObservableObject {
     var nickname: String
   }
 
+  /// Plans in rising order, as the account service names them.
+  enum Tier: String, Comparable {
+    case free, plus, pro
+    static func < (a: Tier, b: Tier) -> Bool { a.rank < b.rank }
+    private var rank: Int { self == .free ? 0 : self == .plus ? 1 : 2 }
+  }
+
   @Published private(set) var member: Member?
+  @Published private(set) var tier = Tier.free
   /// Non-nil while the quick sign-in sheet is on screen.
   @Published var prompt: SignInReason?
   var signedIn: Bool { member != nil }
