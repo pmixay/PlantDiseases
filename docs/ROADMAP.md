@@ -100,9 +100,15 @@ MobileNetV3-Small. Read "Settled — do not retry" before proposing a lever.
 
 - [ ] **Crop-vs-whole gap.** `served_vote` 0.824 vs 0.865 whole-image; nutrient loses
       most (0.86 → 0.69). Diagnose before treating segmentation as the fix.
-- [ ] **Capacity:** `frontier` (ViT-B/14) or DINOv3 (one run; **check DINOv3's
-      licence**, not DINOv2's Apache-2.0).
-- [ ] **`USE_REGISTERS`** (§4, default `False`): one flag, one run, one paired bootstrap.
+- [ ] **Backbone and resolution.** A CPU screen of frozen features on the v9 supplement
+      (2026-12-14; table, instrument and lever order in the ML skill's
+      `references/lab-notes.md`) ranks the candidates for one-knob GPU runs: 336 px on
+      the current ViT-S/14, SigLIP 2 ViT-B/32 at 256 px for gamma and ViT-B/16 for
+      frontier (both Apache-2.0, both ahead of DINOv2 ViT-B/14), then DINOv3 ViT-S/16
+      (**its own licence**, not DINOv2's Apache-2.0). A screen is a hint, never
+      release evidence: each needs a run with LoRA and the paired bootstrap.
+- [ ] **`USE_REGISTERS`** (§4, default `False`): the same screen shows no gain on frozen
+      features. Lowest priority; one flag, one run if dense features start to matter.
 - [ ] **Domain-robust training objective** stronger than a sampling nudge.
 
 When 2.7.5's successor ships, refresh the README status section and

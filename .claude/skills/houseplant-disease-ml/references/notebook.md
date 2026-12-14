@@ -87,6 +87,10 @@ ships. Order: export → INT8 → drift gate → temperature → conformal → O
   deny-lists first (`data.md`).
 - **Switch backbone family:** `TRAIN_MODE`, or `USE_REGISTERS`. A backbone outside
   DINOv2 means a new `hub_id` path in §4 and a licence check (`lab-notes.md`).
+- **Change input resolution:** `FAMILY_CONFIG[mode]['img_size']` in §1, a multiple of
+  the patch size (14). §4, §6 and the bundle read it as `IMG`, the server reads it
+  from `classes.json`, and the student keeps its own `STUDENT_IMG`. Training memory and
+  serving latency grow with the token count, about 2.25 times from 224 to 336.
 - **Ablation:** one arm differs in one knob, same seed, same corpus, scored with
   `tools/paired_eval.py` then `tools/eval_bootstrap.py`. `TRAIN_AUGMENTATION = 'off'`
   is the wired example and seals its own profile name in `run_manifest.json`.

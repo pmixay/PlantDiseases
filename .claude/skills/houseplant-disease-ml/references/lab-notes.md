@@ -18,12 +18,36 @@ The baseline's accuracy (0.845) matches the notebook's own §3 linear probe, whi
 the one cross-check available.
 
 <!-- screen-table:start -->
-| Arm | Params | Supported macro-F1 | Accuracy | Δ macro-F1 vs baseline [95 % CI] | Licence |
-|---|---|---|---|---|---|
-| DINOv2 ViT-S/14 @224 (gamma today) | 21.6 M | 0.841 | 0.845 | baseline | Apache-2.0 |
-| DINOv2 ViT-S/14 @224, registers | 21.6 M | 0.833 | 0.829 | -0.011 [-0.031, +0.007] | Apache-2.0 |
-| DINOv3 ViT-S/16 @256 | 21.6 M | 0.871 | 0.863 | +0.028 [+0.011, +0.046] | DINOv3 licence |
+| Arm | Params | Supported macro-F1 | Accuracy | Δ macro-F1 vs baseline [95 % CI] | CPU ms per image (1 / 4 threads) | Licence |
+|---|---|---|---|---|---|---|
+| DINOv2 ViT-S/14 @224 (gamma today) | 21.6 M | 0.841 | 0.845 | baseline | 130 / 53 | Apache-2.0 |
+| DINOv2 ViT-S/14 @224, registers | 21.6 M | 0.833 | 0.829 | -0.010 [-0.030, +0.008] | 123 / 46 | Apache-2.0 |
+| DINOv2 ViT-S/14 @336 | 21.8 M | 0.869 | 0.868 | +0.020 [+0.005, +0.035] | 297 / 95 | Apache-2.0 |
+| DINOv2 ViT-B/14 @224 (frontier today) | 85.7 M | 0.862 | 0.859 | +0.021 [+0.003, +0.040] | 412 / 123 | Apache-2.0 |
+| DINOv3 ViT-S/16 @224 | 21.6 M | 0.866 | 0.859 | +0.017 [-0.001, +0.035] | 104 / 45 | DINOv3 licence |
+| DINOv3 ViT-S/16 @256 | 21.6 M | 0.871 | 0.863 | +0.028 [+0.010, +0.046] | 135 / 50 | DINOv3 licence |
+| DINOv3 ViT-S+/16 @224 | 28.7 M | 0.869 | 0.863 | +0.025 [+0.009, +0.042] | 130 / 49 | DINOv3 licence |
+| DINOv3 ViT-B/16 @224 | 85.6 M | 0.886 | 0.875 | +0.041 [+0.024, +0.058] | 344 / 106 | DINOv3 licence |
+| PE-core ViT-S/16 @224 (pooled) | 23.4 M | 0.855 | 0.849 | +0.007 [-0.012, +0.028] | 104 / 42 | Apache-2.0 |
+| SigLIP 2 ViT-B/32 @256 (pooled) | 94.6 M | 0.889 | 0.880 | +0.042 [+0.024, +0.061] | 151 / 50 | Apache-2.0 |
+| SigLIP 2 ViT-B/16 @224 (pooled) | 92.9 M | 0.910 | 0.899 | +0.063 [+0.045, +0.081] | 341 / 104 | Apache-2.0 |
+| RepViT-M1 @224 | 4.7 M | 0.800 | 0.792 | -0.033 [-0.055, -0.013] | 54 / 27 | Apache-2.0 |
+| EfficientViT-B0 @224 | 2.1 M | 0.783 | 0.777 | -0.060 [-0.083, -0.039] | 11 / 10 | Apache-2.0 |
+| MobileNetV3-Small @224 (the student's backbone) | 1.5 M | 0.783 | 0.781 | -0.063 [-0.085, -0.040] | 6.5 / 5.8 | Apache-2.0 |
+| MobileNetV4-Conv-Small @224 | 2.5 M | 0.782 | 0.776 | -0.072 [-0.095, -0.049] | 11 / 8.4 | Apache-2.0 |
 <!-- screen-table:end -->
+
+How to read it:
+
+- Latency is torch fp32 on this session's CPU, batch 1, random input, median of 15.
+  It ranks arms; it is not the server's number (that is ONNX INT8, see below).
+- "Pooled" arms use the model's own attention-pooled embedding. SigLIP 2 B/16 read
+  from its first token scores 0.554: an attention-pooled model has no usable CLS.
+- The mobile rows are ImageNet features, not a distilled student, so they say which
+  student backbone starts closer, not how a student will score. MobileNetV4 starts
+  no better than MobileNetV3; RepViT-M1 starts 3 points closer at 8 times the cost.
+- All-class disease macro-F1 of the baseline is 0.696 with a 95 % half-width of
+  0.097 (6 pest rows, 2 viral), which is why the table reads the supported classes.
 
 ## Other measurements
 
@@ -31,6 +55,14 @@ the one cross-check available.
   last 8 blocks).** ViT-S/14 @224: about 60 MB per image, 0.94 M trainable of 22.6 M
   parameters. ViT-B/14 @224: about 120 MB per image, 1.87 M trainable of 87.6 M.
   Memory scales with the token count, so 336 px costs about 2.25 times 224 px.
+- **INT8 of the encoder (2026-12-14, ONNX Runtime 1.32 on this CPU, DINOv2 ViT-S/14,
+  the §6 export path, 400 supplement photos).** FP32: 86.6 MB, 116 ms per image on
+  one thread, 41 ms on four. Dynamic INT8 as §6 does it: 22.3 MB, 49 ms and 25 ms,
+  so about 2.4 times faster on one thread and 1.6 times on four. Embedding cosine
+  to FP32: mean 0.980, minimum 0.893; 76 % of photos keep their FP32 nearest
+  neighbour. With `per_channel=True`: same size and speed, mean 0.993, minimum
+  0.980, 85 % keep the neighbour. Quantising MatMul only changes nothing useful.
+  Torch against FP32 ONNX differs by 3e-5 at most.
 - **Temperature fit (2026-12-14, synthetic logits with a known optimum).** The old
   fixed-step `LBFGS(lr=0.05, max_iter=50)` stopped 4.8 % below to 8.1 % above the
   optimal T. With `lr=1.0, max_iter=200, line_search_fn='strong_wolfe'` it matches the
@@ -55,7 +87,7 @@ the one cross-check available.
   CPU latency and ONNX export need measuring first.
 - **Students:** MobileNetV3 and MobileNetV4 timm weights are Apache-2.0.
 - **Other encoders looked at:** SigLIP 2 and Perception Encoder are Apache-2.0; TIPS
-  is Apache-2.0 code with CC-BY-4.0 weights; BioCLIP 2 (MIT) has no small size and is
+  is Apache-2.0 code with its other materials under CC-BY-4.0; BioCLIP 2 (MIT) has no small size and is
   weak on disease benchmarks; RADIO's code is non-commercial.
 
 ## Tooling facts (read 2026-12-14)
@@ -97,14 +129,25 @@ Each is one knob and one GPU run, judged by the paired comparison in `evaluation
 Read `docs/ROADMAP.md` "Settled" first.
 
 <!-- levers:start -->
-1. **DINOv3 ViT-S/16 at 256 px.** The only arm so far whose frozen features beat the
-   baseline outside the interval, at the same token count as ViT-S/14 at 224 px, so
-   serving cost should not change. Costs: the licence above, a new `hub_id` path in
-   §4, and an ONNX export that must pass parity (RoPE buffers are a known drift
-   source).
-2. **`USE_REGISTERS`.** No gain on frozen features here and none in the DINOv2
-   paper's classification numbers. Lowest priority; drop unless dense features start
-   to matter.
+1. **Input 336 px on the current backbone.** +0.020 on frozen features with no new
+   weights, no licence question and one constant (`notebook.md`, "Change input
+   resolution"). Costs about 2.3 times the latency and training memory, so it fits
+   frontier more naturally than gamma.
+2. **SigLIP 2 ViT-B/32 at 256 px as gamma.** +0.042 at the latency of today's
+   ViT-S/14, Apache-2.0. Costs: four times the weights (about 95 MB INT8 instead of
+   22), a timm loader path beside the torch.hub one in §4, and the pooled embedding
+   feeding the head and the OOD bank instead of CLS.
+3. **SigLIP 2 ViT-B/16 at 224 px as frontier.** The strongest arm (+0.063) and ahead
+   of today's frontier backbone (DINOv2 ViT-B/14, +0.021) at lower latency. Same
+   loader and pooling work as item 2, so do them together.
+4. **DINOv3 ViT-S/16 at 256 px.** +0.028 at unchanged cost and size, but under the
+   DINOv3 licence above, with an ONNX export that must pass parity (RoPE buffers are
+   a known drift source). Take it only if items 2 and 3 fail after LoRA.
+5. **Per-channel INT8** (see "Other measurements"). One argument in §6; judge by the
+   existing INT8-versus-FP32 paired comparison.
+6. **`USE_REGISTERS`.** No gain on frozen features here and none in the DINOv2
+   paper's classification numbers. Drop unless dense features start to matter.
+7. **A different student backbone.** Nothing in the screen argues for one.
 <!-- levers:end -->
 
 ## What a GPU run must answer (a CPU cannot)
