@@ -414,8 +414,8 @@ extent; medium/high severity claims require a future severity-labelled target.
 - **Bilingual by contract.** Every diagnosis, caveat and error surface exists
   in EN and RU (`server/diseases_data.py`, `res/values*/strings.xml`) — a
   user must be able to read the uncertainty, not just the label.
-- **User photos feed retraining.** Negative feedback stores the image bytes
-  server-side, content-addressed by SHA-256 (`server/feedback.py`); the data
+- **User photos feed retraining.** With consent, feedback stores the image bytes
+  server-side, content-addressed by SHA-256 (`server/training_store.py`); the data
   loop and its retention rules are in `docs/DATASET_LABELING_PLAN.md`, and
   the user-facing disclosure is the bundled privacy policy.
 - **Provenance is shipped, not remembered.** Seed, hyper-parameters, per-source

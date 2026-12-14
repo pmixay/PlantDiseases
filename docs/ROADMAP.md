@@ -8,8 +8,8 @@ run, with its numbers, lives in `MODEL_HISTORY.md`. Companions: `DATASET_LABELIN
 ★ = needs a human decision or a human-only task. Tiers are in priority order, and so
 are the items inside each tier. Human (★) and code items run in parallel: a code item
 in a lower tier can start while a ★ item above it waits on a person. Code-checkable
-items were re-verified against the tree on 2026-12-07; data and human-task items are
-as last recorded. Line counts are approximate; re-measure before acting on one.
+items were re-verified against the tree on 2026-12-14 (every item below was still
+open); data and human-task items are as last recorded. Line counts are approximate; re-measure before acting on one.
 
 ---
 
@@ -18,11 +18,11 @@ as last recorded. Line counts are approximate; re-measure before acting on one.
 | track | now |
 |---|---|
 | **App** | 1.9 / versionCode 19 on RuStore since 2026-11-22, and it stays the current version for now (no release planned). Later app work waits on the branch for the next release. Free, Plus and Pro are shown, payment stays off (`ProUi.PAYMENTS_OPEN = false`). |
-| **Server** | `main`'s app API and account service have the second-opinion system retired and scan likes, author profiles and scan report/block removed, and following spaces added (74 API operations). For 1.9, which still calls those routes, the reads answer empty (`routes_legacy_app.py`, outside the schema) so its opinion poll stops retrying; the retired writes and profiles answer 404, which 1.9 shows as a failed action. |
+| **Server** | `main`'s app API and account service have the second-opinion system retired and scan likes, author profiles and scan report/block removed, and following spaces added. For 1.9, which still calls those routes, the reads answer empty (`routes_legacy_app.py`, outside the schema) so its opinion poll stops retrying; the retired writes and profiles answer 404, which 1.9 shows as a failed action. |
 | **Model** | 2.7.5 deployed (dataset v8). Weak spot: scorch read as healthy. A statistical tie with 2.7.2 on the shared holdout. |
 | **Accounts backend** | Live on the production VDS under `/id/`; real Yandex flow and deletion verified; privacy policy served at `/privacy.html`; a Telegram alert watches for stuck deletions. No backup job (owner's decision). |
 | **Data** | Supplement v9 is published (Kaggle revision of the same handle, 2026-12-07): 3,910 rows after `filter_supplement`, 214 early-scorch and 118 houseplant `leaf_spot` families agreed by agent review, 77 v8 brown-tip negatives relabelled to scorch, leaf boxes on 419 rows. No model has trained on it yet. Locked test set T and OOD benchmark v3 are specified, not started. |
-| **Code / CI** | `main` is at #190. Work since 2026-11-24 is on `claude/likikikpa` (PR #191, open): OpenRouter replaced by an OpenAI-compatible backend (codex-lb), consented error reports enabled in production, the dataset round tool (`server/tools/dataset_round.py`), the in-app Community Rules accepted at sign-in, a prompt-cache check on the staff panel's Status page, Android UI polish. The server job gates on ruff, mypy (every server module) and pytest; every app response is checked against the app's own models (`tests/app_contract.py`). |
+| **Code / CI** | `main` is at #190. Work since 2026-11-24 is on `claude/likikikpa` (PR #191, open): OpenRouter replaced by an OpenAI-compatible backend (codex-lb), consented error reports enabled in production, the dataset round tool (`server/tools/dataset_round.py`), the in-app Community Rules accepted at sign-in, a prompt-cache check on the staff panel's Status page, the Plus plan and the panel's Subscriptions page, the YooKassa order ledger (merged 2026-12-14, switched off), Android UI polish. Compatibility code for app and server versions before 1.8 was removed on 2026-12-14: the app's database migrations start at schema 5 and the community store upgrades from the 1.8-era server's shape. The server job gates on ruff, mypy (every server module) and pytest; every app response is checked against the app's own models (`tests/app_contract.py`). |
 
 ---
 
@@ -119,14 +119,18 @@ When 2.7.5's successor ships, refresh the README status section and
 ## P4 — Product
 
 - [ ] ★ **Ship email/password sign-in (the next auth item).** The account service
-      is live on production with Yandex Mail, migration `0012`, mailed codes,
-      password reset, encrypted addresses, adding email to a Yandex account or
-      Yandex to an email account, and the 8-character minimum plus 10,000 common
-      passwords check (`account-server/README.md`). Both privacy policies name
-      Yandex Mail and carry the approved deletion wording (2026-11-28). The
-      Android screens are implemented and production builds enable email sign-in
-      by default (can still be disabled with `EMAIL_PASSWORD_AUTH_ENABLED=false`).
-      Left: ship the release APK with email sign-in enabled.
+      has it: Yandex Mail, migration `0012`, mailed codes, password reset, encrypted
+      addresses, adding email to a Yandex account or Yandex to an email account, and
+      the 8-character minimum plus 10,000 common passwords check
+      (`account-server/README.md`). Both privacy policies name Yandex Mail and carry
+      the approved deletion wording (2026-11-28). The Android screens are implemented
+      and production builds enable email sign-in by default (can still be disabled
+      with `EMAIL_PASSWORD_AUTH_ENABLED=false`). Left: (1) confirm the host:
+      `deploy/production-vds/README.md` still says the SMTP rollout was not done
+      there, while this item used to say it was live; do its five steps if not, or
+      correct that README (its step 4 also names revision `0015_plan_grants`, the
+      head is `0016_yookassa_orders`); (2) ship the release APK with email sign-in
+      enabled.
 - [ ] **Staff panel: take down a shared scan.** The command-line moderation tool is
       gone (moderation lives only in the panel), and with it the only way to remove a
       scan from the community map or resolve the scan reports older app versions
@@ -322,7 +326,7 @@ Run-to-run noise is ~2 pp at `SEED=0`; read any single-knob delta inside it as n
 - **Responses are checked against the app, not described in OpenAPI**
   (2026-11-24): `server/tests/app_contract.py` reads the Android DTOs and the
   test client fails any 2xx JSON response from an app route that would not
-  decode in the app (41 routes, every one exercised). No `response_model`:
+  decode in the app (49 routes). No `response_model`:
   FastAPI would validate and filter live responses, so a wrong model becomes a
   production 500 or a silently dropped field.
 - **One JSON library on Android: kotlinx.serialization** (2026-11-24). Gson is
@@ -331,7 +335,7 @@ Run-to-run noise is ~2 pp at `SEED=0`; read any single-knob delta inside it as n
 - **No Compose migration, single `:app` module.**
 - **Stay free and honest.** Calibrated, OOD-aware, offline-capable, privacy-first.
   Diagnosis and Community reading need no account; Community writes need a verified
-  Yandex sign-in (email/password is not in production yet). Posts stay linked to
+  Yandex sign-in (email/password is in no released app yet). Posts stay linked to
   the pseudonymous actor until the account is deleted.
 - **Not planned:** a first-launch intro video; room-level care defaults
   (`RoomEntity.baselineLux` stays unused).
