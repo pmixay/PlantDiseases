@@ -37,10 +37,12 @@ x-account-environment: &account-environment
   EMAIL_CODE_ADDRESS_15M_LIMIT: ${EMAIL_CODE_ADDRESS_15M_LIMIT:-3}
   EMAIL_CODE_ADDRESS_DAILY_LIMIT: ${EMAIL_CODE_ADDRESS_DAILY_LIMIT:-5}
   EMAIL_CODE_GLOBAL_DAILY_LIMIT: ${EMAIL_CODE_GLOBAL_DAILY_LIMIT:-200}
-  # Push wake-ups (FCM). Blank keeps push off: device registration answers 503
-  # and the app keeps its half-hourly check. Set it to the Firebase
-  # service-account key under /run/push-secrets to switch delivery on.
-  FCM_SERVICE_ACCOUNT_FILE: ${FCM_SERVICE_ACCOUNT_FILE:-}
+  # Push wake-ups (FCM): on as soon as the Firebase service-account key is in
+  # PROD_PUSH_SECRETS_DIR under this name (mode 0400, owner uid 10002). Without
+  # the file push stays off with a startup warning: device registration answers
+  # 503 and the app keeps its half-hourly check. FCM_SERVICE_ACCOUNT_FILE= in
+  # the env file (blank) switches push off on purpose.
+  FCM_SERVICE_ACCOUNT_FILE: ${FCM_SERVICE_ACCOUNT_FILE-/run/push-secrets/fcm-service-account.json}
   PROVIDER_HTTP_TIMEOUT_SECONDS: "5"
   ACCOUNT_ROOT_PATH: /id
   ACCOUNT_ISSUER: https://${PROD_PUBLIC_HOST:?Set the public host}/id
@@ -264,8 +266,11 @@ services:
       ACCOUNT_JWKS_URL: http://prod-account-api:8000/.well-known/jwks.json
       ACCOUNT_INTROSPECTION_URL: http://prod-account-api:8000/v1/internal/auth/verify
       INTERNAL_SERVICE_TOKEN_FILE: /run/internal-token/internal.token
-      # The staff panel at /admin/ signs in with the same Yandex app as the phone.
+      # The staff panel at /admin/ is part of this image. It signs in with the
+      # same Yandex app as the phone and reaches the account API at /id/ on the
+      # same public host (ACCOUNT_ROOT_PATH above, the /id/ location in nginx).
       ADMIN_PANEL_YANDEX_CLIENT_ID: ${YANDEX_CLIENT_ID:?Set the Yandex client id}
+      ADMIN_PANEL_ACCOUNT_BASE_PATH: /id
 
       # Behind nginx on the host.
       APP_ROOT_PATH: ""
@@ -292,9 +297,10 @@ services:
       USAGE_METRICS_DB_PATH: /data/usage_metrics.db
       PLANT_PHOTO_CACHE_DIR: /data/plant_photo_cache
       AI_CACHE_DIR: /data/ai_cache
-      # Offline GeoLite2 file for the anonymous country totals, such as
-      # /data/geoip/GeoLite2-City.mmdb. Blank keeps the geo totals off.
-      GEOIP_DB_PATH: ${PROD_GEOIP_DB_PATH:-}
+      # Offline GeoLite2 file for the anonymous country totals (fetched by
+      # tools/fetch_geoip.py). Without the file the totals say "unknown".
+      # PROD_GEOIP_DB_PATH= in the env file (blank) switches the lookup off.
+      GEOIP_DB_PATH: ${PROD_GEOIP_DB_PATH-/data/geoip/GeoLite2-City.mmdb}
 
       # Consented, de-identified scan photos for retraining (server/training_store.py;
       # privacy policy: unreviewed scans kept 90 days, volume capped).
@@ -308,15 +314,23 @@ services:
       # Contact named to Wikimedia in the species lookups and the photo proxy
       # (an e-mail or URL). Blank uses the public address in ACCOUNT_ISSUER.
       SPECIES_INFO_CONTACT: ${PROD_SPECIES_INFO_CONTACT:-}
-      # Keys are mode-0400 files owned by uid 10001 in PROD_APP_SECRETS_DIR, named
-      # here by their path in the container, such as /run/app-secrets/plantnet.key.
-      # A blank PlantNet key file keeps species identification off.
-      PLANTNET_API_KEY_FILE: ${PROD_PLANTNET_KEY_FILE:-}
-      # OpenAI-compatible chat backend for the AI features (a codex-lb gateway).
-      # A blank base URL keeps them off, AI report pre-moderation included.
-      LLM_BASE_URL: ${PROD_LLM_BASE_URL:-}
-      LLM_API_KEY_FILE: ${PROD_LLM_KEY_FILE:-}
+      # Keys are mode-0400 files owned by uid 10001 in PROD_APP_SECRETS_DIR
+      # (mounted at /run/app-secrets). Each integration is on as soon as its
+      # file is there, and reports "not configured" without it.
+      # Species identification (PlantNet).
+      PLANTNET_API_KEY_FILE: ${PROD_PLANTNET_KEY_FILE-/run/app-secrets/plantnet.key}
+      # AI features (Plant Doctor, species content, care-plan polish, the first
+      # look at forum reports): an OpenAI-compatible chat backend, the codex-lb
+      # gateway on this host. A container cannot reach the host's 127.0.0.1, so
+      # codex-lb has to listen on the edge gateway address and have API-key auth
+      # on (deploy/README.md). PROD_LLM_BASE_URL= in the env file (blank)
+      # switches every AI feature off.
+      LLM_BASE_URL: ${PROD_LLM_BASE_URL-http://${PROD_EDGE_GATEWAY}:2455/v1}
+      LLM_API_KEY_FILE: ${PROD_LLM_KEY_FILE-/run/app-secrets/llm.key}
       LLM_MODEL: ${PROD_LLM_MODEL:-gpt-5.6-luna}
+      # The AI takes a first look at every reported post or answer and may only
+      # close a clearly unfounded report (server/moderation_ai.py).
+      MODERATION_AI_ENABLED: "true"
       # Plus and Pro members get a stronger AI Plant Doctor (own model, more
       # reasoning, longer answers). A model the gateway refuses falls back to
       # LLM_MODEL for that turn, so a wrong id degrades, it does not go dark.
