@@ -61,3 +61,17 @@ def test_view_counts_batch(comm):
     assert community_views.view_counts(["s1", "s2", "s3"]) == {"s1": 2, "s2": 1}
 
 
+
+
+def test_recommended_feed_counts_account_views(comm):
+    """The ranked feed's view count (and with it the engagement term of the
+    ranking) counts signed-in viewers, the same number view_counts() gives."""
+    import community_feeds
+
+    _scan(comm, scan_id="s1")
+    community_views.record_views(["s1"], account_actor_id=_actor("v1"))
+    community_views.record_views(["s1"], account_actor_id=_actor("v2"))
+
+    rows = community_feeds.recommended_scans(country="GB", scope="country")
+    assert [row["view_count"] for row in rows] == [2]
+    assert community_views.view_counts(["s1"]) == {"s1": 2}
