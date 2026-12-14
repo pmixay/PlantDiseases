@@ -106,15 +106,17 @@ class EntitlementRepository @Inject constructor(
     }
 
     suspend fun verifyRustorePurchase(
+        expectedSessionId: String,
         productId: String,
         purchaseId: String,
         sandbox: Boolean,
     ): Result<EntitlementSnapshot> {
-        val expectedSessionId = authenticatedSessionId()
-            ?: return Result.failure(AuthenticationRequiredException())
+        if (authenticatedSessionId() != expectedSessionId) {
+            return Result.failure(AuthenticationRequiredException())
+        }
         val previous = sessionState.snapshotFor(expectedSessionId)
             ?.takeUnless { it == EntitlementSnapshot.FREE }
-        return authRepository.authenticatedCall { token ->
+        return authRepository.authenticatedCall(expectedSessionId) { token ->
             accountApi.verifyRustorePurchase(token, productId, purchaseId, sandbox)
         }.map { response -> response.toEntitlementSnapshot() }
             .onSuccess {
@@ -213,6 +215,8 @@ internal fun EntitlementsResponse.toEntitlementSnapshot() = EntitlementSnapshot(
     billingAvailable = billingAvailable,
     billingExternalId = billingExternalId,
     products = products,
+    rustoreRestoreProducts = rustoreRestoreProducts ?: if (billingAvailable) products else emptyList(),
+    rustoreActive = rustoreActive,
     quotaPolicyVersion = quotaPolicyVersion,
     quotas = quotas.associateBy { it.feature },
 )

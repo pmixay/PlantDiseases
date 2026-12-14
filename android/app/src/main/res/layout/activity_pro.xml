@@ -12,7 +12,8 @@
         android:layout_width="match_parent"
         android:layout_height="?attr/actionBarSize"
         android:title="@string/pro_title"
-        app:navigationIcon="@drawable/ic_back" />
+        app:navigationIcon="@drawable/ic_back"
+        app:navigationIconTint="?attr/colorOnSurface" />
 
     <androidx.core.widget.NestedScrollView
         android:id="@+id/pro_scroll"
@@ -424,7 +425,6 @@
                         android:layout_height="wrap_content"
                         android:layout_marginTop="@dimen/space_md"
                         android:fontFamily="sans-serif-black"
-                        android:text="@string/pro_price_loading"
                         android:textColor="@color/primary"
                         android:textSize="24sp" />
                     <com.google.android.material.button.MaterialButton
@@ -574,7 +574,6 @@
                         android:layout_height="wrap_content"
                         android:layout_marginTop="@dimen/space_md"
                         android:fontFamily="sans-serif-black"
-                        android:text="@string/pro_price_loading"
                         android:textColor="@color/primary"
                         android:textSize="24sp" />
                     <com.google.android.material.button.MaterialButton

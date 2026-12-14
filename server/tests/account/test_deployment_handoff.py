@@ -28,7 +28,7 @@ PRODUCTION_COMPOSE = (
     REPOSITORY_ROOT / "deploy" / "production-vds" / "compose.production.yml"
 )
 
-ACCOUNT_SCHEMA_HEAD = "0015_plan_grants"
+ACCOUNT_SCHEMA_HEAD = "0016_yookassa_orders"
 ACCOUNT_TABLES = {
     "account_consents",
     "account_deletion_jobs",
@@ -47,6 +47,8 @@ ACCOUNT_TABLES = {
     "pending_password_credentials",
     "pending_signups",
     "plan_grants",
+    "yookassa_orders",
+    "yookassa_refunds",
     "push_devices",
     "reauth_challenges",
     "refresh_tokens",
@@ -696,14 +698,31 @@ def test_android_ci_signs_with_the_permanent_key_and_proves_it():
         if "uses" in step:
             assert "RELEASE_" not in json.dumps(step)
     names = [step.get("name", "") for step in steps]
+    decode = names.index("Decode the release keystore")
     build = names.index("Build, test and sign (production server, permanent key)")
+    port = names.index("Build and test the YooKassa port")
     verify = names.index("Verify the signing certificate")
     upload = names.index("Upload signed APK (release)")
-    assert build < verify < upload
+    assert decode < build < verify < upload
     assert steps[verify]["env"]["EXPECTED_CERT_SHA256"] == (
         "ef9563c5db397924c1f81239b9ed5fa1e9b233f034ce10eb75f16efd36a26367"
     )
-    assert "if" not in steps[verify] and "if" not in steps[upload]
+    signed_gate = "github.ref_name != 'feature/yookassa-payment-v2'"
+    assert all(steps[index]["if"] == signed_gate for index in (decode, build, verify, upload))
+    assert steps[port]["if"] == "github.ref_name == 'feature/yookassa-payment-v2'"
+    assert "RELEASE_" not in json.dumps(steps[port])
+    assert "assembleDebug" in steps[port]["run"] and "assembleRelease" not in steps[port]["run"]
+    generate_debug = names.index("Generate the YooKassa debug key")
+    verify_debug = names.index("Verify Debug APK uses the runner debug key")
+    upload_debug = names.index("Upload Debug APK for YooKassa V2")
+    assert generate_debug < port < verify_debug < upload_debug
+    assert all(steps[index]["if"] == steps[port]["if"] for index in (generate_debug, verify_debug, upload_debug))
+    store = "$RUNNER_TEMP/plantdiseases-debug.p12"
+    assert all(store in steps[index]["run"] for index in (generate_debug, port, verify_debug))
+    assert "android.injected.signing.store.file" in steps[port]["run"]
+    assert "androiddebugkey" in steps[verify_debug]["run"]
+    assert steps[upload_debug]["with"]["path"] == "android/app/build/outputs/apk/debug/app-debug.apk"
+    assert steps[upload_debug]["with"]["if-no-files-found"] == "error"
     command = steps[build]["run"]
     assert "assembleRelease" in command
     assert "assembleRecoveryProduction" not in command
@@ -727,6 +746,21 @@ def test_account_schema_constants_follow_the_models_and_migrations():
     ).read_text(encoding="utf-8")
     for table in ACCOUNT_TABLES - {"alembic_version"}:
         assert f"('{table}')" in production_roles, table
+
+
+def test_yookassa_runbook_waits_for_both_services_on_release_and_rollback():
+    runbook = (REPOSITORY_ROOT / "docs" / "YOOKASSA_DEPLOYMENT.md").read_text(encoding="utf-8")
+    commands = [line for line in runbook.splitlines() if '"${compose[@]}" up -d' in line]
+    assert len(commands) == 3
+    assert all("--wait --wait-timeout 120" in command for command in commands)
+    assert commands[0].endswith("prod-account-api")
+    assert commands[1].endswith("prod-app-api")
+    assert commands[2].endswith("prod-account-api prod-app-api")
+
+
+def test_subscription_toolbar_uses_themed_navigation_tint():
+    layout = ANDROID_BUILD_GRADLE.parent / "src" / "main" / "res" / "layout" / "activity_pro.xml"
+    assert 'app:navigationIconTint="?attr/colorOnSurface"' in layout.read_text(encoding="utf-8")
 
 
 def test_production_mail_settings_default_to_email_sign_in_off():
