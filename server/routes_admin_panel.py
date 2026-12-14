@@ -3,10 +3,13 @@
 A static React bundle (``admin_panel/``, built from ``admin_web/`` and
 committed) and one config answer. The panel is a client of the existing APIs
 only: it signs in with Yandex ID in the browser, exchanges that token at the
-account service (``/id/v1/auth/yandex/exchange``, same origin in production)
-and then calls the ``/api/community/admin/...`` and ``/api/admin/...`` routes
-with the account access token like the app does. Every permission check stays
-in those routes; this module serves files and grants nothing.
+account service's browser-session routes (``/id/v1/auth/web/...``, same origin
+in production) and then calls the ``/api/community/admin/...`` and
+``/api/admin/...`` routes with the account access token like the app does.
+The account service keeps the refresh token in an HttpOnly, Secure,
+SameSite=Strict cookie scoped to those routes, so staff stay signed in on that
+browser; this server never sees the cookie. Every permission check stays in
+the API routes; this module serves files and grants nothing.
 
 ``ADMIN_PANEL_YANDEX_CLIENT_ID`` is the Yandex OAuth app's client id, the
 same app the Android client uses (the account service only accepts tokens

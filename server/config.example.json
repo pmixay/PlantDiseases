@@ -36,7 +36,7 @@
   },
   "ai": {
     "species_info_contact": "",
-    "_species_info_contact_note": "A URL or e-mail put in the User-Agent of the species-info lookups (Wikipedia, Wikidata, Commons, iNaturalist). Wikimedia throttles anonymous clients first; blank still works.",
+    "_species_info_contact_note": "A URL or e-mail put in the User-Agent of the species-info lookups and the photo proxy (Wikipedia, Wikidata, Commons, iNaturalist). Wikimedia gives a client without a contact a small fraction of the normal allowance, which shows up as species photos that do not load. Blank falls back to the public address in ACCOUNT_ISSUER; an e-mail someone reads is better. The staff panel's Limits page shows which one is in use.",
     "llm_base_url": "",
     "llm_api_key": "",
     "llm_api_key_file": "",

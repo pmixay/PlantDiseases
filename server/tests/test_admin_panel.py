@@ -200,7 +200,7 @@ def test_source_calls_only_routes_that_exist(client):
         else:
             assert any(p.match(path.replace("{}", "x")) for p in patterns), literal
     client_code = CODE["src/api/http.ts"]
-    for path in ("/v1/auth/yandex/exchange", "/v1/auth/refresh", "/v1/auth/logout"):
+    for path in ("/v1/auth/web/yandex/exchange", "/v1/auth/web/refresh", "/v1/auth/web/logout"):
         assert f'"{path}"' in client_code and f'"{path}"' in ACCOUNT_ROUTES
 
 
@@ -225,10 +225,17 @@ def test_panel_is_english_with_plain_punctuation():
 
 def test_session_and_requests_keep_their_guards():
     client_code = CODE["src/api/http.ts"]
-    # The session stays in this tab; no cookie rides along on any request.
-    assert "sessionStorage" in client_code and "localStorage" not in client_code
+    # The refresh token lives in the account service's HttpOnly cookie: the
+    # page never holds it, and only the one call to the account service's
+    # browser-session routes lets a cookie ride along, to this origin alone.
+    assert "refresh_token" not in client_code
+    assert client_code.count('credentials: "same-origin"') == 1
+    assert 'credentials: "include"' not in client_code
     for name, text in CODE.items():
-        assert text.count("fetch(") == text.count('credentials: "omit"'), name
+        cookie_calls = text.count('credentials: "same-origin"') if name == "src/api/http.ts" else 0
+        assert text.count("fetch(") == text.count('credentials: "omit"') + cookie_calls, name
         assert "document.cookie" not in text, name
+    # Tabs take turns rotating the cookie, and a lost reply is replayed.
+    assert "navigator.locks" in client_code and "KEY_ROTATION" in client_code
     signin = CODE["src/api/signin.ts"]
     assert "replaceState" in signin and 'params.get("state") !== expected' in signin

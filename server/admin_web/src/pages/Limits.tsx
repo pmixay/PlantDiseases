@@ -26,9 +26,12 @@ const WINDOW: Record<string, string> = {
   now: "live",
   "5h": "per 5 hours",
   week: "per week",
+  month: "per month",
+  total: "in total",
 };
 
-// Gateway modes (server/ai_services.py gateway_status) as plain words.
+// Live modes as plain words: the chat gateway's (server/ai_services.py
+// gateway_status) and Wikimedia's (server/routes_admin_insights.py).
 const MODE: Record<string, string> = {
   off: "Off",
   serving: "Serving",
@@ -37,6 +40,11 @@ const MODE: Record<string, string> = {
   unreachable: "Not answering",
   rejecting: "Refusing calls",
   idle: "No traffic yet",
+  identified: "Contact set",
+  identified_by_address: "Public address as contact",
+  anonymous: "No contact, lowest rate tier",
+  throttled: "Throttled, backing off",
+  throttled_recently: "Throttled a moment ago",
 };
 
 const SOURCE: Record<string, string> = {
@@ -115,21 +123,30 @@ function ServiceGroup({ service, items }: { service: string; items: LimitItem[] 
   );
 }
 
+/** What a row says when it has no number: the server's reason, never a bare blank. */
+function noFigure(item: LimitItem): string {
+  const reason = item.details?.reason ?? item.details?.note;
+  return typeof reason === "string" && reason ? `No data: ${words(reason).toLowerCase()}` : "No data yet";
+}
+
 function LimitRow({ item }: { item: LimitItem }) {
   const state = STATE[stateOf(item)];
   const metered = item.limit !== null && item.used !== null && item.limit > 0;
   const per = WINDOW[item.window] ?? words(item.window).toLowerCase();
   const mode = typeof item.details?.mode === "string" ? item.details.mode : null;
+  // A backend in use whose usage figures cannot be read: say so in the row,
+  // the reason is in its details (usage note).
+  const bare = item.details?.limit_figures === false && mode !== "off" && mode !== "idle";
   const figures =
     item.kind === "status" && mode
-      ? (MODE[mode] ?? words(mode))
+      ? (MODE[mode] ?? words(mode)) + (bare ? ", no limit figures" : "")
       : item.used !== null && item.limit !== null
       ? `${compact(item.used)} of ${compact(item.limit)} ${item.unit}`
       : item.limit !== null
         ? `${compact(item.limit)} ${item.unit}`
         : item.used !== null
           ? `${compact(item.used)} ${item.unit} used`
-          : "No figure";
+          : noFigure(item);
   const details: [string, React.ReactNode][] = [
     ["Kind", words(item.kind)],
     ["Window", words(per)],
@@ -138,7 +155,11 @@ function LimitRow({ item }: { item: LimitItem }) {
     ...(item.resets_at ? ([["Resets", `${when(item.resets_at)}, ${until(item.resets_at)}`]] as [string, string][]) : []),
     ["Source", SOURCE[item.source] ?? words(item.source)],
     ...(item.updated_at ? ([["Updated", when(item.updated_at)]] as [string, string][]) : []),
-    ...Object.entries(item.details ?? {}).map(([key, value]): [string, string] => [words(key), detailText(value)]),
+    ...Object.entries(item.details ?? {}).map(([key, value]): [string, string] => [
+      words(key),
+      // Detail keys ending in "_at" are epoch seconds.
+      typeof value === "number" && key.endsWith("_at") ? when(value) : detailText(value),
+    ]),
   ];
   return (
     <SlimRow

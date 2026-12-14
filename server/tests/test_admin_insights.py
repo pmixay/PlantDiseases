@@ -296,9 +296,12 @@ def test_limits_registry_has_every_source_with_the_contract_shape(client, staff,
     assert len(items) == len(body["items"])
     for item in body["items"]:
         assert set(item) == _LIMIT_KEYS
-        assert item["kind"] in {"budget", "quota", "rate", "cap", "concurrency", "status"}
+        assert item["kind"] in {
+            "budget", "quota", "rate", "cap", "concurrency", "status", "usage",
+        }
         assert item["window"] in {
             "day", "second", "request", "concurrent", "session", "now", "5h", "week",
+            "month", "total",
         }
         assert item["state"] in {"ok", "warning", "exhausted", "unknown", "disabled", "down"}
         assert item["source"] in {
@@ -308,6 +311,7 @@ def test_limits_registry_has_every_source_with_the_contract_shape(client, staff,
             assert value is None or isinstance(value, (str, int, float, bool))
     for key in (
         "plantnet_attempts", "plantnet_cost", "llm_upstream", "moderation_ai_daily",
+        "wikimedia_identity", "wikimedia_api", "wikimedia_media",
         "ip_daily_analyze",
         "ip_daily_identify", "ip_daily_plantnet", "ip_daily_chat", "ip_daily_care_plan",
         "ip_daily_species_ai", "rate_limit", "abuse_ban", "inference_admission",
@@ -505,6 +509,119 @@ def test_gateway_mode_low_then_exhausted_by_figures(client, staff, ops, monkeypa
     )
     assert component["state"] == "degraded" and component["details"]["mode"] == "exhausted"
     assert "No account has limits left" in component["summary"]
+
+
+def test_key_usage_shows_figures_that_move_with_every_call(client, staff, ops, monkeypatch):
+    """The key's lifetime totals and its own limits are rows of their own: a
+    backend in use always has a figure, whatever the pool section shows."""
+    body = json.loads(json.dumps(_CODEX_USAGE))
+    body["request_count"], body["total_tokens"] = 1234, 5_600_000
+    body["cached_input_tokens"], body["total_cost_usd"] = 4_000_000, 12.3456789
+    body["limits"] = [
+        {"limit_type": "total_tokens", "limit_window": "daily", "max_value": 1_000_000,
+         "current_value": 250_000, "remaining_value": 750_000, "model_filter": None,
+         "reset_at": "2026-12-01T00:00:00Z", "source": "api_key_limit"},
+        {"limit_type": "cost_usd", "limit_window": "monthly", "max_value": 50_000_000,
+         "current_value": 45_000_000, "remaining_value": 5_000_000,
+         "model_filter": "gpt-6.2-terra", "reset_at": "2027-01-01T00:00:00Z",
+         "source": "api_key_limit"},
+    ]
+    _use_gateway(monkeypatch, _JsonResponse(200, body))
+    items = {item["key"]: item for item in _limits(client)["items"]}
+    requests_row = items["llm_key_requests"]
+    assert (requests_row["used"], requests_row["limit"]) == (1234, None)
+    assert requests_row["kind"] == "usage" and requests_row["window"] == "total"
+    tokens = items["llm_key_tokens"]
+    assert tokens["used"] == 5_600_000
+    assert tokens["details"] == {"cached_input_tokens": 4_000_000, "cost_usd": 12.3457}
+    daily = items["llm_key_limit_0"]
+    assert (daily["limit"], daily["used"], daily["remaining"]) == (1_000_000, 250_000, 750_000)
+    assert daily["window"] == "day" and daily["unit"] == "tokens" and daily["state"] == "ok"
+    monthly = items["llm_key_limit_1"]
+    # Cost limits are microdollars on the wire, dollars on the page.
+    assert (monthly["limit"], monthly["used"]) == (50.0, 45.0)
+    assert monthly["window"] == "month" and monthly["state"] == "warning"
+    assert "gpt-6.2-terra" in monthly["name"]
+    assert items["llm_upstream"]["details"]["usage_note"] is None
+    assert items["llm_upstream"]["details"]["limit_figures"] is True
+
+
+def test_pool_rows_come_from_the_aggregate_windows_when_the_pool_share_is_hidden(
+    client, staff, ops, monkeypatch,
+):
+    body = json.loads(json.dumps(_CODEX_USAGE))
+    body["account_pool_usage"] = None
+    # codex-lb repeats the pool's windows in ``limits`` for a key with no limits
+    # of its own: they are the pool rows, not key limits.
+    body["limits"] = body["upstream_limits"]
+    _use_gateway(monkeypatch, _JsonResponse(200, body))
+    items = {item["key"]: item for item in _limits(client)["items"]}
+    primary = items["llm_pool_primary"]
+    assert (primary["limit"], primary["used"], primary["remaining"]) == (100, 96.0, 4.0)
+    assert primary["resets_at"] == 1796068800
+    assert items["llm_pool_secondary"]["used"] == 20.0
+    assert not [key for key in items if key.startswith("llm_key_limit_")]
+    assert items["llm_upstream"]["details"]["mode"] == "low"
+
+
+def test_pool_rows_fall_back_to_the_chat_reply_headers(client, staff, ops, monkeypatch):
+    """The usage route refuses the key (codex-lb needs a valid key there even
+    with key auth off), yet every chat reply carries the pool's used share."""
+    _use_gateway(monkeypatch, _JsonResponse(401, {"error": {"code": "invalid_api_key"}}))
+    monkeypatch.setattr(ai_services, "_upstream_limits", {})
+    reset_at = int(time.time()) + 3600
+    ai_services._record_upstream_limits(_JsonResponse(200, {}, {
+        "x-codex-primary-used-percent": "93.5",
+        "x-codex-primary-window-minutes": "300",
+        "x-codex-primary-reset-at": str(reset_at),
+        "x-codex-secondary-used-percent": "20.0",
+    }))
+    items = {item["key"]: item for item in _limits(client)["items"]}
+    primary = items["llm_pool_primary"]
+    assert (primary["used"], primary["remaining"]) == (93.5, 6.5)
+    assert primary["source"] == "upstream_headers" and primary["resets_at"] == reset_at
+    assert primary["state"] == "warning"
+    assert items["llm_pool_secondary"]["remaining"] == 80.0
+    llm = items["llm_upstream"]
+    assert llm["details"]["mode"] == "low"
+    assert llm["details"]["usage_endpoint"] == "not served (HTTP 401)"
+    assert "needs a valid codex-lb API key" in llm["details"]["usage_note"]
+
+
+def test_usage_note_explains_a_reply_without_figures(client, staff, ops, monkeypatch):
+    _use_gateway(monkeypatch, _JsonResponse(200, {
+        "limits": [], "upstream_limits": [], "account_pool_usage": None,
+    }))
+    llm = {item["key"]: item for item in _limits(client)["items"]}["llm_upstream"]
+    assert "usage sections may be hidden" in llm["details"]["usage_note"]
+    # The status row is told it stands alone, so the page can say so in the row.
+    assert llm["details"]["limit_figures"] is False
+
+
+def test_wikimedia_rows_show_identity_and_a_throttle_in_progress(client, staff, ops, monkeypatch):
+    import wikimedia_http
+
+    monkeypatch.delenv("SPECIES_INFO_CONTACT", raising=False)
+    monkeypatch.delenv("ACCOUNT_ISSUER", raising=False)
+    items = {item["key"]: item for item in _limits(client)["items"]}
+    identity = items["wikimedia_identity"]
+    assert identity["details"]["mode"] == "anonymous" and identity["state"] == "warning"
+    assert items["wikimedia_media"]["details"]["mode"] == "idle"
+
+    monkeypatch.setenv("SPECIES_INFO_CONTACT", "ops@example.org")
+    wikimedia_http.note_ok("https://en.wikipedia.org/api/rest_v1/page/summary/Rosa")
+    wikimedia_http.note_throttled("https://upload.wikimedia.org/a.jpg", 60)
+    items = {item["key"]: item for item in _limits(client)["items"]}
+    assert items["wikimedia_identity"]["details"]["mode"] == "identified"
+    assert items["wikimedia_identity"]["state"] == "ok"
+    api = items["wikimedia_api"]
+    assert api["details"]["mode"] == "serving" and api["state"] == "ok" and api["used"] == 1
+    media = items["wikimedia_media"]
+    assert media["details"]["mode"] == "throttled" and media["state"] == "exhausted"
+    assert media["resets_at"] > media["updated_at"]
+    assert media["details"]["throttled_since_start"] == 1
+    # Counts only: no URL, file or species name leaves the process.
+    assert "a.jpg" not in json.dumps(items) and "Rosa" not in json.dumps(items)
 
 
 def test_gateway_mode_stays_exhausted_after_no_accounts_until_a_reply_works(monkeypatch):

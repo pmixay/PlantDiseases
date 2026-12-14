@@ -343,6 +343,69 @@ def test_call_llm_vision_retries_text_only_when_images_are_refused(monkeypatch):
     assert [p["type"] for p in payloads[1]["messages"][-1]["content"]] == ["text"]
 
 
+def test_a_report_is_judged_over_the_shared_chat_backend(mai, forum, monkeypatch):
+    """Nothing moderation-specific is set, only the chat backend the AI Doctor
+    uses. A report then goes out as one Chat Completions call to that backend,
+    with its key and model, and its reply is booked where the doctor's are."""
+    import requests
+
+    monkeypatch.setattr(mai, "MODEL", "")
+    monkeypatch.setattr(ai_services, "LLM_API_KEY", "sk-clb-test")
+    monkeypatch.setattr(ai_services, "LLM_MODEL", "gpt-test-served")
+    monkeypatch.setattr(ai_services, "_upstream_limits", {})
+    calls = []
+
+    class _Resp:
+        status_code = 200
+        text = ""
+        headers = {"x-codex-primary-used-percent": "37"}
+
+        def raise_for_status(self):
+            return None
+
+        def json(self):
+            return {"choices": [{"message": {"content": _reply()}, "finish_reason": "stop"}],
+                    "usage": {"prompt_tokens": 1500, "completion_tokens": 40}}
+
+    def fake_post(url, headers=None, json=None, timeout=None):
+        calls.append({"url": url, "headers": headers, "payload": json})
+        return _Resp()
+
+    monkeypatch.setattr(requests, "post", fake_post)
+    post = _post(forum, photos=1)
+    _report(forum, post["id"])
+    assert mai.process_next() is True
+
+    assert len(calls) == 1
+    call = calls[0]
+    assert call["url"] == f"{TEST_BASE_URL}/chat/completions"
+    assert call["headers"]["Authorization"] == "Bearer sk-clb-test"
+    payload = call["payload"]
+    assert payload["model"] == "gpt-test-served"
+    # The shape codex-lb's chat route takes: a text system message, one user
+    # message of text and image parts, JSON mode, nothing gateway-specific.
+    system, user = payload["messages"]
+    assert system["role"] == "system" and isinstance(system["content"], str)
+    assert user["role"] == "user"
+    kinds = [part["type"] for part in user["content"]]
+    assert kinds == ["text", "image_url", "text"]
+    assert user["content"][1]["image_url"]["url"].startswith("data:image/jpeg;base64,")
+    assert "JSON" in user["content"][-1]["text"]  # JSON mode needs the word in the input
+    assert payload["response_format"] == {"type": "json_object"}
+    assert set(payload) <= {
+        "model", "messages", "response_format", "reasoning_effort", "prompt_cache_key",
+        ai_services.LLM_TOKEN_LIMIT_FIELD,
+    }
+    # Same bookkeeping as every other AI call: the reply feeds the limits page.
+    assert ai_services.upstream_limits_snapshot()["last_status"] == 200
+    assert ai_services.upstream_limits_snapshot()["codex"]
+    # And the confident "no violation" closed the report with the audit row.
+    assert [(row[0], row[1], row[5]) for row in _rows()] == [
+        ("dismissed", "no_violation", "gpt-test-served")
+    ]
+    assert mai.usage_today()["judgments"] == 1
+
+
 def test_unseen_photos_cannot_be_cleared_by_text_alone(mai, forum, vision):
     vision.used_images = False
     flagged = _post(forum, title="Photo", photos=1)

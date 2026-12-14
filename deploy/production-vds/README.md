@@ -52,6 +52,9 @@ AI features (doctor chat, species AI sections, care-plan polish) call an OpenAI-
 (`http://127.0.0.1:2455/v1`; blank keeps the features off) and `llm_api_key_file`, the absolute path of an owner-only
 file holding a codex-lb API key. codex-lb refuses non-local clients until its API-key auth is on, so turn that on in
 its dashboard first. Remove any `openrouter_*` keys from `config.json` (they are ignored, with a startup warning).
+The staff panel's limit figures come from codex-lb's `GET /v1/usage`, which always needs a valid API key, even for a
+loopback client while key auth is off: without the key file chat can still work, but the Limits page shows no figures
+and says why.
 (For its `prod-app-api` service, `compose.production.yml` takes `PROD_LLM_BASE_URL` and `PROD_LLM_KEY_FILE`, a file
 in `PROD_APP_SECRETS_DIR`; that container would reach codex-lb over `prod-edge`, not loopback.)
 

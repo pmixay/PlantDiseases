@@ -154,11 +154,133 @@ _MODE_STATE = {
     "rejecting": "down",
     "idle": "unknown",
 }
-_POOL_WINDOWS = (("primary", "5h", "5 h window"), ("secondary", "week", "weekly window"))
+# The pool's two account windows: our key, the window names codex-lb uses for
+# it (usage reply, then reply headers), the panel's window and its label.
+_POOL_WINDOWS = (
+    ("primary", ("5h", "primary"), "5h", "5 h window"),
+    ("secondary", ("7d", "weekly", "secondary"), "week", "weekly window"),
+)
+# codex-lb's limit windows -> the panel's.
+_KEY_WINDOW = {"daily": "day", "weekly": "week", "7d": "week", "monthly": "month", "5h": "5h"}
+# Its limit types -> (unit, scale): cost limits are integer microdollars.
+_KEY_UNIT = {
+    "total_tokens": ("tokens", 1.0),
+    "input_tokens": ("input tokens", 1.0),
+    "output_tokens": ("output tokens", 1.0),
+    "cost_usd": ("USD", 1e-6),
+    "credits": ("credits", 1.0),
+}
+
+
+def _usage_note(ai: Any, usage: dict) -> str | None:
+    """Why the usage route gave no figures, in words an operator can act on."""
+    if not ai.LLM_BASE_URL or not usage:
+        return None
+    if usage.get("reachable") is False:
+        return "GET /v1/usage did not answer: figures come from the replies only."
+    status = usage.get("http_status")
+    if usage.get("supported"):
+        has_figures = (
+            usage.get("pool_primary_remaining_percent") is not None
+            or usage.get("pool_secondary_remaining_percent") is not None
+            or usage.get("windows") or usage.get("key_limits") or usage.get("totals")
+        )
+        return None if has_figures else (
+            "The usage reply carries no limits for this key: its usage sections may be"
+            " hidden in codex-lb (usage_sections, hide_upstream_quota_from_api_keys)."
+        )
+    if status in (401, 403):
+        return (
+            f"The gateway refuses GET /v1/usage (HTTP {status}). That route needs a valid"
+            " codex-lb API key even when key auth is off for chat calls: create a key in"
+            " codex-lb and set it as the LLM key."
+            + ("" if ai.LLM_API_KEY else " No LLM key is set now.")
+        )
+    if status in (404, 405):
+        return (
+            "This backend has no GET /v1/usage (not codex-lb, or the base URL does not"
+            " end in /v1): the mode comes from the replies only."
+        )
+    return f"GET /v1/usage answered HTTP {status}: figures come from the replies only."
+
+
+def _pool_items(ai: Any, usage: dict, snapshot: dict, now: float) -> list[dict]:
+    """The pool's 5 h and weekly windows, from the best source that has them:
+    the usage reply's pool share, its aggregate windows, then the
+    ``x-codex-*`` headers of the last chat reply."""
+    windows = {w["window"]: w for w in usage.get("windows") or []}
+    codex = snapshot.get("codex") or {}
+    codex_at = float(snapshot.get("codex_at") or 0)
+    codex_fresh = bool(codex) and now - codex_at <= ai._CODEX_HEADER_MAX_AGE
+    items = []
+    for side, names, window, label in _POOL_WINDOWS:
+        seen = next((windows[name] for name in names if name in windows), None)
+        left = usage.get(f"pool_{side}_remaining_percent")
+        source, updated_at = "gateway", _int_or_none(usage.get("checked_at"))
+        resets_at = seen.get("reset_at") if seen else None
+        details: dict[str, Detail] = {}
+        if left is None and seen is not None and seen["max"] > 0:
+            left = round(100.0 * seen["remaining"] / seen["max"], 1)
+            details["from"] = "aggregate window of the usage reply"
+        if left is None and codex_fresh and codex.get(f"{side}_used_percent") is not None:
+            left = round(min(100.0, max(0.0, 100.0 - float(codex[f"{side}_used_percent"]))), 1)
+            source, updated_at = "upstream_headers", int(codex_at)
+            reset = codex.get(f"{side}_reset_at")
+            resets_at = int(reset) if reset and reset > now else None
+            details["from"] = "headers of the last chat reply"
+        if left is None:
+            continue
+        details["remaining_percent"] = float(left)
+        items.append(limit_item(
+            f"llm_pool_{side}", service="codex-lb", name=f"Account pool, {label}",
+            kind="quota", window=window, limit=100, used=round(100 - float(left), 1),
+            unit="% of account limits", source=source, resets_at=resets_at,
+            updated_at=updated_at, details=details,
+        ))
+    return items
+
+
+def _key_items(usage: dict) -> list[dict]:
+    """The API key's own limits and its lifetime totals: the figures that move
+    with every call, whatever the pool shows."""
+    checked = _int_or_none(usage.get("checked_at"))
+    items = []
+    for index, row in enumerate(usage.get("key_limits") or []):
+        unit, scale = _KEY_UNIT.get(row["type"] or "", (str(row["type"] or "units"), 1.0))
+        window = _KEY_WINDOW.get(row["window"], row["window"])
+        limit = round(row["max"] * scale, 4)
+        used = round((row["max"] - row["remaining"]) * scale, 4)
+        name = f"API key limit, {unit}" + (f" ({row['model']})" if row["model"] else "")
+        items.append(limit_item(
+            f"llm_key_limit_{index}", service="codex-lb", name=name, kind="quota",
+            window=window, limit=limit, used=used, unit=unit, source="gateway",
+            resets_at=row["reset_at"], updated_at=checked,
+            details={"limit_type": row["type"], "limit_window": row["window"]},
+        ))
+    totals = usage.get("totals") or {}
+    if "requests" in totals:
+        items.append(limit_item(
+            "llm_key_requests", service="codex-lb", name="Requests through this key",
+            kind="usage", window="total", limit=None, used=int(totals["requests"]),
+            unit="requests", source="gateway", updated_at=checked,
+        ))
+    if "tokens" in totals:
+        details: dict[str, Detail] = {}
+        if "cached_input_tokens" in totals:
+            details["cached_input_tokens"] = int(totals["cached_input_tokens"])
+        if "cost_usd" in totals:
+            details["cost_usd"] = round(float(totals["cost_usd"]), 4)
+        items.append(limit_item(
+            "llm_key_tokens", service="codex-lb", name="Tokens through this key",
+            kind="usage", window="total", limit=None, used=int(totals["tokens"]),
+            unit="tokens", source="gateway", updated_at=checked, details=details,
+        ))
+    return items
 
 
 def _llm_upstream(ctx: LimitContext) -> list[dict]:
-    """The chat backend (codex-lb): its live mode, then its account-pool windows."""
+    """The chat backend (codex-lb): its live mode, its account-pool windows,
+    then what this API key has used."""
     ai = ctx.m.ai_services
     snapshot = ai.upstream_limits_snapshot()
     gateway = ai.gateway_status(ctx.now)
@@ -167,6 +289,9 @@ def _llm_upstream(ctx: LimitContext) -> list[dict]:
     details: dict[str, Detail] = {
         "mode": gateway["mode"],
         "summary": gateway["summary"],
+        # Why the usage figures are missing, when they are: near the top of
+        # the row's details, where an operator looks first.
+        "usage_note": _usage_note(ai, usage),
         "configured": bool(ai.LLM_BASE_URL),
         "base_url_set": bool(ai.LLM_BASE_URL),
         "api_key_set": bool(ai.LLM_API_KEY),
@@ -198,6 +323,11 @@ def _llm_upstream(ctx: LimitContext) -> list[dict]:
         state = _state(limit, used, False)
     if gateway["mode"] == "idle":
         details["note"] = "No reply from the LLM backend since this process started."
+    pool = _pool_items(ai, usage, snapshot, ctx.now)
+    key = _key_items(usage)
+    # The status row says so itself when no row below it carries a number;
+    # ``usage_note`` holds the reason.
+    details["limit_figures"] = bool(pool or key or used is not None)
     updated = max(
         float(snapshot.get("last_response_at") or 0), float(usage.get("checked_at") or 0)
     )
@@ -212,19 +342,76 @@ def _llm_upstream(ctx: LimitContext) -> list[dict]:
     )
     if remaining is not None:
         item["remaining"] = remaining
-    items = [item]
-    resets = {w["window"]: w.get("reset_at") for w in usage.get("windows") or []}
-    for side, window, label in _POOL_WINDOWS:
-        left = usage.get(f"pool_{side}_remaining_percent")
-        if left is None:
+    return [item, *pool, *key]
+
+
+# Species text and photos come from Wikimedia, which rate-limits by who the
+# client says it is. These rows answer "why are the photos missing": no contact
+# in the User-Agent (lowest tier), or a throttle in progress right now.
+_WIKIMEDIA = "Wikimedia"
+_WIKIMEDIA_SERVICES = (
+    ("wikimedia_api", "Wikipedia and Wikidata lookups"),
+    ("wikimedia_media", "Wikimedia photo downloads"),
+)
+_CONTACT_MODE = {
+    "configured": ("identified", "ok", "The User-Agent carries the configured contact."),
+    "derived": (
+        "identified_by_address", "ok",
+        "No contact is set: the User-Agent names this server's public address instead.",
+    ),
+    "missing": (
+        "anonymous", "warning",
+        "The User-Agent has no contact, so Wikimedia serves it in its lowest tier."
+        " Set species_info_contact (a URL or e-mail).",
+    ),
+}
+_RECENT_THROTTLE_SECONDS = 15 * 60
+
+
+def _wikimedia(ctx: LimitContext) -> list[dict]:
+    snapshot = ctx.m.wikimedia_http.status_snapshot()
+    mode, state, summary = _CONTACT_MODE[snapshot["contact"]]
+    items = [limit_item(
+        "wikimedia_identity", service=_WIKIMEDIA, name="Request identity",
+        kind="status", window="now", limit=None, used=None, unit="",
+        source="config", updated_at=int(ctx.now), state=state,
+        details={"mode": mode, "summary": summary},
+    )]
+    services = snapshot["services"]
+    for key, name in _WIKIMEDIA_SERVICES:
+        seen = services.get(key)
+        if seen is None:
+            items.append(limit_item(
+                key, service=_WIKIMEDIA, name=name, kind="status", window="now",
+                limit=None, used=None, unit="requests", source="live", state="unknown",
+                details={"mode": "idle", "summary": "No request since the server started."},
+            ))
             continue
+        backoff = float(seen["backoff_seconds"])
+        last_throttled = seen["last_throttled_at"]
+        recent = last_throttled is not None and ctx.now - last_throttled < _RECENT_THROTTLE_SECONDS
+        if backoff > 0:
+            mode, state = "throttled", "exhausted"
+            summary = "Wikimedia answered HTTP 429: no request is sent until the back-off ends."
+        elif recent:
+            mode, state = "throttled_recently", "warning"
+            summary = "Throttled within the last 15 minutes, serving again."
+        else:
+            mode, state, summary = "serving", "ok", "Answering."
         items.append(limit_item(
-            f"llm_pool_{side}", service="codex-lb", name=f"Account pool, {label}",
-            kind="quota", window=window, limit=100, used=round(100 - float(left), 1),
-            unit="% of account limits", source="gateway",
-            resets_at=resets.get("5h" if side == "primary" else "7d"),
-            updated_at=_int_or_none(usage.get("checked_at")),
-            details={"remaining_percent": float(left)},
+            key, service=_WIKIMEDIA, name=name, kind="status", window="now",
+            limit=None, used=int(seen["requests"]), unit="requests", source="live",
+            resets_at=int(ctx.now + backoff) + 1 if backoff > 0 else None,
+            updated_at=int(ctx.now), state=state,
+            details={
+                "mode": mode,
+                "summary": summary,
+                "requests_since_start": int(seen["requests"]),
+                "throttled_since_start": int(seen["throttled"]),
+                "refusals_in_a_row": int(seen["streak"]),
+                "last_ok_at": _int_or_none(seen["last_ok_at"]),
+                "last_throttled_at": _int_or_none(last_throttled),
+            },
         ))
     return items
 
@@ -426,6 +613,7 @@ LimitSource = Callable[[LimitContext], list[dict]]
 LIMIT_SOURCES: list[LimitSource] = [
     _plantnet_budget,
     _llm_upstream,
+    _wikimedia,
     _moderation_ai_daily,
     _daily_ip_quotas,
     _rate_limiter,

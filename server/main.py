@@ -114,6 +114,7 @@ try:
         training_store,
         usage_metrics,
         usage_snapshot,
+        wikimedia_http,  # noqa: F401  (routes reach it as m.wikimedia_http)
     )
     from . import (
         pipeline as pipeline_module,
@@ -169,6 +170,7 @@ except ImportError:
     import training_store
     import usage_metrics
     import usage_snapshot
+    import wikimedia_http  # noqa: F401 - the routes reach it as m.wikimedia_http
 
 
 # Limit Pillow decompression to prevent zip-bomb DoS

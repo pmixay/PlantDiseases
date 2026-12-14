@@ -215,12 +215,22 @@ empty/oversized one disables the integration without logging the value or the
 path.
 
 **Species info and photos.** `/api/species-info` reads Wikipedia, then
-Wikidata, Commons and iNaturalist; no key is needed. Set `species_info_contact`
-(a URL or e-mail) so Wikimedia sees a contactable User-Agent and throttles the
-server less: it goes into the species-info lookups and the photo proxy
-(`/api/plant-photo`). Wikimedia's robot policy throttles contact-less clients
-first, which shows up as species photos that don't load (the proxy answers 404
-while Wikimedia answers 429). Blank still works, but expect that.
+Wikidata, Commons and iNaturalist; no key is needed. Wikimedia sorts clients by
+User-Agent: one that names a contact gets the normal allowance, an anonymous
+one a small fraction of it, and that shows up as species photos that don't
+load (the proxy answers 404 while Wikimedia answers 429). The server therefore
+always names a contact in the species-info lookups and the photo proxy
+(`/api/plant-photo`): `species_info_contact` (a URL or e-mail; prefer an e-mail
+someone reads) when set, otherwise the deployment's own public address taken
+from `ACCOUNT_ISSUER`. When Wikimedia still answers 429, the server stops
+calling that service for the `Retry-After` time (doubled on each repeat, 15
+minutes at most) instead of retrying into the limit, keeps serving the last
+complete answer for each species from `<ai_cache_dir>/species_info/` (kept
+across restarts, so a deploy does not re-ask for everything at once), fetches
+the missed photos in the background once the limit lifts, and answers a
+`/api/plant-photo` miss with `Cache-Control: no-store` and `Retry-After` so the
+app does not cache the gap. The staff panel's Limits page shows which identity
+is in use and whether a Wikimedia service is being throttled right now.
 
 **PlantNet — species identification.** Key from
 <https://my.plantnet.org/account/doc> (free tier 500 IDs/day) → `plantnet_api_key`
@@ -468,8 +478,18 @@ Staff sign in with Yandex ID in the browser. To turn it on, once:
    says it is not set up.
 
 The browser reaches the account service at `/id/` on the same host (set
-`admin_panel_account_base_path` if it lives elsewhere). The session stays in
-that browser tab only; Sign out revokes it.
+`admin_panel_account_base_path` if the proxy uses another prefix; it has to
+stay on the panel's own origin). Staff stay signed in on that browser: the
+account service keeps the refresh token in an `HttpOnly`, `Secure`,
+`SameSite=Strict` cookie (`__Secure-pd-refresh`) scoped to its three
+browser-session routes (`/v1/auth/web/yandex/exchange`, `/refresh` and
+`/logout`; the cookie path is the issuer's path plus `/v1/auth/web`, so
+`/id/v1/auth/web` here). The page never sees that token and holds only the
+15-minute access token; no other request carries a cookie. The sign-in ends
+after 30 days without a visit, after 180 days at most, on Sign out, or when
+the session is revoked. It needs HTTPS and `ACCOUNT_ISSUER` set to the public
+`https://<host>/id` address, and the app API and the account service are
+deployed together: a panel newer than the account service cannot sign in.
 
 ## 6. Reverse proxy & TLS (nginx + Let's Encrypt)
 
@@ -572,7 +592,7 @@ cached 30 s); without it their account sections report unavailable:
 | `GET /api/admin/status` | Per-component `up` / `degraded` / `down` / `disabled` for models, integrations, accounts, SQLite stores and disk, and runtime (admission, rate limiter, telemetry, training capture, prune loop). In-process state only, plus the account service's `GET /ready` (cached 20 s) and a read-only `PRAGMA quick_check` per store (cached 10 min). The LLM backend reports its live mode (serving, limits running low, no account with limits left, not answering, refusing calls) from the last chat replies (codex-lb's `error.code`, such as `no_accounts` or `usage_limit_reached`) and codex-lb's `GET /v1/usage` for the same key (cached 30 s; account-pool remaining share, numbers only). It never calls PlantNet or the entitlement service, never runs a completion, and shows no keys, URLs or addresses. |
 | `GET /api/admin/errors/summary` · `groups` · `reports` · `filters` | The de-identified client error telemetry (`days` 1-30, filters by stage, kind, family, app version, Android API bucket, fatal). |
 | `GET /api/admin/training` | Aggregate counts from the de-identified training store (`days` 1-90, default 30): totals by source, review and export status, per-day captures (zero-filled), class, model family and version, blur and severity breakdowns, feedback outcomes and correction pairs, live receipt states, plus the capture settings. Counts only: no sample, image, receipt or correction text. |
-| `GET /api/admin/limits` | Every limit, quota, budget and cap as one list (`key`, `kind`, `window`, `limit`, `used`, `remaining`, `state`, `source`, `details`): the PlantNet budget and per-plan feature quotas with today's aggregate use from the account service, the LLM backend's live mode plus codex-lb's 5 h and weekly account-pool windows (from the cached `GET /v1/usage`; `x-ratelimit-*` headers when a backend sends them), the per-IP daily quotas, rate limiter and bans, inference admission, write caps, guest allowances and chat-session caps. Per-client counters report only how many clients are tracked. |
+| `GET /api/admin/limits` | Every limit, quota, budget and cap as one list (`key`, `kind`, `window`, `limit`, `used`, `remaining`, `state`, `source`, `details`): the PlantNet budget and per-plan feature quotas with today's aggregate use from the account service, the LLM backend's live mode plus codex-lb's 5 h and weekly account-pool windows (from the cached `GET /v1/usage`: the pool share, else its aggregate upstream windows, else the `x-codex-*` headers of the last chat reply; `x-ratelimit-*` headers when another backend sends them), the API key's own limits and lifetime totals, and the reason when codex-lb gives no figure (`/v1/usage` needs a valid API key even while key auth is off; a key or the dashboard can hide the pool sections), Wikimedia's identity and throttle state for the species lookups and the photo proxy, the per-IP daily quotas, rate limiter and bans, inference admission, write caps, guest allowances and chat-session caps. Per-client counters report only how many clients are tracked. |
 | `GET /api/admin/subscriptions` | Subscription counts by state and plan and new ones per day, from the account service (`available: false` when it is not configured or not reachable). Staff only; nothing user-facing. |
 | `GET /api/admin/subscriptions/grants`, `GET .../member`, `POST .../grant`, `POST .../revoke` | Staff plan grants: an admin gives a member (by `author_token` or `nickname`) Plus or Pro for `days` (1-730) or until `expires_at`, with a required `note`; a new grant replaces the open one (change or extend), `revoke` ends it. Kept in the account service's `plan_grants` table through `/v1/internal/plan-grants/*` (service token; the account service checks the admin role again), apart from RuStore purchases, which verification, callbacks and the reconcile job never mix with. Quotas and the app's plan take the stronger of a purchase and a grant; a grant ends at `expires_at` with no job. Each change is written to the moderation audit (`grant_plan` / `revoke_plan`). Answers carry author tokens, never actor ids. Without the account service: reads say `available: false`, writes `available: false, ok: false`; unreachable, writes are 503 `account_service_unavailable`. |
 | `GET /api/admin/usage` · `scans` · `diseases` · `geo` · `community` | The anonymous usage totals (`server/routes_admin_usage.py`; `days` 1-465, default 30, oldest day first, zero-filled): daily active devices, versions, frequency, installs and active accounts; server and on-device scans, outcomes, families, latency and identify outcomes; diagnosed classes; countries and regions (any cell under 5 hidden, with the GeoLite2 attribution); community activity. Read from `usage_metrics.db`, which holds daily totals only: no request row, IP, IP hash or identifier. Account and community figures are snapshotted by the nightly prune pass (active accounts, signups and deletions from the account service's ops summary, counts only). |

@@ -264,8 +264,8 @@ export interface LimitItem {
   key: string;
   service: string;
   name: string;
-  kind: "budget" | "quota" | "rate" | "cap" | "concurrency" | "status" | string;
-  window: "day" | "second" | "request" | "concurrent" | "session" | "now" | "5h" | "week" | string;
+  kind: "budget" | "quota" | "rate" | "cap" | "concurrency" | "status" | "usage" | string;
+  window: "day" | "second" | "request" | "concurrent" | "session" | "now" | "5h" | "week" | "month" | "total" | string;
   limit: number | null;
   used: number | null;
   remaining: number | null;

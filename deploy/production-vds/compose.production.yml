@@ -278,6 +278,9 @@ services:
       TELEMETRY_DB_PATH: /data/telemetry/telemetry.db
       PLANT_PHOTO_CACHE_DIR: /data/app-cache/plant-photos
       AI_CACHE_DIR: /data/app-cache/ai
+      # Contact named to Wikimedia in the species lookups and the photo proxy
+      # (an e-mail or URL). Blank uses the public address in ACCOUNT_ISSUER.
+      SPECIES_INFO_CONTACT: ${PROD_SPECIES_INFO_CONTACT:-}
       # Credentials are mode-0400 files owned by the app uid; never environment values.
       # PlantNet key file (e.g. /run/app-secrets/plantnet.key, from PROD_APP_SECRETS_DIR);
       # blank keeps species identification off.

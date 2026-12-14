@@ -2,8 +2,9 @@
 
 The React source of the staff panel served at `/admin/`. It is a client of the
 existing APIs only: Yandex ID sign-in in the browser, the account service's
-exchange/refresh/logout, then `/api/community/admin/...` (moderation) and
-`/api/admin/...` (operations, admin role only) with the account access token.
+browser-session exchange/refresh/logout (`/v1/auth/web/...`), then
+`/api/community/admin/...` (moderation) and `/api/admin/...` (operations,
+admin role only) with the account access token.
 Every permission check is the server's; the panel only hides what the caller's
 roles do not allow (`src/lib/roles.ts` mirrors `server/account_roles.py`).
 
@@ -58,7 +59,10 @@ The dev server proxies `/api` and `/admin/config.json` to a local app API
 (`PD_API`, default `http://127.0.0.1:8000`) and `/id` to a local account
 service (`PD_ACCOUNT`, default `http://127.0.0.1:18001`). Sign-in needs
 `ADMIN_PANEL_YANDEX_CLIENT_ID` on the API and a Yandex OAuth app that lists
-the dev URL as a redirect URL.
+the dev URL as a redirect URL. The account service refuses a browser-session
+call from an origin it does not know, so list the dev URL in its
+`CORS_ORIGINS` (`http://localhost:5173`); the dev proxy rewrites the session
+cookie's path to sit under `/id`.
 
 ## Build
 
@@ -80,6 +84,15 @@ committed, which keeps the build reproducible.
 - The page is served under a strict Content-Security-Policy
   (`server/routes_admin_panel.py`): no inline script or style, nothing from
   another origin. Fonts, icons and the Yandex mark are local.
+- The refresh token never reaches the page. The account service sets it as an
+  `HttpOnly`, `Secure`, `SameSite=Strict` cookie that only its
+  `/v1/auth/web/...` routes receive; `src/api/http.ts` holds the short-lived
+  access token (per tab) and renews it from that cookie, so a new tab or a
+  reopened browser is signed in. Only that one call sends a cookie
+  (`credentials: "same-origin"`); every other fetch sends none. Tabs take
+  turns rotating the cookie (Web Locks) and a rotation whose reply was lost is
+  replayed with the same id, because two different rotations of one refresh
+  token end the session as token reuse.
 - Member content is rendered as text only. No `dangerouslySetInnerHTML`, no
   `innerHTML`, no `eval` (`server/tests/test_admin_panel.py` checks).
 - Every API path is a literal in `src/api/`; the same test matches each one

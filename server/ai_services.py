@@ -784,8 +784,9 @@ def upstream_limits_snapshot() -> dict[str, Any]:
     """
     with _upstream_limits_lock:
         snapshot = dict(_upstream_limits)
-        if "headers" in snapshot:
-            snapshot["headers"] = dict(snapshot["headers"])
+        for key in ("headers", "codex"):
+            if key in snapshot:
+                snapshot[key] = dict(snapshot[key])
         return snapshot
 
 
@@ -808,8 +809,67 @@ GATEWAY_EXHAUSTED_CODES = frozenset({
 GATEWAY_LOW_PERCENT = 10.0
 # A failed reply decides the mode for this long unless a later reply worked.
 _GATEWAY_ERROR_WINDOW = 30 * 60.0
+# The pool share read from a chat reply's headers counts as current this long.
+_CODEX_HEADER_MAX_AGE = 15 * 60.0
 _gateway_lock = threading.Lock()
 _gateway_usage: dict[str, Any] = {}
+
+
+_USAGE_TOKEN = re.compile(r"^[A-Za-z0-9_.:-]{1,64}$")
+# The key's lifetime totals in codex-lb's usage reply -> our names.
+_USAGE_TOTALS = (
+    ("request_count", "requests"),
+    ("total_tokens", "tokens"),
+    ("cached_input_tokens", "cached_input_tokens"),
+    ("total_cost_usd", "cost_usd"),
+)
+
+
+def _usage_token(raw: Any) -> str | None:
+    """A short plain identifier (a limit type, a window, a model name) or None."""
+    return raw if isinstance(raw, str) and _USAGE_TOKEN.match(raw) else None
+
+
+def _usage_limit_rows(items: Any, *, aggregate: bool | None, cap: int) -> list[dict[str, Any]]:
+    """The ``limits`` / ``upstream_limits`` entries of a usage reply as plain
+    numbers. ``aggregate`` picks the pool-wide windows (``source: aggregate``)
+    or the key's own limits, ``None`` takes every entry: codex-lb fills
+    ``limits`` with the pool's windows when the key has none of its own, and
+    those must not be shown twice."""
+    rows: list[dict[str, Any]] = []
+    for item in items if isinstance(items, list) else []:
+        if not isinstance(item, dict):
+            continue
+        if aggregate is not None and (item.get("source") == "aggregate") != aggregate:
+            continue
+        window = _usage_token(item.get("limit_window"))
+        maximum = _finite(item.get("max_value"))
+        remaining = _finite(item.get("remaining_value"))
+        current = _finite(item.get("current_value"))
+        if window is None or maximum is None:
+            continue
+        if remaining is None:
+            if current is None:
+                continue
+            remaining = maximum - current
+        reset_at = None
+        raw_reset = item.get("reset_at")
+        if isinstance(raw_reset, str) and raw_reset:
+            try:
+                reset_at = int(datetime.fromisoformat(raw_reset.replace("Z", "+00:00")).timestamp())
+            except ValueError:
+                reset_at = None
+        rows.append({
+            "type": _usage_token(item.get("limit_type")),
+            "window": window[:16],
+            "max": maximum,
+            "remaining": min(maximum, max(0.0, remaining)),
+            "reset_at": reset_at,
+            "model": _usage_token(item.get("model_filter")),
+        })
+        if len(rows) >= cap:
+            break
+    return rows
 
 
 def _parse_gateway_usage(body: Any) -> dict[str, Any]:
@@ -819,36 +879,26 @@ def _parse_gateway_usage(body: Any) -> dict[str, Any]:
         "pool_primary_remaining_percent": None,
         "pool_secondary_remaining_percent": None,
         "windows": [],
+        "key_limits": [],
+        "totals": {},
     }
     if isinstance(pool, dict):
         for side in ("primary", "secondary"):
             value = _finite(pool.get(side))
             if value is not None:
                 out[f"pool_{side}_remaining_percent"] = round(min(100.0, max(0.0, value)), 1)
-    limits = body.get("upstream_limits") if isinstance(body, dict) else None
-    for item in limits if isinstance(limits, list) else []:
-        if not isinstance(item, dict):
-            continue
-        window = item.get("limit_window")
-        maximum = _finite(item.get("max_value"))
-        remaining = _finite(item.get("remaining_value"))
-        if not isinstance(window, str) or maximum is None or remaining is None:
-            continue
-        reset_at = None
-        raw_reset = item.get("reset_at")
-        if isinstance(raw_reset, str) and raw_reset:
-            try:
-                reset_at = int(datetime.fromisoformat(raw_reset.replace("Z", "+00:00")).timestamp())
-            except ValueError:
-                reset_at = None
-        out["windows"].append({
-            "window": window[:16],
-            "max": maximum,
-            "remaining": max(0.0, remaining),
-            "reset_at": reset_at,
-        })
-        if len(out["windows"]) >= 4:
-            break
+    if not isinstance(body, dict):
+        return out
+    out["windows"] = _usage_limit_rows(body.get("upstream_limits"), aggregate=None, cap=4)
+    if not out["windows"]:
+        # A reply whose upstream section is hidden may still carry the pool's
+        # windows in ``limits`` (see _usage_limit_rows).
+        out["windows"] = _usage_limit_rows(body.get("limits"), aggregate=True, cap=4)
+    out["key_limits"] = _usage_limit_rows(body.get("limits"), aggregate=False, cap=6)
+    for field, name in _USAGE_TOTALS:
+        value = _finite(body.get(field))
+        if value is not None and value >= 0:
+            out["totals"][name] = value
     return out
 
 
@@ -925,6 +975,16 @@ def gateway_status(now: float | None = None) -> dict[str, Any]:
         100.0 * w["remaining"] / w["max"] for w in usage.get("windows") or [] if w["max"] > 0
     ]
     known = [float(value) for value in pool if value is not None]
+    if not known:
+        # No usage figures (the route is refused or its sections are hidden):
+        # the ``x-codex-*`` headers of a recent chat reply say the same thing.
+        codex = replies.get("codex") or {}
+        if moment - float(replies.get("codex_at") or 0) <= _CODEX_HEADER_MAX_AGE:
+            known = [
+                min(100.0, max(0.0, 100.0 - float(codex[field])))
+                for field in ("primary_used_percent", "secondary_used_percent")
+                if codex.get(field) is not None
+            ]
     lowest = min(known) if known else None
     code = replies.get("last_error_code")
     error_is_current = last_error > last_ok and moment - last_error <= _GATEWAY_ERROR_WINDOW

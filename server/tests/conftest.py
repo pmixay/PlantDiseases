@@ -132,6 +132,19 @@ def _assert_app_can_decode(method: str, path: str, response) -> None:
 
 
 @pytest.fixture(autouse=True)
+def _fresh_species_lookup_state(tmp_path, monkeypatch):
+    """Species answers are kept on disk and a throttled upstream is remembered
+    per process: neither may carry from one test into the next."""
+    import species_info
+    import wikimedia_http
+
+    monkeypatch.setattr(species_info, "STORE_DIR", tmp_path / "species-info")
+    wikimedia_http.reset_state()
+    yield
+    wikimedia_http.reset_state()
+
+
+@pytest.fixture(autouse=True)
 def _reset_abuse_counters():
     """Start every test with empty daily quotas and no held inference slots.
 

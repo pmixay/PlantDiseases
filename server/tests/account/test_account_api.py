@@ -2683,3 +2683,136 @@ def test_unexpected_route_failure_keeps_the_redacted_envelope_and_headers(
     assert response.headers["X-Frame-Options"] == "DENY"
     assert response.headers["Referrer-Policy"] == "no-referrer"
     assert response.headers["X-Request-ID"]
+
+
+# ── Browser sessions: the refresh token lives in an HttpOnly cookie ──────────
+
+_WEB_COOKIE = "__Secure-pd-refresh"
+
+
+def _web_cookie(response) -> tuple[str, str]:
+    """``(value, attributes)`` of the refresh cookie a response sets."""
+    header = next(
+        value for name, value in response.headers.multi_items()
+        if name.lower() == "set-cookie" and value.startswith(_WEB_COOKIE + "=")
+    )
+    value, _, attributes = header.partition(";")
+    return value.split("=", 1)[1], attributes.lower()
+
+
+def _web_sign_in(api: ApiHarness) -> tuple[dict, str]:
+    """A browser sign-in for an existing account: ``(body, cookie value)``."""
+    _signup(api)
+    response = api.client.post(
+        "/v1/auth/web/yandex/exchange",
+        json={"provider_access_token": "mock-yandex-new", "installation_id": str(uuid.uuid4())},
+    )
+    assert response.status_code == 200, response.text
+    return response.json(), _web_cookie(response)[0]
+
+
+def _web_refresh(api: ApiHarness, cookie: str | None, rotation_id: uuid.UUID | None = None, **kw):
+    # The cookie is Secure and the test client speaks plain http: send it by hand.
+    headers = {"Cookie": f"{_WEB_COOKIE}={cookie}"} if cookie else {}
+    headers.update(kw.pop("headers", {}))
+    return api.client.post(
+        "/v1/auth/web/refresh",
+        json={"rotation_id": str(rotation_id or uuid.uuid4())},
+        headers=headers,
+    )
+
+
+def test_web_exchange_keeps_the_refresh_token_out_of_the_body(api: ApiHarness):
+    _signup(api)
+    response = api.client.post(
+        "/v1/auth/web/yandex/exchange",
+        json={"provider_access_token": "mock-yandex-new", "installation_id": str(uuid.uuid4())},
+    )
+    assert response.status_code == 200, response.text
+    body = response.json()
+    assert body["status"] == "authenticated"
+    assert "refresh_token" not in body and body["access_token"]
+    value, attributes = _web_cookie(response)
+    assert value and value not in response.text
+    for attribute in ("httponly", "secure", "samesite=strict", "path=/v1/auth/web"):
+        assert attribute in attributes, attributes
+    assert f"max-age={30 * 24 * 3600}" in attributes
+    assert response.headers["cache-control"] == "no-store"
+    # The access token works like any other.
+    me = api.client.get("/v1/me", headers=api.headers(body["access_token"]))
+    assert me.status_code == 200, me.text
+
+
+def test_web_exchange_without_an_account_sets_no_cookie(api: ApiHarness):
+    response = api.client.post(
+        "/v1/auth/web/yandex/exchange",
+        json={"provider_access_token": "mock-yandex-new", "installation_id": str(uuid.uuid4())},
+    )
+    assert response.status_code == 200, response.text
+    assert response.json()["status"] == "profile_required"
+    assert "set-cookie" not in response.headers
+
+
+def test_web_refresh_rotates_the_cookie_and_replays_a_lost_response(api: ApiHarness):
+    body, first = _web_sign_in(api)
+    rotation = uuid.uuid4()
+    refreshed = _web_refresh(api, first, rotation)
+    assert refreshed.status_code == 200, refreshed.text
+    assert "refresh_token" not in refreshed.json()
+    second, attributes = _web_cookie(refreshed)
+    assert second != first and "httponly" in attributes and "secure" in attributes
+    assert refreshed.json()["session"]["session_id"] == body["session"]["session_id"]
+    # The response was lost (the page reloaded): the same rotation id is safe.
+    replay = _web_refresh(api, first, rotation)
+    assert replay.status_code == 200, replay.text
+    assert _web_cookie(replay)[0] == second
+    # The new cookie carries the session on.
+    assert _web_refresh(api, second).status_code == 200
+
+
+def test_web_refresh_without_or_with_a_dead_cookie_is_401_and_clears_it(api: ApiHarness):
+    missing = _web_refresh(api, None)
+    assert missing.status_code == 401 and missing.json()["error"]["code"] == "refresh_expired"
+
+    _body, cookie = _web_sign_in(api)
+    assert _web_refresh(api, cookie).status_code == 200
+    # The consumed token with another rotation id is reuse: the session ends
+    # and the refusal removes the cookie.
+    reused = _web_refresh(api, cookie)
+    assert reused.status_code == 401, reused.text
+    assert reused.json()["error"]["code"] == "refresh_reused"
+    value, attributes = _web_cookie(reused)
+    assert value == "" and "max-age=0" in attributes
+
+
+def test_web_logout_ends_the_session_and_removes_the_cookie(api: ApiHarness):
+    _body, cookie = _web_sign_in(api)
+    out = api.client.post("/v1/auth/web/logout", headers={"Cookie": f"{_WEB_COOKIE}={cookie}"})
+    assert out.status_code == 204, out.text
+    value, attributes = _web_cookie(out)
+    assert value == "" and "max-age=0" in attributes
+    assert _web_refresh(api, cookie).status_code == 401
+    # Idempotent, also with no cookie at all.
+    assert api.client.post("/v1/auth/web/logout").status_code == 204
+
+
+def test_web_routes_refuse_another_sites_origin(api: ApiHarness):
+    _body, cookie = _web_sign_in(api)
+    foreign = _web_refresh(api, cookie, headers={"Origin": "https://evil.example"})
+    assert foreign.status_code == 403
+    assert foreign.json()["error"]["code"] == "origin_not_allowed"
+    # The cookie was not consumed by the refused call.
+    own = _web_refresh(api, cookie, headers={"Origin": "http://beta-account-api:8000"})
+    assert own.status_code == 200, own.text
+
+
+def test_app_refresh_route_ignores_the_browser_cookie(api: ApiHarness):
+    """The cookie is only ever read by the web routes: the app's refresh still
+    needs its token in the body."""
+    _body, cookie = _web_sign_in(api)
+    response = api.client.post(
+        "/v1/auth/refresh",
+        json={"rotation_id": str(uuid.uuid4())},
+        headers={"Cookie": f"{_WEB_COOKIE}={cookie}"},
+    )
+    assert response.status_code == 422

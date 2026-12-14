@@ -5,6 +5,7 @@ from __future__ import annotations
 import secrets
 import uuid
 from typing import Annotated, Literal
+from urllib.parse import urlparse
 
 from fastapi import APIRouter, Depends, Request, Response, status
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
@@ -31,10 +32,11 @@ from app.api.schemas import (
     ReauthResponse,
     SessionListResponse,
     SignupCompletionResponse,
+    WebAuthenticatedResponse,
 )
 from app.billing.yookassa import PaidPlan, PaymentStatus, Period
 from app.providers.base import ProviderName
-from app.services.accounts import AccountService, CurrentAccount
+from app.services.accounts import REFRESH_IDLE_TTL, AccountService, CurrentAccount
 from app.services.community_roles import CommunityRoleError, CommunityRoleService
 from app.services.entitlements import EntitlementService
 from app.services.ops_summary import OpsSummaryService, OpsSummaryUnavailable
@@ -136,6 +138,12 @@ class RefreshRequest(StrictRequest):
 
 class LogoutRequest(StrictRequest):
     refresh_token: SecretStr = Field(min_length=1, max_length=256)
+
+
+class WebRefreshRequest(StrictRequest):
+    """A browser session's rotation: the refresh token itself is the cookie."""
+
+    rotation_id: uuid.UUID
 
 
 class ReauthRequest(StrictRequest):
@@ -670,6 +678,139 @@ def logout(
     _limit_ip(request, service, "logout")
     service.logout_with_refresh(refresh_token=body.refresh_token.get_secret_value())
     return Response(status_code=status.HTTP_204_NO_CONTENT)
+
+
+# ── Browser sessions (the staff panel) ────────────────────────────────
+# A page cannot keep a refresh token anywhere script cannot read it, and one
+# kept only in the tab is gone when the tab closes. These routes do what
+# exchange / refresh / logout above do, with the refresh token in an HttpOnly,
+# Secure, SameSite=Strict cookie scoped to this path: the page never sees it,
+# no other route receives it, and no response body carries it. The short-lived
+# access token is still returned in the body and still travels as a Bearer
+# header, so every other route stays cookie-free.
+WEB_REFRESH_COOKIE = "__Secure-pd-refresh"
+_WEB_AUTH_PATH = "/v1/auth/web"
+
+
+def _web_cookie_path(request: Request) -> str:
+    """The path of these routes as the browser sees it: the issuer's own path
+    (the proxy prefix, ``/id`` in production) plus ``/v1/auth/web``."""
+    settings = getattr(request.app.state, "settings", None)
+    prefix = urlparse(settings.issuer).path.rstrip("/") if settings is not None else ""
+    return f"{prefix}{_WEB_AUTH_PATH}"
+
+
+def _require_own_origin(request: Request) -> None:
+    """Refuse a cookie-backed call made by another site's page.
+
+    SameSite=Strict already keeps the cookie off cross-site requests; this is
+    the second lock. A request without ``Origin`` is not a cross-site fetch.
+    """
+    origin = request.headers.get("origin")
+    settings = getattr(request.app.state, "settings", None)
+    if origin is None or settings is None:
+        return
+    issuer = urlparse(settings.issuer)
+    allowed = {f"{issuer.scheme}://{issuer.netloc}", *settings.cors_origins}
+    if origin.rstrip("/") not in allowed:
+        raise AccountAPIError("origin_not_allowed", status_code=403)
+
+
+def _set_web_refresh_cookie(request: Request, response: Response, refresh_token: str) -> None:
+    response.set_cookie(
+        WEB_REFRESH_COOKIE,
+        refresh_token,
+        max_age=int(REFRESH_IDLE_TTL.total_seconds()),
+        path=_web_cookie_path(request),
+        secure=True,
+        httponly=True,
+        samesite="strict",
+    )
+
+
+def _clear_web_refresh_cookie(request: Request) -> str:
+    """A ``Set-Cookie`` value that removes the refresh cookie."""
+    return (
+        f"{WEB_REFRESH_COOKIE}=; Path={_web_cookie_path(request)}; Max-Age=0;"
+        " HttpOnly; Secure; SameSite=Strict"
+    )
+
+
+def _web_session_body(request: Request, response: Response, result: dict) -> dict:
+    """Move the refresh token of an authenticated result into the cookie."""
+    response.headers["Cache-Control"] = "no-store"
+    if result.get("status") != "authenticated":
+        return result  # no account for this identity yet: nothing to remember
+    _set_web_refresh_cookie(request, response, result["refresh_token"])
+    return {key: value for key, value in result.items() if key != "refresh_token"}
+
+
+@router.post(
+    "/v1/auth/web/yandex/exchange",
+    response_model=WebAuthenticatedResponse | PendingSignupResponse,
+    tags=["authentication"],
+)
+async def web_exchange_yandex(
+    body: ExchangeRequest,
+    request: Request,
+    response: Response,
+    service: Annotated[AccountService, Depends(_service)],
+) -> dict:
+    """Yandex sign-in for a browser: like ``/v1/auth/yandex/exchange``, but the
+    refresh token is set as the session cookie instead of being returned."""
+    _require_own_origin(request)
+    return _web_session_body(
+        request, response, await _exchange("yandex", body, request, service)
+    )
+
+
+@router.post(
+    "/v1/auth/web/refresh",
+    response_model=WebAuthenticatedResponse,
+    tags=["authentication"],
+)
+def web_refresh(
+    body: WebRefreshRequest,
+    request: Request,
+    response: Response,
+    service: Annotated[AccountService, Depends(_service)],
+) -> dict:
+    """Rotate the cookie's refresh token and return a fresh access token. The
+    same ``rotation_id`` replays a rotation whose response was lost."""
+    _require_own_origin(request)
+    _limit_ip(request, service, "refresh")
+    refresh_token = request.cookies.get(WEB_REFRESH_COOKIE, "")
+    if not refresh_token or len(refresh_token) > 256:
+        raise AccountAPIError("refresh_expired", status_code=401)
+    try:
+        result = service.refresh(refresh_token=refresh_token, rotation_id=body.rotation_id)
+    except AccountAPIError as error:
+        if error.status_code == 401:
+            # The session is over: drop the dead cookie with the refusal.
+            error.headers["Set-Cookie"] = _clear_web_refresh_cookie(request)
+        raise
+    return _web_session_body(request, response, result)
+
+
+@router.post(
+    "/v1/auth/web/logout",
+    status_code=status.HTTP_204_NO_CONTENT,
+    tags=["authentication"],
+)
+def web_logout(
+    request: Request,
+    service: Annotated[AccountService, Depends(_service)],
+) -> Response:
+    """End the cookie's session and remove the cookie. Idempotent."""
+    _require_own_origin(request)
+    _limit_ip(request, service, "logout")
+    refresh_token = request.cookies.get(WEB_REFRESH_COOKIE, "")
+    if refresh_token and len(refresh_token) <= 256:
+        service.logout_with_refresh(refresh_token=refresh_token)
+    return Response(
+        status_code=status.HTTP_204_NO_CONTENT,
+        headers={"Set-Cookie": _clear_web_refresh_cookie(request)},
+    )
 
 
 @router.get(

@@ -8,6 +8,7 @@ import {
   logout,
   onSessionEnded,
   RequestError,
+  restoreSession,
   tabStorage,
   type PanelConfig,
 } from "./api/http";
@@ -98,8 +99,20 @@ export function App() {
         return;
       }
       if (!getSession()) {
-        signedOut(null);
-        return;
+        // A new tab or a reopened browser: the session cookie signs it in.
+        try {
+          if (!(await restoreSession())) {
+            signedOut(null);
+            return;
+          }
+        } catch (error) {
+          signedOut({
+            text: "The saved sign-in could not be checked: " + errorText(error) + ". Reload the page to try again.",
+            isError: true,
+          });
+          return;
+        }
+        if (cancelled) return;
       }
       try {
         const reply = await moderation.me();

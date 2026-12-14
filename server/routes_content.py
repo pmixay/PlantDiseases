@@ -343,7 +343,9 @@ def register(router: APIRouter, m) -> None:
 
         Only Wikimedia/Wikipedia hosts are ever fetched. 404 when the photo can't be
         cached (no image, fetch failure, or a non-raster format) — the client then
-        shows its plant placeholder, the same graceful fallback as before."""
+        shows its plant placeholder, the same graceful fallback as before. A 404
+        caused by upstream throttling carries ``Retry-After``: the photo is being
+        fetched in the background."""
         loop = asyncio.get_running_loop()
         url = (u or "").strip()
         if url:
@@ -364,7 +366,14 @@ def register(router: APIRouter, m) -> None:
             m._get_net_executor(), lambda: m.plant_photos.get_or_fetch(url),
         )
         if path is None:
-            raise HTTPException(status_code=404, detail="Photo unavailable")
+            # Never cacheable: a photo that upstream is throttling is fetched in
+            # the background and is there on a later request (Retry-After says
+            # roughly when).
+            headers = {"Cache-Control": "no-store"}
+            wait = m.plant_photos.retry_after(url)
+            if wait:
+                headers["Retry-After"] = str(wait)
+            raise HTTPException(status_code=404, detail="Photo unavailable", headers=headers)
         # Wikimedia lead images come at full resolution (often multi-MB) — the home
         # carousel pulls ~10 of them, the worst payload on the main screen for a
         # slow connection. Downscale + WebP-transcode to a phone-sized variant once

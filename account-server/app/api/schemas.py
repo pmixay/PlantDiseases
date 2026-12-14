@@ -47,6 +47,17 @@ class AuthenticatedResponse(StrictResponse):
     session: SessionView
 
 
+class WebAuthenticatedResponse(StrictResponse):
+    """A browser session: the refresh token travels only as an HttpOnly cookie."""
+
+    status: Literal["authenticated"]
+    access_token: str
+    token_type: Literal["Bearer"]
+    expires_in: int
+    profile: TokenProfile
+    session: SessionView
+
+
 class SignupCompletionResponse(StrictResponse):
     """Provisional credentials which are unusable until explicit confirmation."""
 
