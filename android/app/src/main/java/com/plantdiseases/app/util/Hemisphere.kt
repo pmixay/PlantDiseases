@@ -60,6 +60,7 @@ object Hemisphere {
         "Africa/Luanda",
         "Africa/Dar_es_Salaam",
         // South America
+        "America/Buenos_Aires",
         "America/Sao_Paulo",
         "America/Bahia",
         "America/Campo_Grande",
@@ -71,6 +72,7 @@ object Hemisphere {
         "America/La_Paz",
         "America/Lima",
         "Atlantic/Stanley",
+        "Pacific/Easter",
         "Brazil/East",
         "Chile/Continental",
         // Maritime south-east Asia below the equator

@@ -43,7 +43,6 @@ class WaterCalculatorActivity : AppCompatActivity() {
 
         /** Optional common / free-text name — auto-detection fallback. */
         const val EXTRA_COMMON_NAME = "extra_common_name"
-
     }
 
     override fun attachBaseContext(newBase: Context) {
