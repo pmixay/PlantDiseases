@@ -75,9 +75,15 @@ struct Identification: Decodable {
 
 struct API {
   static let root = URL(string: "https://pdis.arbuz.lol/api/")!
+  /// The account service. It has its own error body: `{"error": {"code": "..."}}`.
+  static let account = URL(string: "https://pdis.arbuz.lol/id/v1/")!
+  /// Set once by `Session`. Returns the access token of the signed-in member, or nil for a
+  /// guest. With `fresh` the token is renewed first, after a request was answered 401.
+  static var token: ((_ fresh: Bool) async -> String?)?
+
   static func request(
     _ path: String, query: [String: String] = [:], body: Data? = nil,
-    type: String = "application/json"
+    type: String = "application/json", method: String? = nil, root: URL = API.root
   ) -> URLRequest {
     var parts = URLComponents(
       url: root.appendingPathComponent(path), resolvingAgainstBaseURL: false)!
@@ -95,6 +101,7 @@ struct API {
       request.setValue(type, forHTTPHeaderField: "Content-Type")
       request.setValue(UUID().uuidString, forHTTPHeaderField: "X-Idempotency-Key")
     }
+    if let method { request.httpMethod = method }
     return request
   }
 
@@ -116,15 +123,59 @@ struct API {
       type: "multipart/form-data; boundary=\(boundary)")
   }
 
-  static func json(_ path: String, _ body: [String: Any]) throws -> URLRequest {
-    request(path, body: try JSONSerialization.data(withJSONObject: body))
+  static func json(_ path: String, _ body: [String: Any], method: String? = nil) throws
+    -> URLRequest
+  {
+    request(path, body: try JSONSerialization.data(withJSONObject: body), method: method)
+  }
+
+  /// The member's token goes only to the app API, never to another host or path.
+  static func scoped(_ request: URLRequest) -> Bool {
+    request.url?.absoluteString.hasPrefix(root.absoluteString) == true
+  }
+
+  /// Sends a request and returns the body of a 2xx answer. A signed-in member's token is
+  /// added to app API requests; after a 401 it is renewed once and the request repeated
+  /// with the same idempotency key.
+  @discardableResult
+  static func send(_ request: URLRequest) async throws -> Data {
+    var request = request
+    let held = scoped(request) ? await token?(false) : nil
+    if let held { request.setValue("Bearer " + held, forHTTPHeaderField: "Authorization") }
+    var (data, response) = try await URLSession.shared.data(for: request)
+    if (response as? HTTPURLResponse)?.statusCode == 401, held != nil,
+      let renewed = await token?(true), renewed != held
+    {
+      request.setValue("Bearer " + renewed, forHTTPHeaderField: "Authorization")
+      (data, response) = try await URLSession.shared.data(for: request)
+    }
+    guard let http = response as? HTTPURLResponse else { throw APIError.invalid }
+    if (200..<300).contains(http.statusCode) { return data }
+    throw APIError(status: http.statusCode, body: data)
   }
 
   static func fetch<T: Decodable>(_ request: URLRequest) async throws -> T {
-    let (data, response) = try await URLSession.shared.data(for: request)
-    guard let http = response as? HTTPURLResponse else { throw APIError.invalid }
-    if http.statusCode == 429 { throw APIError.quota }
-    guard http.statusCode == 200 else { throw APIError.server(http.statusCode) }
-    return try JSONDecoder().decode(T.self, from: data)
+    try JSONDecoder().decode(T.self, from: try await send(request))
+  }
+}
+
+extension APIError {
+  /// Maps a refused request. The code is the server's `detail` string or the account
+  /// service's `error.code`, when the body carries one.
+  init(status: Int, body: Data) {
+    let json = (try? JSONSerialization.jsonObject(with: body)) as? [String: Any]
+    let code =
+      json?["detail"] as? String
+      ?? (json?["error"] as? [String: Any])?["code"] as? String
+    switch status {
+    case 401: self = .signInRequired
+    case 429: self = .quota
+    default: self = .server(status, code)
+    }
+  }
+  /// The refusal code of a `.server` error, for screens that react to one.
+  var code: String? {
+    if case .server(_, let code) = self { return code }
+    return nil
   }
 }

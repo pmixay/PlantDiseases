@@ -1,9 +1,6 @@
 import SwiftUI
 import UserNotifications
 
-let leaf = Color(red: 0.06, green: 0.59, blue: 0.27)
-let soft = leaf.opacity(0.08)
-
 @MainActor
 final class Store: ObservableObject {
   @Published var garden = Garden()
@@ -113,6 +110,8 @@ final class Store: ObservableObject {
       message = t(
         "Model unavailable. Check your connection or download Aqua in Profile.",
         "Модель недоступна. Проверьте подключение или скачайте Aqua в профиле.")
+    case APIError.signInRequired:
+      message = t("Sign in to continue.", "Войдите, чтобы продолжить.")
     case APIError.invalid, is DecodingError:
       message = t(
         "Unreadable result. No diagnosis was saved.",
@@ -134,6 +133,7 @@ final class Store: ObservableObject {
 @main
 struct PlantApp: App {
   @StateObject private var s = Store()
+  @StateObject private var session = Session()
   @AppStorage("introSeen") private var introSeen = false
   var body: some Scene {
     WindowGroup {
@@ -142,27 +142,32 @@ struct PlantApp: App {
           Intro { introSeen = true }
         } else {
           TabView(selection: $s.tab) {
-            NavigationStack { Home() }.tabItem {
-              Label(s.t("Home", "Главная"), systemImage: "house")
-            }.tag(0)
-            NavigationStack { Community() }.tabItem {
-              Label(s.t("Community", "Сообщество"), systemImage: "person.2")
-            }.tag(1)
-            NavigationStack { ScannerView() }.tabItem {
-              Label(s.t("Scan", "Сканер"), systemImage: "viewfinder")
-            }.tag(2)
-            NavigationStack { GardenView() }.tabItem {
-              Label(s.t("Garden", "Сад"), systemImage: "leaf")
-            }.tag(3)
-            NavigationStack { Profile() }.tabItem {
-              Label(s.t("Profile", "Профиль"), systemImage: "person.crop.circle")
-            }.tag(4)
+            Tab(s.t("Home", "Главная"), systemImage: "house", value: 0) {
+              NavigationStack { Home() }
+            }
+            Tab(s.t("Community", "Сообщество"), systemImage: "person.2", value: 1) {
+              NavigationStack { Community() }
+            }
+            Tab(s.t("Scan", "Сканер"), systemImage: "viewfinder", value: 2, role: scannerTabRole) {
+              NavigationStack { ScannerView() }
+            }
+            Tab(s.t("Garden", "Сад"), systemImage: "leaf", value: 3) {
+              NavigationStack { GardenView() }
+            }
+            Tab(s.t("Profile", "Профиль"), systemImage: "person.crop.circle", value: 4) {
+              NavigationStack { Profile() }
+            }
           }
+          .tabBarShrinksOnScroll()
           .task { await s.refresh() }
-          .sheet(item: $s.selected) { scan in NavigationStack { ResultView(scan: scan) } }
+          .sheet(item: $s.selected) { scan in
+            NavigationStack { ResultView(scan: scan) }.signInGate()
+          }
+          .signInGate()
         }
       }
       .environmentObject(s)
+      .environmentObject(session)
       .environment(\.locale, Locale(identifier: s.locale))
       .tint(leaf)
       .alert(
@@ -193,7 +198,7 @@ struct Intro: View {
             "Узнайте возможную причину пятен по фото и сохраните результат в своём саду."))
         Image("leaf_spot.jpg").resizable().scaledToFit().frame(maxHeight: 240).clipShape(
           RoundedRectangle(cornerRadius: 22))
-        Label(s.t("Example • Leaf spot", "Пример • Пятнистость листьев"), systemImage: "viewfinder")
+        Label(s.t("Example: leaf spot", "Пример: пятнистость листьев"), systemImage: "viewfinder")
         Text(
           s.t(
             "Online analysis sends the photo to the server. Training and public sharing are off.",
@@ -204,7 +209,7 @@ struct Intro: View {
           destination: URL(string: "https://pdis.arbuz.lol/privacy.html")!
         ).foregroundStyle(.mint)
         Button(action: start) { Text(s.t("Continue", "Продолжить")).frame(maxWidth: .infinity) }
-          .buttonStyle(.borderedProminent).controlSize(.large)
+          .glassButton(prominent: true).controlSize(.large)
       }.padding(24)
     }.background(Color(red: 0.047, green: 0.11, blue: 0.078).ignoresSafeArea()).foregroundStyle(
       .white)

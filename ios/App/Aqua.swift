@@ -1,6 +1,6 @@
 import CryptoKit
 import Foundation
-import TensorFlowLiteC
+import TensorFlowLite
 import UIKit
 
 // The exact 2.7.5 graph fixes label order, normalization and input dimensions.
@@ -95,22 +95,19 @@ enum Aqua {
     let modelBytes = try Data(contentsOf: path)
     try check(modelBytes)
     var logits = [Float](repeating: 0, count: Diagnosis.labels.count)
-    try modelBytes.withUnsafeBytes { bytes in
-      guard let model = TfLiteModelCreate(bytes.baseAddress, bytes.count) else {
+    do {
+      // The interpreter reads the bytes that were just checked, never the file again.
+      let runner = try Interpreter(modelData: modelBytes)
+      try runner.allocateTensors()
+      _ = try runner.copy(input.withUnsafeBufferPointer { Data(buffer: $0) }, toInputAt: 0)
+      try runner.invoke()
+      let output = try runner.output(at: 0).data
+      guard output.count == logits.count * MemoryLayout<Float>.size else {
         throw APIError.invalid
       }
-      defer { TfLiteModelDelete(model) }
-      guard let runner = TfLiteInterpreterCreate(model, nil) else { throw APIError.invalid }
-      defer { TfLiteInterpreterDelete(runner) }
-      guard TfLiteInterpreterAllocateTensors(runner) == kTfLiteOk,
-        let tensor = TfLiteInterpreterGetInputTensor(runner, 0),
-        input.withUnsafeBytes({ TfLiteTensorCopyFromBuffer(tensor, $0.baseAddress, $0.count) })
-          == kTfLiteOk,
-        TfLiteInterpreterInvoke(runner) == kTfLiteOk,
-        let output = TfLiteInterpreterGetOutputTensor(runner, 0),
-        logits.withUnsafeMutableBytes({ TfLiteTensorCopyToBuffer(output, $0.baseAddress, $0.count) }
-        ) == kTfLiteOk
-      else { throw APIError.invalid }
+      _ = logits.withUnsafeMutableBytes { output.copyBytes(to: $0) }
+    } catch {
+      throw APIError.invalid
     }
     guard let best = logits.max(), logits.allSatisfy({ $0.isFinite }) else {
       throw APIError.invalid

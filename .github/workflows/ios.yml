@@ -1,4 +1,4 @@
-name: iOS Simulator
+name: iOS
 on:
   push:
     branches: ["ios/**", "claude/likikikpa"]
@@ -16,6 +16,9 @@ permissions:
 concurrency:
   group: ios-${{ github.ref }}
   cancel-in-progress: true
+env:
+  # The newest Xcode on the image: the iOS 27 SDK. Liquid Glass needs the iOS 26 SDK or later.
+  DEVELOPER_DIR: /Applications/Xcode_27.2.app/Contents/Developer
 jobs:
   core:
     runs-on: ubuntu-latest
@@ -25,9 +28,33 @@ jobs:
         with:
           persist-credentials: false
       - run: swift test --package-path ios
+  # The app for a real iPhone, not code signed: sign it with your own Apple ID to install it.
+  ipa:
+    runs-on: xcode-27
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: Prepare XcodeGen
+        working-directory: ${{ runner.temp }}
+        run: |
+          curl --fail --location --retry 3 --output xcodegen.zip \
+            https://github.com/yonaskolb/XcodeGen/releases/download/2.49.1/xcodegen.zip
+          echo "85a9fc411a8d0c1679093b9cd56f6cc4d6b360758eb8a0819cc730e10730f63b  xcodegen.zip" | shasum -a 256 -c -
+          unzip -q xcodegen.zip
+          echo "$RUNNER_TEMP/xcodegen/bin" >> "$GITHUB_PATH"
+      - name: Build the unsigned app
+        run: ios/package.sh
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: PlantDiseases-unsigned-ipa
+          path: ios/artifacts/PlantDiseases-unsigned.ipa
+          if-no-files-found: error
+          retention-days: 30
   simulator:
-    runs-on: macos-15-intel
-    timeout-minutes: 25
+    runs-on: xcode-27
+    timeout-minutes: 40
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
@@ -42,7 +69,7 @@ jobs:
           echo "$RUNNER_TEMP/xcodegen/bin" >> "$GITHUB_PATH"
       - name: Build and test on an available iPhone
         run: ios/simulator.sh
-      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         if: always()
         with:
           name: iPhone-test-results
