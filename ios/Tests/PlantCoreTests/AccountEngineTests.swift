@@ -120,6 +120,18 @@ final class AccountEngineTests: XCTestCase {
     XCTAssertEqual(engine.phase.member?.nickname, "Fern_42")
   }
 
+  func testReinstallRevokesInsteadOfRestoring() async throws {
+    try storeRefresh("refresh-kept")
+    server.on("auth/logout", (204, ""))
+    await engine.forgetEarlierInstall()
+    await engine.restore()
+    XCTAssertEqual(engine.phase, .guest)
+    XCTAssertNil(try stored())
+    XCTAssertEqual(server.calls("auth/logout").first?.body["refresh_token"], "refresh-kept")
+    XCTAssertTrue(server.calls("auth/refresh").isEmpty)
+    XCTAssertEqual(try logouts(), [])
+  }
+
   func testDefinitiveRefreshFailureEndsSession() async throws {
     for answer in [
       (401, AccountSamples.error("refresh_expired")), (401, AccountSamples.error("refresh_reused")),

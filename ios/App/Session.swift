@@ -21,6 +21,11 @@ enum SignInReason: String, Identifiable {
 ///    to its root, so the quick sign-in sheet can open above it;
 ///  - requests built with `API.request` and sent with `API.send` / `API.fetch` carry the
 ///    member's token on their own, so screens never handle tokens.
+///
+/// Inside, `AccountEngine` (PlantCore) does the work: the refresh token, the installation id,
+/// a pending signup and owed logout revocations live in the Keychain, the access token only
+/// in memory. Under the UI tests (`-UITest`) there is no engine: no network, no Keychain,
+/// always a guest.
 @MainActor
 final class Session: ObservableObject {
   struct Member: Equatable {
@@ -42,14 +47,78 @@ final class Session: ObservableObject {
   var signedIn: Bool { member != nil }
   /// The `signInGate()` hosts on screen, outermost first. The last one presents the sheet.
   @Published var gates = [UUID]()
+  /// The full account state, for the sign-in sheet and the profile.
+  @Published private(set) var phase = AccountPhase.restoring
+  /// The plan and today's quotas, loaded after sign-in and on demand.
+  @Published private(set) var entitlements: Entitlements?
+  /// The member's community profile photo, nil when there is none.
+  @Published private(set) var avatarURL: URL?
+  private var authorToken: String?
+  /// The user accepted the account disclosure in its current version.
+  @Published private(set) var disclosureAccepted: Bool
+  let demo: Bool
+  private let engine: AccountEngine?
   private var waiting = [CheckedContinuation<Bool, Never>]()
 
+  /// The same version string as Android's `AccountDisclosurePrefs`: a new version of the
+  /// disclosure or the community rules asks again.
+  static let disclosureVersion = "account-identity-v2-community-rules"
+  private static let disclosureKey = "accountDisclosureVersion"
+  private static let installedKey = "accountInstallMarker"
+
   init() {
+    #if DEBUG
+      demo = ProcessInfo.processInfo.arguments.contains("-UITest")
+    #else
+      demo = false
+    #endif
+    disclosureAccepted =
+      UserDefaults.standard.string(forKey: Session.disclosureKey) == Session.disclosureVersion
+    if demo {
+      engine = nil
+      phase = .guest
+    } else {
+      engine = AccountEngine(vault: KeychainVault(), transport: AccountEngine.urlSession)
+    }
     API.token = { [weak self] fresh in await self?.accessToken(fresh: fresh) }
+    guard let engine else { return }
+    engine.onChange = { [weak self] phase in self?.update(phase) }
+    Task { await self.start() }
+  }
+
+  private func start() async {
+    guard let engine else { return }
+    if !UserDefaults.standard.bool(forKey: Session.installedKey) {
+      await engine.forgetEarlierInstall()
+      UserDefaults.standard.set(true, forKey: Session.installedKey)
+    }
+    await engine.restore()
+  }
+
+  private func update(_ phase: AccountPhase) {
+    let wasMember = member != nil
+    self.phase = phase
+    member = phase.member.map { Member(actorID: $0.community_actor_id, nickname: $0.nickname) }
+    if member == nil {
+      entitlements = nil
+      tier = .free
+      avatarURL = nil
+      authorToken = nil
+    } else if !wasMember {
+      Task {
+        await loadEntitlements()
+        await loadAvatar()
+      }
+    }
   }
 
   func requireAccount(_ reason: SignInReason = .general) async -> Bool {
     if signedIn { return true }
+    if phase == .unavailable || phase == .restoring {
+      // Waits for a restore in progress, or tries once more to reach the account service.
+      _ = await engine?.accessToken(fresh: true)
+      if signedIn { return true }
+    }
     prompt = reason
     return await withCheckedContinuation { waiting.append($0) }
   }
@@ -63,7 +132,121 @@ final class Session: ObservableObject {
   }
 
   /// The access token for the app API, renewed first when `fresh` is set. Nil for a guest.
-  func accessToken(fresh: Bool) async -> String? { nil }
+  func accessToken(fresh: Bool) async -> String? {
+    await engine?.accessToken(fresh: fresh)
+  }
+
+  // MARK: What the sheet and the profile call
+
+  private func core() throws -> AccountEngine {
+    guard let engine else { throw AccountError.unavailable }
+    return engine
+  }
+
+  func acceptDisclosure() {
+    UserDefaults.standard.set(Session.disclosureVersion, forKey: Session.disclosureKey)
+    disclosureAccepted = true
+  }
+
+  /// Tries the stored credential again after the service was unreachable.
+  func retry() async {
+    guard let engine else { return }
+    _ = await engine.drainLogouts()
+    _ = await engine.accessToken(fresh: true)
+  }
+
+  func signIn(email: String, password: String) async throws {
+    try await core().signIn(email: email, password: password)
+  }
+
+  func register(email: String, password: String) async throws {
+    try await core().register(email: email, password: password)
+  }
+
+  func verify(code: String) async throws { try await core().verify(code: code) }
+
+  func cancelVerification() async { await engine?.cancelVerification() }
+
+  func requestPasswordReset(email: String) async throws -> Int {
+    try await core().requestPasswordReset(email: email)
+  }
+
+  func confirmPasswordReset(email: String, code: String, newPassword: String) async throws {
+    try await core().confirmPasswordReset(email: email, code: code, newPassword: newPassword)
+  }
+
+  func completeProfile(nickname: String) async throws {
+    try await core().completeProfile(nickname: nickname)
+  }
+
+  func cancelSignup() async throws { try await core().cancelSignup() }
+
+  func logout() async throws { try await core().logout() }
+
+  func me() async throws -> AccountMe { try await core().me() }
+
+  func devices() async throws -> [AccountDevice] { try await core().devices() }
+
+  func revokeDevice(_ id: String) async throws { try await core().revokeDevice(id) }
+
+  func changeNickname(_ nickname: String) async throws {
+    try await core().changeNickname(nickname)
+  }
+
+  func reauthenticate(password: String) async throws -> String {
+    try await core().reauthenticate(password: password)
+  }
+
+  func deleteAccount(reauth: String) async throws {
+    try await core().deleteAccount(reauth: reauth)
+  }
+
+  /// Loads the plan and today's quotas. Failures keep the last known values.
+  func loadEntitlements() async {
+    guard let engine, signedIn, let loaded = try? await engine.entitlements() else { return }
+    entitlements = loaded
+    tier = Tier(rawValue: loaded.tier.rawValue) ?? .free
+  }
+
+  // MARK: Community profile photo (app API; `API.send` adds the token)
+
+  func loadAvatar() async {
+    guard engine != nil, signedIn,
+      let me: CommunitySelf = try? await API.fetch(CommunityProfileAPI.me())
+    else { return }
+    authorToken = me.author_token
+    avatarURL = me.author_token.flatMap { author in
+      me.avatar_version.flatMap { CommunityProfileAPI.avatarURL(author: author, version: $0) }
+    }
+  }
+
+  /// Publishes a JPEG the caller has already re-encoded without metadata.
+  func uploadAvatar(_ jpeg: Data) async throws {
+    guard engine != nil, signedIn else { throw AccountError.signedOut }
+    let answer: AvatarUpload = try await API.fetch(CommunityProfileAPI.uploadAvatar(jpeg))
+    if let author = answer.author_token ?? authorToken {
+      authorToken = author
+      avatarURL = CommunityProfileAPI.avatarURL(author: author, version: answer.avatar_version)
+    }
+  }
+
+  func removeAvatar() async throws {
+    guard engine != nil, signedIn else { throw AccountError.signedOut }
+    try await API.send(CommunityProfileAPI.deleteAvatar())
+    avatarURL = nil
+  }
+
+  #if YANDEX_SIGN_IN
+    func signInWithYandex() async throws {
+      let token = try await YandexWebSignIn.token()
+      try await core().exchangeYandex(token)
+    }
+
+    func reauthenticateWithYandex() async throws -> String {
+      let token = try await YandexWebSignIn.token()
+      return try await core().reauthenticate(provider: "yandex", providerToken: token)
+    }
+  #endif
 }
 
 /// Hosts the quick sign-in sheet. The app root has one; every sheet whose content can ask
@@ -88,16 +271,4 @@ struct SignInGate: ViewModifier {
 
 extension View {
   func signInGate() -> some View { modifier(SignInGate()) }
-}
-
-/// The sheet a guest sees in place when an action needs an account.
-struct QuickSignIn: View {
-  @EnvironmentObject var s: Store
-  @EnvironmentObject var session: Session
-  let reason: SignInReason
-  var body: some View {
-    StateNote(
-      icon: "person.crop.circle.badge.plus",
-      text: s.t("Sign in to continue.", "Войдите, чтобы продолжить."))
-  }
 }

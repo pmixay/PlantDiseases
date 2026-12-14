@@ -112,6 +112,24 @@ final class AccountEngine {
     }
   }
 
+  /// A fresh install of the app. The Keychain keeps items across a reinstall, but a new
+  /// install starts as a guest, as on Android: a credential left by the earlier install is
+  /// queued for revocation (sent by the next `restore`), never restored.
+  func forgetEarlierInstall() async {
+    await lock.run {
+      if let stored: StoredRefresh = try? load(.refresh) {
+        try? enqueueLogout(stored.token)
+        try? vault.write(.refresh, nil)
+      }
+      if let op: SignupOperation = try? load(.signup) {
+        _ = try? await send(AccountAPI.cancelSignup(op))
+        try? vault.write(.signup, nil)
+      }
+      access = nil
+      try? rotateInstallation()
+    }
+  }
+
   // MARK: Sign-in
 
   func signIn(email: String, password: String) async throws {
