@@ -45,7 +45,8 @@ open); data and human-task items are as last recorded. Line counts are approxima
 Nothing done to the scorch class can be judged without T, and nothing fixes it
 without data. Specified in `DATASET_LABELING_PLAN.md`.
 
-- [ ] ★ **Carve T_v1.** Adjudicate the 80 export rows; carve T before any export row
+- [ ] ★ **Carve T_v1.** Adjudicate the 80 export rows and use `server/tools/plan_locked_set.py`
+      on the reviewed export. Carve T before any export row
       enters a supplement. It is the only slice fair to the deployed model and a
       candidate alike.
 - [ ] ★ **OOD benchmark v3**: 8–12 species plus a non-plant arm (the non-plant arm
@@ -53,7 +54,8 @@ without data. Specified in `DATASET_LABELING_PLAN.md`.
       `--config sources.json` for `tools/build_ood_benchmark.py` (layout, class map,
       arms, rights), and §6 scores the negative arms. Put the benchmark's slug in
       §2's `KAGGLE_BENCHMARK_SLUGS`, not `KAGGLE_DENY_SLUGS` (§6 downloads it).
-      `REQUIRE_OOD_BENCHMARK` stays `False` until it exists.
+      `REQUIRE_OOD_BENCHMARK` stays `False` until it exists. Synthetic smoke
+      cases in `server/tests/fixtures/synthetic_ood` are excluded from v3.
 - [ ] ★ **2.7.6 on v9, with the augmentation ablation, on Colab at `SEED=0`** (v9 is
       published; §1 is already at `MODEL_VERSION='2.7.6'`). Run 1 is the default
       notebook (`TRAIN_AUGMENTATION='on'`, `TRAIN_MODE='combined'`): the 2.7.6 ship
@@ -128,8 +130,7 @@ When 2.7.5's successor ships, refresh the README status section and
       with `EMAIL_PASSWORD_AUTH_ENABLED=false`). Left: (1) confirm the host:
       `deploy/production-vds/README.md` still says the SMTP rollout was not done
       there, while this item used to say it was live; do its five steps if not, or
-      correct that README (its step 4 also names revision `0015_plan_grants`, the
-      head is `0017_push_notification_jobs`); (2) ship the release APK with email
+      correct that README after checking the deployment; (2) ship the release APK with email
       sign-in enabled.
 - [ ] ★ **Switch push delivery on (answers arrive at once, not at the next
       half-hourly check).** The code is on `claude/likikikpa`: the app API reports
@@ -150,11 +151,6 @@ When 2.7.5's successor ships, refresh the README status section and
       shape written from the SDK's behaviour and not yet seen live (a wrong guess
       shows as `fcm_not_found` on the status page and leaves the device
       registered, it never removes a live one).
-- [ ] **Staff panel: take down a shared scan.** The command-line moderation tool is
-      gone (moderation lives only in the panel), and with it the only way to remove a
-      scan from the community map or resolve the scan reports older app versions
-      filed. `community_safety.remove_scan` / `moderate_content_report` /
-      `pending_content_reports` still exist; they need an admin route and a panel page.
 - [ ] ★ **Check `util/PlantHealth.kt` thresholds against real scan histories.**
       `PlantHealth` turns a plant's scans into the one status the plant header, the
       health card and the room list show. Each scan scores 0 to 100: a healthy
@@ -168,35 +164,8 @@ When 2.7.5's successor ships, refresh the README status section and
       less is noise; under a treatment plan, RECOVERING needs ≥ 70 % of due work done
       and a healthy reading or a rising trend. They were reasoned, not measured:
       compare them with a few real plants before trusting a red "Poor condition".
-
----
-
-## P5 — Engineering debt
-
-Each item is its own PR; don't fold one into another.
-
-- [ ] ★ **Check the XML-converted cards on a phone.** The plant-detail extra cards
-      and the care-plan card were rebuilt from XML layouts without a device. Look
-      for: 12sp captions now bold (they were regular), the "Not now" borderless
-      button's padding, icon tints, the climate-chip gaps and the health-card heart.
-      Also open a disease, a healthy, a not-a-plant and an offline result:
-      `ResultActivity.displayResult` was split without a test that renders it.
-      And an uncertain result: the "Check with the larger model" button, disabled
-      with its caption while frontier is off, enabled once the server offers it.
-
----
-
-## P6 — Documentation
-
-- [ ] ★ **README app screenshots** (scan result, garden, care calendar, community map)
-      → `docs/assets/screenshots/` + a row in "What it does". Needs a device.
-- [ ] **Rewrite the locked-test-set carve rule against the current stores.**
-      `DATASET_LABELING_PLAN.md` ("Locked deployment-representative test set", P5 and
-      "Contract frictions") still names `labeling.db`, `feedback.db`,
-      `tools/export_data.py` and `tools/analyse_feedback.py`. They were replaced by
-      `training_store.py` (`training.db`), `tools/export_training_bundle.py` and
-      `tools/analyse_training_data.py`. Do it before carving T, so the carve is
-      specified on fields the export archive really has.
+      The 13 synthetic histories in `android/app/src/test/resources/health.csv`
+      exercise boundary behavior. They provide no real-world calibration.
 
 ---
 
