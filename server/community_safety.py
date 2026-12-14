@@ -15,9 +15,10 @@ import time
 import uuid
 
 try:
-    from . import community
+    from . import community, community_moderation
 except ImportError:
     import community
+    import community_moderation
 
 
 _PUBLIC_BLOCK_TOKEN_PREFIX = "cb"
@@ -167,7 +168,7 @@ def pending_content_reports(*, limit: int = 100) -> list[dict]:
             "r.target_scan_id, s.nickname, s.disease "
             "FROM community_content_reports r "
             "LEFT JOIN community_scans s ON s.scan_id = r.target_scan_id "
-            "WHERE r.state = 'pending' ORDER BY r.created_at LIMIT ?",
+            "WHERE r.state = 'pending' AND r.target_type = 'scan' ORDER BY r.created_at, r.id LIMIT ?",
             (bounded_limit,),
         ).fetchall()
     return [
@@ -201,14 +202,16 @@ def _delete_scan(conn: sqlite3.Connection, scan_id: str, *, now: int) -> str | N
     return str(thumb[0]) if thumb and thumb[0] else None
 
 
-def remove_scan(public_id: str, *, now: int | None = None) -> bool:
-    """Take one shared scan down from the local operator tool.
+def remove_scan(public_id: str, *, admin: str | None = None, now: int | None = None) -> bool:
+    """Take one shared scan down from the staff panel.
 
     The app has no Report control on a scan, so a scan flagged to the
     moderation contact is removed here by its public id (``cs…``, also the
     start of its thumbnail filename). Removes the row, its views and its
     thumbnail. Returns ``False`` when no such scan exists.
     """
+    if admin:
+        community_moderation.init_db()
     community.init_db()
     token = (public_id or "").strip()
     if len(token) != 32 or not token.startswith(community._PUBLIC_TOKEN_PREFIX):
@@ -225,6 +228,11 @@ def remove_scan(public_id: str, *, now: int | None = None) -> bool:
                 conn.execute("COMMIT")
                 return False
             thumb_path = _delete_scan(conn, str(row[0]), now=timestamp)
+            if admin:
+                community_moderation._log(
+                    conn, moderator=admin, action="remove_scan", target_type="scan",
+                    note=token, now=timestamp,
+                )
             conn.execute("COMMIT")
         except Exception:
             with contextlib.suppress(sqlite3.Error):
@@ -237,15 +245,17 @@ def remove_scan(public_id: str, *, now: int | None = None) -> bool:
 
 
 def moderate_content_report(
-    report_id: int, action: str, *, now: int | None = None
+    report_id: int, action: str, *, admin: str | None = None, now: int | None = None
 ) -> bool:
-    """Resolve a queued report from the local operator tool.
+    """Resolve a queued report from the staff panel.
 
     Supported actions are ``dismiss`` and ``remove_content``.  Removing a scan
     also removes its thumbnail and views transactionally;
     other reports for the same removed content are resolved at the same time.
     The queue takes no new reports; this drains what was filed before.
     """
+    if admin:
+        community_moderation.init_db()
     community.init_db()
     resolution = (action or "").strip().lower()
     if resolution not in {"dismiss", "remove_content"}:
@@ -258,7 +268,7 @@ def moderate_content_report(
             row = conn.execute(
                 "SELECT target_type, target_scan_id "
                 "FROM community_content_reports WHERE id = ? "
-                "AND state = 'pending' LIMIT 1",
+                "AND state = 'pending' AND target_type = 'scan' LIMIT 1",
                 (int(report_id),),
             ).fetchone()
             if row is None:
@@ -275,6 +285,12 @@ def moderate_content_report(
                 "WHERE id = ?",
                 (next_state, timestamp, int(report_id)),
             )
+            if admin:
+                community_moderation._log(
+                    conn, moderator=admin,
+                    action="dismiss_scan_report" if resolution == "dismiss" else "remove_scan",
+                    target_type="scan", note=f"Report #{report_id}", now=timestamp,
+                )
             conn.execute("COMMIT")
         except Exception:
             with contextlib.suppress(sqlite3.Error):

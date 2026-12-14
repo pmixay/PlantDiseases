@@ -4349,6 +4349,109 @@
         ]
       }
     },
+    "/api/admin/shared-scans/reports": {
+      "get": {
+        "summary": "Shared Scan Reports",
+        "operationId": "shared_scan_reports_api_admin_shared_scans_reports_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ]
+      }
+    },
+    "/api/admin/shared-scans/remove": {
+      "post": {
+        "summary": "Remove Shared Scan",
+        "operationId": "remove_shared_scan_api_admin_shared_scans_remove_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SharedScanRemoval"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ]
+      }
+    },
+    "/api/admin/shared-scans/resolve": {
+      "post": {
+        "summary": "Resolve Scan Report",
+        "operationId": "resolve_scan_report_api_admin_shared_scans_resolve_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ScanReportDecision"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ]
+      }
+    },
     "/api/admin/subscriptions/grants": {
       "get": {
         "summary": "Admin Plan Grants",
@@ -6099,6 +6202,46 @@
         ],
         "title": "ProgressionRequest",
         "description": "Time-ordered list of scans (oldest first) for the disease-\nprogression sparkline + trend the plant-detail screen renders."
+      },
+      "ScanReportDecision": {
+        "properties": {
+          "report_id": {
+            "type": "integer",
+            "maximum": 9.223372036854776e+18,
+            "exclusiveMinimum": 0.0,
+            "title": "Report Id"
+          },
+          "action": {
+            "type": "string",
+            "enum": [
+              "dismiss",
+              "remove_content"
+            ],
+            "title": "Action"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "report_id",
+          "action"
+        ],
+        "title": "ScanReportDecision"
+      },
+      "SharedScanRemoval": {
+        "properties": {
+          "public_id": {
+            "type": "string",
+            "pattern": "^cs[0-9a-f]{30}$",
+            "title": "Public Id"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "public_id"
+        ],
+        "title": "SharedScanRemoval"
       },
       "SymptomDiagnoseRequest": {
         "properties": {

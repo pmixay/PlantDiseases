@@ -7,6 +7,7 @@ route. A block comes from the forum and still hides that author's scans.
 from __future__ import annotations
 
 import sqlite3
+import time
 import uuid
 from contextlib import closing
 
@@ -58,7 +59,7 @@ def _queue_legacy_report(community, reporter: str, owner: str, scan_id: str) -> 
                 "INSERT INTO community_content_reports (reporter_actor_id, target_type, "
                 "target_scan_id, target_opinion_id, target_actor_id, reason, created_at) "
                 "VALUES (?, 'scan', ?, 0, ?, 'hate_or_harassment', ?)",
-                (reporter, scan_id, owner, 1_000_000),
+                (reporter, scan_id, owner, int(time.time())),
             ).lastrowid
         )
 
@@ -368,3 +369,41 @@ def test_species_scans_come_nearest_first_with_distance(safety_store):
     unanchored = community_feeds.scans_by_species("Ficus elastica")
     assert {row["scan_id"] for row in unanchored} == set(places)
     assert all(row["distance_km"] is None for row in unanchored)
+
+
+def test_admin_shared_scan_queue_and_takedown(safety_store, client, monkeypatch):
+    import community_moderation
+    import main
+    from tests.test_community_moderation import FakeRoles, _auth
+
+    monkeypatch.setattr(main, "community_roles", FakeRoles({"admin": [("admin", "*")]}))
+    base = "/api/admin/shared-scans"
+    admin = _auth("admin")
+    owner, reporter = _actor("owner"), _actor("reporter")
+    token = _scan(safety_store, "internal-id", owner)
+    report = _queue_legacy_report(safety_store, reporter, owner, "internal-id")
+    for endpoint in ("/reports", "/remove", "/resolve"):
+        request = client.get if endpoint == "/reports" else client.post
+        assert request(base + endpoint).status_code == 401
+        assert request(base + endpoint, headers=_auth("member")).status_code == 403
+    queue = client.get(base + "/reports", headers=admin)
+    assert queue.headers["cache-control"] == "no-store"
+    assert queue.json()["items"][0]["public_id"] == token
+    assert "internal-id" not in queue.text and "nickname" not in queue.text
+    body = {"report_id": report, "action": "dismiss"}
+    assert client.post(base + "/resolve", headers=admin, json=body).status_code == 200
+    assert client.post(base + "/resolve", headers=admin, json=body).status_code == 404
+    assert community_scans.scan_exists("internal-id")
+    assert client.post(base + "/remove", headers=admin, json={"public_id": "internal-id"}).status_code == 422
+    assert client.post(base + "/remove", headers=admin, json={"public_id": token}).status_code == 200
+    assert client.post(base + "/remove", headers=admin, json={"public_id": token}).status_code == 404
+    assert not community_scans.scan_exists("internal-id")
+    _scan(safety_store, "second", owner)
+    report = _queue_legacy_report(safety_store, reporter, owner, "second")
+    body = {"report_id": report, "action": "remove_content"}
+    assert client.post(base + "/resolve", headers=admin, json=body).status_code == 200
+    assert not community_scans.scan_exists("second")
+    assert client.get(base + "/reports", headers=admin).json() == {"items": []}
+    assert [a["action"] for a in community_moderation.audit()["items"]] == [
+        "remove_scan", "remove_scan", "dismiss_scan_report",
+    ]

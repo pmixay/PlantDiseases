@@ -22,6 +22,7 @@ import { AuditPage } from "./pages/Audit";
 import { CommunityPage } from "./pages/Community";
 import { DiseasesPage } from "./pages/Diseases";
 import { ErrorsPage } from "./pages/Errors";
+import { SharedScansPage } from "./pages/SharedScans";
 import { GeoPage } from "./pages/Geo";
 import { LimitsPage } from "./pages/Limits";
 import { LoginPage, type LoginMessage } from "./pages/Login";
@@ -236,6 +237,9 @@ function Shell({ roles, themeButton, onSignOut }: { roles: StaffRole[]; themeBut
       break;
     case "status":
       content = <StatusPage />;
+      break;
+    case "shared-scans":
+      content = <SharedScansPage />;
       break;
     case "errors":
       content = <ErrorsPage />;
