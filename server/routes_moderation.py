@@ -44,6 +44,19 @@ class ModAnswerAction(BaseModel):
     note: str | None = Field(None, max_length=1_000)
 
 
+class ModScanRemove(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    reason: str = Field(..., min_length=3, max_length=200)
+
+
+class ModScanReportResolve(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    action: Literal["dismiss", "remove_content"]
+    reason: str | None = Field(None, max_length=200)
+
+
 class ModVerify(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
@@ -289,6 +302,71 @@ def register(router: APIRouter, m) -> None:
             moderator_actor_id=principal.actor_id,
             target_type=payload.target_type,
             target_id=payload.target_id,
+        )
+        return JSONResponse(content=result, headers=_NO_STORE)
+
+    # ── staff: shared scans ──────────────────────────────────────────────
+    # Scans have no space and no visible author, so the space-scoped
+    # moderator check cannot apply: forum-wide moderators and admins act
+    # (like the avatar take-down and appeal decisions).
+
+    @router.get("/community/admin/scans", dependencies=[Depends(m.community_bearer)])
+    async def moderation_scans(
+        request: Request,
+        limit: int = Query(50, ge=1, le=100),
+        before: int | None = Query(None, ge=1),
+        public_id: str | None = Query(None, max_length=32),
+    ):
+        """Shared scans, newest first, with any pending report counts."""
+        await global_moderator(request)
+        result = await run(
+            m.community_safety.recent_scans, limit=limit, before=before, public_id=public_id
+        )
+        return JSONResponse(content=result, headers=_NO_STORE)
+
+    @router.get(
+        "/community/admin/scans/reports", dependencies=[Depends(m.community_bearer)]
+    )
+    async def moderation_scan_reports(
+        request: Request, limit: int = Query(50, ge=1, le=100)
+    ):
+        """Scans with pending reports filed by older app versions."""
+        await global_moderator(request)
+        items = await run(m.community_safety.pending_scan_reports, limit=limit)
+        return JSONResponse(content={"items": items}, headers=_NO_STORE)
+
+    @router.post(
+        "/community/admin/scans/reports/{report_id}/resolve",
+        dependencies=[Depends(m.community_bearer)],
+    )
+    async def moderation_scan_report_resolve(
+        report_id: int, payload: ModScanReportResolve, request: Request
+    ):
+        """Keep the scan and close the report, or take the scan down."""
+        principal, _roles = await global_moderator(request)
+        result = await run(
+            community_moderation.resolve_scan_report,
+            moderator_actor_id=principal.actor_id,
+            report_id=report_id,
+            action=payload.action,
+            reason=payload.reason,
+        )
+        return JSONResponse(content=result, headers=_NO_STORE)
+
+    @router.post(
+        "/community/admin/scans/{public_id}/remove",
+        dependencies=[Depends(m.community_bearer)],
+    )
+    async def moderation_scan_remove(
+        public_id: str, payload: ModScanRemove, request: Request
+    ):
+        """Take a shared scan down; its pending reports close with it."""
+        principal, _roles = await global_moderator(request)
+        result = await run(
+            community_moderation.take_down_scan,
+            moderator_actor_id=principal.actor_id,
+            public_id=public_id,
+            reason=payload.reason,
         )
         return JSONResponse(content=result, headers=_NO_STORE)
 
