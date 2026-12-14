@@ -4,8 +4,50 @@ struct Diagnosis: Codable {
   struct Candidate: Codable {
     let `class`: String
     let confidence: Float
+    var name_en: String?
+    var name_ru: String?
+    var is_healthy: Bool?
   }
-  struct Prediction: Codable { let classes: [String]? }
+  /// The conformal set. The server marks it advisory: it lists classes the model cannot
+  /// rule out, it is not a coverage promise.
+  struct Prediction: Codable {
+    struct Item: Codable {
+      let `class`: String
+      var name_en: String?
+      var name_ru: String?
+    }
+    var classes: [String]?
+    var coverage: Float?
+    var method: String?
+    var advisory: Bool?
+    var items: [Item]?
+  }
+  /// The leaf boxes of Stage 1, in the pixel space of the image the server saw.
+  struct Detection: Codable {
+    struct Region: Codable {
+      let x: Int
+      let y: Int
+      let width: Int
+      let height: Int
+    }
+    var is_diseased: Bool?
+    var image_width: Int?
+    var image_height: Int?
+    var regions: [Region]?
+    var primary_region: Region?
+  }
+  /// The species PlantNet recognised next to the diagnosis.
+  struct Species: Codable {
+    struct Match: Codable {
+      var scientific_name: String?
+      var common_name: String?
+      var score: Float?
+    }
+    var available: Bool?
+    var source: String?
+    var best: Match?
+    var candidates: [Match]?
+  }
   static let labels = [
     "gray_mold_botrytis", "healthy", "leaf_scorch_underwatering", "leaf_spot",
     "not_a_plant", "nutrient_deficiency", "pests", "powdery_mildew", "viral_disease",
@@ -30,6 +72,21 @@ struct Diagnosis: Codable {
   var verdict_status: String?
   var family: String?
   var is_healthy: Bool?
+  // Added after the first release of the file: every field is optional so a garden.json
+  // written by an older build keeps decoding.
+  var severity: String?
+  var detection: Detection?
+  var species: Species?
+  var toxic_to_pets: Bool?
+  var toxic_species_list: [String]?
+  var toxicity_source: String?
+  /// The community publication capability of this response (not the feedback receipt).
+  var scan_id: String?
+  /// One-use, 30 day capability for anonymous feedback on this response.
+  var feedback_receipt: String?
+  var is_repeat: Bool?
+  var requested_family: String?
+  var family_fallback_reason: String?
 
   var reason: String? {
     let flags = (warnings ?? []).map {
