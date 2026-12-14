@@ -336,10 +336,14 @@ def recommended_scans(
 
     sql = f"""
         WITH view_counts_cte AS (
-            SELECT scan_id, COUNT(DISTINCT CASE
-                WHEN viewer_author_id IS NOT NULL THEN 'a:' || viewer_author_id
-                ELSE 'p:' || viewer_pseudo_id END) AS n
-            FROM community_scan_views GROUP BY scan_id
+            -- One row per scan and viewer (unique indexes), so the row count
+            -- is the number of distinct viewers: the same number as
+            -- community_views.view_counts(), deleted accounts left out.
+            SELECT scan_id, COUNT(*) AS n
+            FROM community_scan_views
+            WHERE account_actor_id IS NULL OR account_actor_id NOT IN
+                  (SELECT actor_id FROM community_deleted_actors)
+            GROUP BY scan_id
         ), ranked AS (
             SELECT {_qualified_feed_columns('s')},
                    s.id AS row_id,
