@@ -19,6 +19,7 @@ final class PlantUITests: XCTestCase {
     tap(app.buttons["symptoms"])
     XCTAssertFalse(app.buttons["submitSymptoms"].isEnabled)
     tap(app.buttons["part.leaves"])
+    if !app.buttons["symptom.spots"].isHittable { app.swipeUp() }
     tap(app.buttons["symptom.spots"])
     XCTAssertTrue(app.buttons["submitSymptoms"].isEnabled)
     screenshot("Symptoms")

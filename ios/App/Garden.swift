@@ -1,5 +1,4 @@
 import SwiftUI
-import UserNotifications
 
 struct Home: View {
   @EnvironmentObject var s: Store
@@ -144,13 +143,20 @@ struct PlantEditor: View {
         LabeledContent(s.t("Next watering", "Следующий полив")) {
           Text(plant.nextWatering(), style: .date)
         }
+        Toggle(
+          s.t("Remind me at 9 AM", "Напомнить в 9 утра"),
+          isOn: Binding(
+            get: { plant.wateringReminder == true }, set: { plant.wateringReminder = $0 }
+          ))
       }
       Button(s.t("Save", "Сохранить")) {
         plant.name = plant.name.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !plant.name.isEmpty else { return }
         if s.update({ garden in
           if let i = garden.plants.firstIndex(where: { $0.id == plant.id }) {
+            let treatment = garden.plants[i].treatment
             garden.plants[i] = plant
+            garden.plants[i].treatment = treatment
           } else {
             garden.plants.append(plant)
           }
@@ -158,6 +164,7 @@ struct PlantEditor: View {
             garden.scans[i].plantID = plant.id
           }
         }) {
+          s.scheduleWatering(plant.id)
           if scanID != nil {
             s.selected = nil
             s.tab = 3
@@ -167,17 +174,28 @@ struct PlantEditor: View {
       }.accessibilityIdentifier("savePlant").disabled(
         plant.name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
       if existing {
+        let scans = s.garden.scans.filter { $0.plantID == plant.id }.sorted { $0.date > $1.date }
+        TreatmentSection(plantID: plant.id, scans: scans)
         let health = s.garden.health(plant.id)
         Section(s.t("Health", "Здоровье")) {
           let labels = [
             "healthy": "Здоровое", "watch": "Наблюдать", "poor": "Плохое состояние",
-            "unknown": "Мало данных",
+            "unknown": "Мало данных", "treatment": "На лечении", "recovering": "Восстанавливается",
           ]
           Label(
             s.t(health.status.rawValue.capitalized, labels[health.status.rawValue] ?? "—"),
             systemImage: "heart")
           if let score = health.score { ProgressView(value: Double(score), total: 100) }
-          ForEach(s.garden.scans.filter { $0.plantID == plant.id }) { scan in ScanRow(scan: scan) }
+          if scans.count >= 2, let first = scans.last, let latest = scans.first {
+            NavigationLink {
+              ComparePhotos(before: first, after: latest)
+            } label: {
+              Label(
+                s.t("Compare first and latest photos", "Сравнить первый и последний снимки"),
+                systemImage: "rectangle.split.2x1")
+            }
+          }
+          ForEach(scans) { scan in ScanRow(scan: scan) }
         }
         Button(s.t("Delete plant", "Удалить растение"), role: .destructive) { confirm = true }
       }
@@ -193,6 +211,7 @@ struct PlantEditor: View {
           g.plants.removeAll { $0.id == plant.id }
           for i in g.scans.indices where g.scans[i].plantID == plant.id { g.scans[i].plantID = nil }
         }) {
+          s.scheduleWatering(plant.id)
           dismiss()
         }
       }
@@ -220,7 +239,7 @@ struct CalendarView: View {
       DatePicker("", selection: $date, displayedComponents: .date).datePickerStyle(.graphical)
       Section(s.t("Watering", "Полив")) {
         if due.isEmpty {
-          Text(s.t("No tasks for this day", "На этот день задач нет")).foregroundStyle(.secondary)
+          Text(s.t("No watering scheduled", "Полив не запланирован")).foregroundStyle(.secondary)
         }
         ForEach(due) { plant in
           HStack {
@@ -228,13 +247,25 @@ struct CalendarView: View {
             Spacer()
             if Calendar.current.isDateInToday(date) {
               Button(s.t("Watered", "Полито")) {
-                s.update { g in
+                if s.update({ g in
                   if let i = g.plants.firstIndex(where: { $0.id == plant.id }) {
                     g.plants[i].lastWatered = Date()
                   }
+                }) {
+                  s.scheduleWatering(plant.id)
                 }
               }
             }
+          }
+        }
+      }
+      ForEach(s.garden.plants) { plant in
+        let steps = (plant.treatment?.steps ?? []).filter {
+          Calendar.current.isDate($0.date, inSameDayAs: date)
+        }
+        if !steps.isEmpty {
+          Section(plant.name) {
+            ForEach(steps) { step in TreatmentRow(plantID: plant.id, step: step) }
           }
         }
       }

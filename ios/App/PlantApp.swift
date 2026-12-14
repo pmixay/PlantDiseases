@@ -16,7 +16,7 @@ final class Store: ObservableObject {
     UserDefaults.standard.object(forKey: "ru") as? Bool
     ?? (Locale.preferredLanguages.first?.hasPrefix("ru") == true)
   {
-    didSet { UserDefaults.standard.set(russian, forKey: "ru") }
+    didSet { if !demo { UserDefaults.standard.set(russian, forKey: "ru") } }
   }
   let root: URL
   let demo: Bool
@@ -208,5 +208,42 @@ struct Intro: View {
       }.padding(24)
     }.background(Color(red: 0.047, green: 0.11, blue: 0.078).ignoresSafeArea()).foregroundStyle(
       .white)
+  }
+}
+
+extension Store {
+  func scheduleWatering(_ id: UUID) {
+    guard !demo else { return }
+    let center = UNUserNotificationCenter.current()
+    let key = "watering." + id.uuidString
+    center.removePendingNotificationRequests(withIdentifiers: [key])
+    guard garden.plants.first(where: { $0.id == id })?.wateringReminder == true else { return }
+    Task {
+      do {
+        let allowed = try await center.requestAuthorization(options: [.alert, .sound])
+        guard let plant = garden.plants.first(where: { $0.id == id }),
+          let date = plant.reminderDate()
+        else { return }
+        guard allowed else { throw APIError.unavailable }
+        let content = UNMutableNotificationContent()
+        content.title = plant.name
+        content.body = t("Check the soil before watering.", "Перед поливом проверьте почву.")
+        content.sound = .default
+        let parts = Calendar.current.dateComponents(
+          [.year, .month, .day, .hour, .minute, .second], from: date)
+        let trigger = UNCalendarNotificationTrigger(dateMatching: parts, repeats: false)
+        try await center.add(
+          UNNotificationRequest(identifier: key, content: content, trigger: trigger))
+      } catch {
+        update { g in
+          if let i = g.plants.firstIndex(where: { $0.id == id }) {
+            g.plants[i].wateringReminder = false
+          }
+        }
+        message = t(
+          "Watering reminder unavailable. Check notification permissions in Settings.",
+          "Напоминание не создано. Проверьте разрешение на уведомления в настройках.")
+      }
+    }
   }
 }

@@ -73,7 +73,7 @@ struct ThreadView: View {
   var body: some View {
     List {
       Text(post.title).font(.title2.bold())
-      Text(post.body)
+      Text(detail?.body ?? post.body)
       Section(s.t("Answers", "Ответы")) {
         if failed {
           Text(s.t("Unable to load answers", "Не удалось загрузить ответы"))

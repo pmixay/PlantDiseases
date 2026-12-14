@@ -106,3 +106,61 @@ extension ParityTests {
     XCTAssertEqual(content.label("submit", ru: false), "See likely issues")
   }
 }
+
+extension ParityTests {
+  func testIndependentCheckpointsAndHealth() throws {
+    var calendar = Calendar(identifier: .gregorian)
+    calendar.timeZone = try XCTUnwrap(TimeZone(identifier: "America/New_York"))
+    let start = try XCTUnwrap(
+      calendar.date(from: DateComponents(year: 2025, month: 3, day: 8, hour: 22)))
+    let plan = try JSONDecoder().decode(
+      Plan.self,
+      from: Data(
+        """
+        {"treatment":[" First ","","Second"], "checkpoints":[{"day":1,"check":"Check"},{"day":3,"check":"Again"},{"day":5,"check":" "}]}
+        """.utf8))
+    let plant = Plant(name: "Fern")
+    let scans = [0, 1].map { i in
+      Scan(
+        date: start.addingTimeInterval(-Double(i) * 86400), plantID: plant.id,
+        result: Diagnosis(class_name: "healthy", confidence: 0.9))
+    }
+    let course = try XCTUnwrap(
+      Treatment(plan, source: scans[0].id, started: start, calendar: calendar))
+    XCTAssertEqual(course.steps.map(\.text), ["First", "Check", "Second", "Again"])
+    XCTAssertEqual(course.steps.map { calendar.component(.day, from: $0.date) }, [8, 9, 11, 11])
+    XCTAssertTrue(course.steps.allSatisfy { calendar.component(.hour, from: $0.date) == 12 })
+    var garden = Garden(plants: [plant], scans: scans)
+    garden.plants[0].treatment = course
+    XCTAssertEqual(garden.health(plant.id, now: start).status, .treatment)
+    garden.toggle(course.steps[0], for: plant.id)
+    let copy = try JSONDecoder().decode(Garden.self, from: JSONEncoder().encode(garden))
+    XCTAssertEqual(copy.health(plant.id, now: start).status, .recovering)
+    XCTAssertEqual(copy.health(plant.id, now: start.addingTimeInterval(86400)).status, .treatment)
+    let empty = try JSONDecoder().decode(Plan.self, from: Data("{}".utf8))
+    XCTAssertNil(Treatment(empty, source: scans[0].id))
+  }
+}
+
+extension ParityTests {
+  func testReminderIsOptInAndFollowsWatering() throws {
+    let old = Data(
+      """
+      {"id":"10522DB4-05BD-40AB-88B5-6971FDAD22F5","name":"Ivy","species":"","room":"","interval":3,"lastWatered":0,"notes":""}
+      """.utf8)
+    var plant = try JSONDecoder().decode(Plant.self, from: old)
+    let epoch = Date(timeIntervalSinceReferenceDate: 0)
+    var calendar = Calendar(identifier: .gregorian)
+    calendar.timeZone = try XCTUnwrap(TimeZone(secondsFromGMT: 0))
+    XCTAssertNil(plant.reminderDate(now: epoch, calendar: calendar))
+    XCTAssertNil(plant.treatment)
+    plant.wateringReminder = true
+    XCTAssertEqual(
+      plant.reminderDate(now: epoch, calendar: calendar), epoch.addingTimeInterval(81 * 3600))
+    let later = epoch.addingTimeInterval(4 * 86400)
+    XCTAssertEqual(plant.reminderDate(now: later, calendar: calendar), later.addingTimeInterval(60))
+    plant.lastWatered = later
+    XCTAssertEqual(
+      plant.reminderDate(now: later, calendar: calendar), later.addingTimeInterval(81 * 3600))
+  }
+}

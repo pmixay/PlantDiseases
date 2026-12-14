@@ -14,6 +14,11 @@ struct Capabilities: Decodable {
 }
 
 struct Plan: Decodable {
+  struct Checkpoint: Decodable {
+    let day: Int
+    let check: String
+  }
+  let checkpoints: [Checkpoint]?
   let key_action: String?
   let light_tier: String?
   let humidity_target: String?

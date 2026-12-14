@@ -180,6 +180,11 @@ closed and accepts only the corresponding owner-only secret file.
 
 ---
 
+### iPhone
+
+The [SwiftUI guest app and simulator guide](ios/README.md) lists implemented flows,
+Android differences and checks that still require a physical iPhone.
+
 ## API
 
 All routes live under `/api`; [`server/openapi.json`](server/openapi.json) is the complete,
