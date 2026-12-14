@@ -50,11 +50,9 @@ from pathlib import Path
 try:
     from . import sqlite_store
     from .config import get_str
-    from .countries import to_iso_alpha2
 except ImportError:
     import sqlite_store
     from config import get_str
-    from countries import to_iso_alpha2
 
 logger = logging.getLogger(__name__)
 
@@ -108,18 +106,14 @@ CREATE TABLE IF NOT EXISTS community_scans (
     public_id       TEXT,
     created_at      INTEGER NOT NULL
 );
--- NOTE: the ix_community_public_id index is created in init_db AFTER the
--- public_id column migration — putting it here would crash executescript
--- on a legacy DB whose table predates the column.
 CREATE INDEX IF NOT EXISTS ix_community_region          ON community_scans(region, created_at);
 CREATE INDEX IF NOT EXISTS ix_community_user            ON community_scans(user_pseudo_id);
 CREATE INDEX IF NOT EXISTS ix_community_created         ON community_scans(created_at);
 CREATE INDEX IF NOT EXISTS ix_community_country         ON community_scans(country, created_at);
 CREATE INDEX IF NOT EXISTS ix_community_country_region  ON community_scans(country, region, created_at);
 CREATE INDEX IF NOT EXISTS ix_community_species_lower   ON community_scans(species_lower);
--- NOTE: ix_community_geo is created in init_db AFTER the lat/lon column
--- migration — putting it here crashes executescript on a legacy DB whose
--- table predates those columns (same reason as ix_community_public_id).
+CREATE INDEX IF NOT EXISTS ix_community_geo             ON community_scans(lat, lon);
+CREATE INDEX IF NOT EXISTS ix_community_public_id       ON community_scans(public_id);
 
 CREATE TABLE IF NOT EXISTS community_scan_views (
     id               INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -599,22 +593,11 @@ def init_db() -> None:
             conn.executescript(_SCHEMA)
             _drop_retired_opinions(conn)
             _drop_retired_scan_likes(conn)
-            _add_column_if_missing(conn, "community_scans", "species_lower", "TEXT")
-            conn.execute("CREATE INDEX IF NOT EXISTS ix_community_species_lower ON community_scans(species_lower)")
-            conn.execute("UPDATE community_scans SET species_lower = LOWER(species) WHERE species IS NOT NULL AND species_lower IS NULL")
-            # MaxMind-derived precise location (city + centroid) for the
-            # "nearby" feed/popular grouping and the scans heat-map. Legacy
-            # rows leave these NULL — they group by their old ``region`` only.
-            _add_column_if_missing(conn, "community_scans", "city", "TEXT")
-            _add_column_if_missing(conn, "community_scans", "lat", "REAL")
-            _add_column_if_missing(conn, "community_scans", "lon", "REAL")
-            conn.execute("CREATE INDEX IF NOT EXISTS ix_community_geo ON community_scans(lat, lon)")
-            # Author's generated plant-vibe handle (community display name).
-            _add_column_if_missing(conn, "community_scans", "nickname", "TEXT")
+            # The oldest store this upgrades is the one the app 1.8 server
+            # left: its columns are all in ``_SCHEMA`` above, so only what
+            # later servers added is migrated here.
             _add_column_if_missing(conn, "community_scans", "account_actor_id", "TEXT")
             _add_column_if_missing(conn, "community_scan_views", "account_actor_id", "TEXT")
-            # Public viewer-facing token (see ``public_scan_token``).
-            _add_column_if_missing(conn, "community_scans", "public_id", "TEXT")
             # Publication capabilities originally stored only an expiry. New
             # rows bind the model verdict and exact analyzed image immutably;
             # legacy rows retain NULL claims and are no longer publishable.
@@ -634,10 +617,6 @@ def init_db() -> None:
             _migrate_legacy_identity_columns(conn)
             conn.executescript(_SCHEMA)
             conn.executescript(_IDENTITY_INDEXES)
-            conn.execute(
-                "CREATE INDEX IF NOT EXISTS ix_community_public_id "
-                "ON community_scans(public_id)"
-            )
             # Every scan_id lookup (token resolution, view writes,
             # ownership, dedupe on upload) hit a full table scan without
             # this. Deliberately NOT unique — legacy rows may repeat a
@@ -703,65 +682,8 @@ def init_db() -> None:
                     "WHERE author_id = ?",
                     (_stored_author_key(str(old_key)), str(author_id)),
                 )
-            _backfill_public_ids(conn)
-            _canonicalize_countries(conn)
         _initialised = True
         logger.info("Community DB ready")
-
-
-def _canonicalize_countries(conn: sqlite3.Connection) -> None:
-    """One-off migration: fold legacy country buckets to ISO alpha-2 codes.
-
-    Older rows stored whatever the client sent — an ISO code ("RU"), an
-    English name ("Russia") or a localized name ("Россия") — so one country
-    was split across several buckets and the popular / nearby aggregation
-    disagreed per locale. Canonicalizing here (and on every write going
-    forward) collapses them into one ``RU`` bucket. Idempotent: a code maps
-    to itself, so re-running is a no-op.
-    """
-    rows = conn.execute(
-        "SELECT DISTINCT country FROM community_scans "
-        "WHERE country IS NOT NULL AND country != ''",
-    ).fetchall()
-    changed = 0
-    for (country,) in rows:
-        canon = to_iso_alpha2(str(country))
-        if canon and canon != country:
-            conn.execute(
-                "UPDATE community_scans SET country = ? WHERE country = ?",
-                (canon, country),
-            )
-            changed += 1
-    if changed:
-        logger.info("Community: canonicalized %d legacy country bucket(s)", changed)
-
-
-def _backfill_public_ids(conn: sqlite3.Connection) -> None:
-    """One-off migration for rows that predate the public token.
-
-    Computes ``public_id`` for every legacy row, and renames legacy
-    thumbnails from ``<scan_id>_<digest>.jpg`` to the token-prefixed
-    form so the publication capability does not ride through the feed.
-    """
-    rows = conn.execute(
-        "SELECT id, scan_id, thumb_path FROM community_scans "
-        "WHERE public_id IS NULL",
-    ).fetchall()
-    for row_id, scan_id, thumb_path in rows:
-        token = public_scan_token(str(scan_id))
-        new_thumb = thumb_path
-        if thumb_path and str(thumb_path).startswith(f"{scan_id}_"):
-            new_thumb = token + str(thumb_path)[len(str(scan_id)):]
-            old_file = COMMUNITY_THUMB_DIR / str(thumb_path)
-            with contextlib.suppress(OSError):
-                if old_file.exists():
-                    old_file.rename(COMMUNITY_THUMB_DIR / new_thumb)
-        conn.execute(
-            "UPDATE community_scans SET public_id = ?, thumb_path = ? WHERE id = ?",
-            (token, new_thumb, row_id),
-        )
-    if rows:
-        logger.info("Community: backfilled public ids for %d legacy rows", len(rows))
 
 
 def _actors_blocked(

@@ -299,7 +299,10 @@ detail screen only.
   against `androidx.startup`). Workers get DI via `di/AppEntryPoint.kt`.
 - **Room `exportSchema = false`.** Every migration is hand-written and registered
   (destructive fallback is the last resort); migration tests hand-build old-shaped DBs and
-  let `onValidateSchema` assert (see `Migration6To7Test.kt`).
+  let `onValidateSchema` assert (see `Migration6To7Test.kt`). The chain starts at schema 5,
+  the oldest that app 1.8 wrote; an older install starts with an empty database.
+- **No compatibility code for app versions before 1.8** (migrations, stored-format readers,
+  API shims). `routes_legacy_app.py` is different: it answers the released app's retired reads.
 - **Robolectric tests must annotate `@Config(sdk = [33])`** — there is no
   `robolectric.properties`. Add `application = Application::class` unless the test needs
   the Hilt graph: by default Robolectric constructs the real `PlantDiseasesApp` (component,

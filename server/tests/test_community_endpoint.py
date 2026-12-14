@@ -15,7 +15,6 @@ from contextlib import closing
 import pytest
 
 import community_deletion
-import community_feeds
 import community_scans
 import community_views
 from server.tests.conftest import _test_access_token
@@ -643,15 +642,15 @@ def test_community_scan_rejects_bad_region(client, isolated_community):
 def test_community_scan_accepts_unicode_region(client, isolated_community):
     """Region validation is Unicode-aware: Cyrillic / accented place names
     pass (it filters control chars + injection punctuation, not non-Latin
-    letters). The country name additionally canonicalizes to its ISO code
-    ("Россия" -> "RU") while the locality is preserved verbatim."""
+    letters). The country code is uppercased while the locality is preserved
+    verbatim."""
     db_path, _ = isolated_community
     r = client.post(
         "/api/community/scan",
         data=_form(
             scan_id="scanru000001",
             user_pseudo_id="pseudoabc123",
-            country="Россия", region="Москва",
+            country="ru", region="Москва",
             disease="healthy",
         ),
     )
@@ -896,9 +895,6 @@ def test_community_nearby_worldwide_ignores_location(client, isolated_community)
     assert body["scope"] == "worldwide"
     assert body["location_required"] is False
     assert len(body["items"]) == 4  # all four countries surfaced
-    # Backward compat: the nested summary.country must never serialize as null
-    # (older installed builds decode it as a non-null String and crash on null).
-    assert body["summary"]["country"] == ""
 
     # Country scope with no anchor still flags location_required (contrast).
     r_country = client.get(
@@ -1543,45 +1539,6 @@ def test_batch_impression_views_counted_once(client, isolated_community):
     assert second.json()["counted_n"] == 0
 
     assert community_views.view_counts(["viewbatch0001"]) == {"viewbatch0001": 1}
-
-
-def test_legacy_rows_backfilled_with_public_id_and_thumb_rename(community_store, tmp_path):
-    """Rows + thumbnails created before the public_id column existed get
-    migrated on init: token assigned, thumbnail renamed off the real id."""
-    import time as _time
-
-    comm = community_store
-
-    # Simulate a legacy DB: table without public_id, plus a legacy thumb.
-    (tmp_path / "thumbs").mkdir()
-    (tmp_path / "thumbs" / "legacyscan01_abc.jpg").write_bytes(b"\xff\xd8\xffthumb")
-    conn = sqlite3.connect(tmp_path / "community.db")
-    conn.executescript(
-        "CREATE TABLE community_scans ("
-        " id INTEGER PRIMARY KEY AUTOINCREMENT, scan_id TEXT NOT NULL,"
-        " user_pseudo_id TEXT NOT NULL, country TEXT, region TEXT NOT NULL,"
-        " disease TEXT NOT NULL, confidence REAL, species TEXT,"
-        " species_lower TEXT, species_score REAL, thumb_path TEXT,"
-        " locale TEXT, client_ip_hash TEXT,"
-        " wants_opinion INTEGER NOT NULL DEFAULT 0, created_at INTEGER NOT NULL)"
-    )
-    conn.execute(
-        "INSERT INTO community_scans (scan_id, user_pseudo_id, country, region,"
-        " disease, thumb_path, created_at) VALUES (?,?,?,?,?,?,?)",
-        ("legacyscan01", "pseudo-legacy", "FR", "Paris", "leaf_spot",
-         "legacyscan01_abc.jpg", int(_time.time())),
-    )
-    conn.commit()
-    conn.close()
-
-    comm.init_db()
-    token = comm.public_scan_token("legacyscan01")
-    assert comm.resolve_scan_token(token) == "legacyscan01"
-    rows = community_feeds.nearby_scans(country="FR")
-    assert rows[0]["public_id"] == token
-    assert rows[0]["thumb_path"] == f"{token}_abc.jpg"
-    assert (tmp_path / "thumbs" / f"{token}_abc.jpg").exists()
-    assert not (tmp_path / "thumbs" / "legacyscan01_abc.jpg").exists()
 
 
 def test_nearby_cursor_rejected_with_disease_or_species(client, isolated_community):

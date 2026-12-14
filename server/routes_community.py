@@ -59,11 +59,9 @@ class CommunityScanRequest(BaseModel):
     bytes ride on a separate multipart field on the upload endpoint
     so a thin client never has to base64-encode anything.
 
-    Hierarchy: ``country`` is the canonical top bucket (ISO code or
-    country name); ``region`` is the optional sub-country locality
-    (city, admin area). Older clients that still send the legacy
-    composite as ``region`` get auto-split — the country tail lands
-    in ``country`` and the leading segment in ``region``.
+    Hierarchy: ``country`` is the canonical top bucket (ISO alpha-2
+    code); ``region`` is the optional sub-country locality (city,
+    admin area).
     """
 
     scan_id: ScanId
@@ -82,7 +80,7 @@ class CommunityScanRequest(BaseModel):
         cleaned = community_geo.normalise_country(v)
         if not cleaned:
             raise ValueError(
-                "country must be a country name or ISO code (no control chars)"
+                "country must be an ISO code (no control chars)"
             )
         return cleaned
 
@@ -521,15 +519,6 @@ def register(router: APIRouter, m) -> None:
             meta["region"] = geo["city"] if (nearby and has_coords) else None
         meta["location_required"] = location_required
         summary.update(meta)
-        # Older installed app versions type CommunityRegionSummary.country as a
-        # non-nullable String and decode with strict kotlinx.serialization (no
-        # coerceInputValues) — an explicit `null` here (worldwide scope, or a
-        # coarse location in a territory with no ISO code) throws a decode error
-        # client-side, surfacing as "couldn't reach the community". Newer app
-        # builds tolerate the null directly; this coercion is just backward
-        # compatibility for what's already installed. Only the nested copy is
-        # coerced — the top-level `country` field stays nullable.
-        summary["country"] = summary.get("country") or ""
         return JSONResponse(
             content={
                 "items": rows,

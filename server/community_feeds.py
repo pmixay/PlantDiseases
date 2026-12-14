@@ -153,7 +153,6 @@ def scans_by_species(
     scientific: str,
     *,
     limit: int = 12,
-    exclude_user_pseudo_id: str | None = None,
     exclude_account_actor_id: str | None = None,
     viewer_account_actor_id: str | None = None,
     country: str | None = None,
@@ -175,9 +174,6 @@ def scans_by_species(
     limit = max(1, min(int(limit), 50))
     extra = ""
     extra_params: list = []
-    if exclude_user_pseudo_id:
-        extra += " AND user_pseudo_id != ?"
-        extra_params.append(exclude_user_pseudo_id)
     if exclude_account_actor_id:
         extra += " AND (account_actor_id IS NULL OR account_actor_id != ?)"
         extra_params.append(exclude_account_actor_id)
@@ -253,7 +249,6 @@ def recommended_scans(
     lon: float | None = None,
     radius_km: float = NEARBY_RADIUS_KM,
     limit: int = 20,
-    exclude_user_pseudo_id: str | None = None,
     exclude_account_actor_id: str | None = None,
     viewer_account_actor_id: str | None = None,
     scope: str = "nearby",
@@ -295,10 +290,6 @@ def recommended_scans(
     elif scope_norm != "worldwide":
         return []
 
-    viewer = (exclude_user_pseudo_id or "").strip()
-    if viewer:
-        where.append("s.user_pseudo_id != ?")
-        params.append(viewer)
     if exclude_account_actor_id:
         where.append("(s.account_actor_id IS NULL OR s.account_actor_id != ?)")
         params.append(exclude_account_actor_id)
@@ -400,7 +391,6 @@ def nearby_scans(
     disease: str | None = None,
     species: str | None = None,
     limit: int = 20,
-    exclude_user_pseudo_id: str | None = None,
     exclude_account_actor_id: str | None = None,
     viewer_account_actor_id: str | None = None,
     scope: str = "nearby",
@@ -446,9 +436,6 @@ def nearby_scans(
     with community._connect() as conn:
         common = ""
         cparams: list = []
-        if exclude_user_pseudo_id:
-            common += " AND user_pseudo_id != ?"
-            cparams.append(exclude_user_pseudo_id)
         if exclude_account_actor_id:
             common += " AND (account_actor_id IS NULL OR account_actor_id != ?)"
             cparams.append(exclude_account_actor_id)
@@ -554,7 +541,6 @@ def map_scans(
     disease: str | None = None,
     days: int = 30,
     limit: int = 300,
-    exclude_user_pseudo_id: str | None = None,
     exclude_account_actor_id: str | None = None,
     viewer_account_actor_id: str | None = None,
 ) -> dict:
@@ -575,9 +561,6 @@ def map_scans(
         " AND lat BETWEEN ? AND ? AND lon BETWEEN ? AND ? AND created_at >= ?"
     )
     params: list = [min_lat, max_lat, min_lon, max_lon, cutoff]
-    if exclude_user_pseudo_id:
-        clause += " AND user_pseudo_id != ?"
-        params.append(exclude_user_pseudo_id)
     if exclude_account_actor_id:
         clause += " AND (account_actor_id IS NULL OR account_actor_id != ?)"
         params.append(exclude_account_actor_id)
@@ -683,7 +666,6 @@ def region_summary(
     country: str,
     region: str | None = None,
     *,
-    exclude_user_pseudo_id: str | None = None,
     exclude_account_actor_id: str | None = None,
     viewer_account_actor_id: str | None = None,
 ) -> dict:
@@ -695,12 +677,9 @@ def region_summary(
     region_clean = (region or "").strip()
     exclude_clause = ""
     exclude_params: tuple = ()
-    if exclude_user_pseudo_id:
-        exclude_clause = " AND user_pseudo_id != ?"
-        exclude_params = (exclude_user_pseudo_id,)
     if exclude_account_actor_id:
-        exclude_clause += " AND (account_actor_id IS NULL OR account_actor_id != ?)"
-        exclude_params = (*exclude_params, exclude_account_actor_id)
+        exclude_clause = " AND (account_actor_id IS NULL OR account_actor_id != ?)"
+        exclude_params = (exclude_account_actor_id,)
     blocked_clause, blocked_params = community._blocked_actor_clause(
         viewer_account_actor_id
     )
