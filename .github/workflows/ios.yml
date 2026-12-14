@@ -1,15 +1,11 @@
 name: iOS
 on:
+  # The same push-only branch list as ci.yml, plus the iPhone work branches. There is no
+  # path filter here on purpose: a push that does not touch a listed path would get no run
+  # at all, and a branch could then show a head commit the iPhone build never saw. The
+  # `gate` job below decides instead, per branch, as ci.yml does.
   push:
-    branches: ["ios/**", "claude/likikikpa"]
-    paths:
-      - "ios/**"
-      - "android/app/src/test/resources/health.csv"
-      - "android/app/src/main/**/OfflineScanContent.kt"
-      - "android/app/src/main/**/SymptomCheckerActivity.kt"
-      - "android/app/src/main/res/values*/strings.xml"
-      - "docs/assets/classes/**"
-      - ".github/workflows/ios.yml"
+    branches: [main, "ios/**", "claude/**", "work/**", "codex/**", "ccr-*"]
   workflow_dispatch:
 permissions:
   contents: read
@@ -17,7 +13,43 @@ concurrency:
   group: ios-${{ github.ref }}
   cancel-in-progress: true
 jobs:
+  # Gates the three jobs per BRANCH, not per push: paths-filter compares the whole branch
+  # with main (git diff origin/main...origin/<branch>), so once a branch touches the iPhone
+  # app or a source it is generated from, every later push there builds it. On main it
+  # compares the push itself. fetch-depth: 0 keeps the base commit in the clone, so the
+  # action never has to fetch without credentials (see the note in ci.yml).
+  gate:
+    runs-on: ubuntu-26.04
+    outputs:
+      ios: ${{ steps.filter.outputs.ios }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - uses: dorny/paths-filter@ceb8a2b8f2d89434be7ff52d3de7ec3738c5cc9d # v4
+        id: filter
+        if: github.event_name == 'push'
+        with:
+          # ios/android_content.py reads the Android, account and server files below at
+          # project generation, so a change to one of them changes the app.
+          filters: |
+            ios:
+              - 'ios/**'
+              - 'android/app/src/test/resources/health.csv'
+              - 'android/app/src/main/**/OfflineScanContent.kt'
+              - 'android/app/src/main/**/SymptomCheckerActivity.kt'
+              - 'android/app/src/main/**/billing/ProUi.kt'
+              - 'android/app/src/main/res/values*/strings.xml'
+              - 'android/app/src/main/assets/community_rules.html'
+              - 'account-server/app/billing/subscription_catalog.properties'
+              - 'account-server/app/services/entitlements.py'
+              - 'server/main.py'
+              - 'docs/assets/classes/**'
+              - '.github/workflows/ios.yml'
   core:
+    needs: gate
+    if: github.event_name == 'workflow_dispatch' || needs.gate.outputs.ios == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
@@ -27,6 +59,8 @@ jobs:
       - run: swift test --package-path ios
   # The app for a real iPhone, not code signed: sign it with your own Apple ID to install it.
   ipa:
+    needs: gate
+    if: github.event_name == 'workflow_dispatch' || needs.gate.outputs.ios == 'true'
     runs-on: xcode-27
     env:
       # The newest Xcode on the image, with the iOS 27 SDK. Liquid Glass needs iOS 26 or later.
@@ -53,6 +87,8 @@ jobs:
           if-no-files-found: error
           retention-days: 30
   simulator:
+    needs: gate
+    if: github.event_name == 'workflow_dispatch' || needs.gate.outputs.ios == 'true'
     runs-on: xcode-27
     env:
       # The newest Xcode on the image, with the iOS 27 SDK. Liquid Glass needs iOS 26 or later.
