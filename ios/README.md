@@ -1,62 +1,126 @@
 # PlantDiseases for iPhone
 
-This is a SwiftUI guest client for iOS 17 and later. The Android app remains the
-reference. The iPhone project uses native navigation and controls. A successful
-build alone cannot establish visual or feature parity.
+A SwiftUI app for iOS 18 and later. The Android app remains the reference product; this
+one offers the same core functions with native iOS navigation and, on iOS 26 and later,
+Liquid Glass controls (`App/Design.swift` holds every glass call and its fallback).
 
-## Run locally
+It talks to the production services (`https://pdis.arbuz.lol/api/` and the account
+service under `/id/v1/`). Nothing here has been run on a physical iPhone yet: see
+"Not checked on a device" below before trusting a screen.
 
-On a Mac with Xcode, install an iOS Simulator runtime in Xcode Settings, then
-run these commands from the repository root.
+## Layout
+
+| Path | What it is |
+|---|---|
+| `Sources/PlantCore/` | Everything that is not a view: DTOs, request builders, the account engine, schedules, the lunar calendar, text. Foundation only, so it compiles and is tested on Linux. The app target compiles the same files into the app module. |
+| `App/` | SwiftUI screens, the Keychain vault, the camera and the on-device model runner. |
+| `Tests/PlantCoreTests/` | XCTest for `PlantCore`, plus `TextStyleTests`, which holds the Swift sources to the project's text rules (no middle dot, bullet or long dash in UI text, no greyed text). |
+| `UITests/` | XCUITest on the simulator, in demo mode: no network, no account, a separate garden. |
+| `project.yml` | The XcodeGen spec. The Xcode project is generated, never committed. |
+| `android_content.py` | Writes `App/AndroidContent.json` at generation: the symptom questionnaire, labels and offline care cards from the Android sources, and the plans screen's prices and daily limits from the account service's catalogue and quota policy. |
+
+## Build
+
+On a Mac with Xcode 27 (the iOS 27 SDK; Liquid Glass needs the iOS 26 SDK or later):
 
 ```sh
 brew install xcodegen
 cd ios
-./simulator.sh
+./generate.sh        # AndroidContent.json and PlantDiseases.xcodeproj
+./simulator.sh       # portable tests, then the UI tests on an iPhone simulator
+./package.sh         # artifacts/PlantDiseases-unsigned.ipa for a real iPhone
 ```
 
-For interactive use, run `./generate.sh`, open `PlantDiseases.xcodeproj`, choose
-the PlantDiseases scheme and select an iPhone simulator. Regenerate after adding
-source files or changing the Android questionnaire, translations or care tables.
-Generation uses Python 3 and verifies the SHA-256 of Google's TensorFlowLiteC
-2.17.0 archive on download. The app downloads the Aqua graph separately on request.
+For interactive use run `./generate.sh`, open `PlantDiseases.xcodeproj` and choose the
+PlantDiseases scheme. Regenerate after adding a source file or changing anything
+`android_content.py` reads.
 
-On Linux or macOS, run `swift test --package-path ios` from the repository root
-with Swift 5.9 or newer and Python 3. This covers the portable model, scheduling
-and API code. SwiftUI, camera and TensorFlowLiteC require the Apple build.
+On Linux or macOS, `swift test --package-path ios` from the repository root runs the
+`PlantCore` tests with Swift 6 and Python 3. SwiftUI, the camera, MapKit and the model
+runtime need the Apple build.
+
+The one third-party dependency is Google's on-device runtime,
+[LiteRT](https://github.com/google-ai-edge/LiteRT-Swift) 2.4.1, as a Swift package (its
+`TensorFlowLite` product). It ships arm64 slices only, so the simulator needs an Apple
+silicon Mac. The Aqua model itself is never bundled: the app downloads it on request.
+
+## Install on your own iPhone
+
+`package.sh` and the `ipa` job of the [iOS workflow](../.github/workflows/ios.yml) build
+`PlantDiseases-unsigned.ipa`: a release build for arm64 with no code signature. The job
+keeps it for 30 days as the `PlantDiseases-unsigned-ipa` artifact of each
+[workflow run](https://github.com/pmixay/plantdiseases/actions/workflows/ios.yml).
+
+An iPhone runs only signed apps, so the package has to be signed on the way in:
+
+- with a sideloading tool that signs with your Apple ID (a free Apple ID works; the
+  signature lasts 7 days, then the app has to be installed again), or
+- from Xcode: generate the project, pick your personal team under Signing & Capabilities
+  and run it on the connected phone.
+
+Either way the phone asks to trust the developer profile (Settings, General, VPN & Device
+Management) and, on current iOS, to turn on Developer Mode. Garden data stays on the phone
+between installs as long as the app is updated, not deleted.
+
+## Sign-in
+
+Email sign-in (register with a six-digit code, sign in, reset the password) works against
+the production account service as built. The refresh token, the installation id and a
+pending signup live in the Keychain on this device only; the access token stays in memory.
+
+Yandex ID is compiled only when asked for, because it needs one step outside this
+repository: the redirect URI `plantdiseases://oauth/yandex` has to be registered on the
+project's Yandex OAuth client. Whether Yandex accepts a custom-scheme redirect for that
+client has not been tried. To build with it:
+
+```sh
+PLANT_FLAGS=YANDEX_SIGN_IN ./package.sh
+```
+
+Without Yandex an account that was created with Yandex on Android cannot sign in or be
+deleted from the iPhone app; the app says so on the delete screen.
 
 ## Hosted testing
 
-The [GitHub Actions workflow](../.github/workflows/ios.yml) runs the portable
-tests and an independent [hosted macOS job](https://docs.github.com/en/actions/reference/runners/github-hosted-runners).
-The macOS job selects an available iPhone, builds without distribution signing,
-runs XCUITest and keeps the result bundle and exported images for seven days.
-See the [workflow runs](https://github.com/pmixay/plantdiseases/actions/workflows/ios.yml).
-The debug-only test opens a separate garden, checks the two-answer symptom
-threshold, saves a canned leaf-spot diagnosis, assigns it to a new plant,
-opens the calendar and switches languages. It uses no live account or uploads.
-A normal launch calls the production service for online actions.
+The workflow runs on every push to a work branch that touches the app or a source it is
+generated from (decided per branch, like the main CI):
 
-Compare the attachments with the [Android screenshots](../docs/assets/screenshots/)
-for verdict readability, button visibility, garden grouping and calendar behavior.
-Try larger text and Russian on a small iPhone as well. A signed physical build is
-still needed for camera behavior, notification delivery, on-device model speed
-and memory checks. See [Apple's simulator and device testing guide](https://developer.apple.com/documentation/xcode/running-your-app-on-simulated-or-physical-devices).
-[Xcode Cloud](https://developer.apple.com/documentation/xcode/xcode-cloud)
-is another hosted option if the project is connected to an Apple developer team.
+- `core`: `swift test` on Linux.
+- `ipa`: the unsigned release build with Xcode 27.2.
+- `simulator`: the UI tests on an iPhone simulator, keeping the result bundle and the
+  exported screenshots for seven days as `iPhone-test-results`.
 
-## Coverage and gaps
+The UI tests run the app in demo mode (`-UITest`, debug builds only): they check the
+two-answer symptom threshold, a canned diagnosis in each result state, saving it to a new
+plant, the care calendar and the language switch. They use no network and no account.
 
-| Android behavior | iPhone implementation | Evidence still needed |
+## What is implemented
+
+| Area | On iPhone | Differences from Android |
 |---|---|---|
-| Online photo diagnosis and species ID | Photo picker, camera when available, Gamma request with training disabled, conditional Frontier retry, history and sharing | Same-image server comparisons, camera orientation and permission denial |
-| Offline scan | Download and verify Aqua 2.7.5, blur check, local inference, basic care, online recheck | Compare logits and crops on Apple hardware. Model updates and revocation remain open |
-| Care and guide | Eight bilingual cards and five symptom questions generated from Android, online care plan and doctor question | Live responses, extended doctor conversation and species pages |
-| Garden | Rooms, saved scans, compare first and latest photos, health, watering, treatment steps and independent checkpoints | Real-world health calibration, advanced care presets, feeding and lunar calendar |
-| Reminders | Optional local 9 AM alert for the next watering. Marking watered schedules the next one | Delivery and permission changes on a device |
-| Community | Guest feed filters and read-only threads | Map, member actions, posting and answer push |
-| Profile | English and Russian, model management and privacy link | Account sign-in, sync, deletion and subscription flows |
+| Scan | Camera and photo library, blur warning before upload, Gamma analysis with fallback to Aqua offline, Frontier and "improve" rechecks, species identification | The care plan is asked without a season. Photos are re-encoded before upload (no EXIF or GPS) and `training_consent` is always false |
+| Result | Every result state of Android (healthy, disease, inconclusive, not a plant, blurry, out of distribution, offline, low confidence), candidates and the "cannot rule out" set, care plan, pet toxicity, leaf boxes, zoomable photo, feedback, share with the community | No training-consent toggle, so a "yes, correct" answer stores no sample |
+| Species and doctor | One species page (photos, care, flowering, range, common problems, community scans) and one species card embedded elsewhere; multi-turn plant doctor with the diagnosis as context | The article guide is not ported: the guide is one page per class |
+| Garden | Home with today's care, plants by room, plant page (health, care, feeding guide, treatment plan with checkpoints, first-against-latest photos, notes), editor with room presets and an interval estimate, care calendar | No plant journal, light meter or water-calculator screen, no undo of a completed job |
+| Reminders | Local notifications for watering, feeding and the plant's own reminders at 9:00 | The next three occurrences are scheduled; there is no background rescheduling |
+| Lunar calendar | Per plant, on the plant page only. Today's phase is always visible; the month and the advice sit under a glass panel with "See plans" for the free tier | The hemisphere comes from the time zone |
+| Community | Feed with filters, spaces and search, threads with photos and answers, writing posts and answers with drafts, likes, accepted answers, editing and deleting your own, report and block for members, blocked authors, moderation notices and appeals, helper profiles, the map with the heat grid and pins, scans nearby | No push: new answers are asked for when the app opens or returns to the front, and the tab shows their count. No staff tools |
+| Account | Quick sign-in sheet in place of every guest action, profile, nickname, profile picture, sessions, sign out, account deletion with re-authentication, plans screen | Plans are shown, not sold (as on Android while payments are closed). No VK, no linking of a second sign-in method. The account service names every session "Android device", so other sessions appear as "Another device" |
+| Offline | Aqua download with digest check, blur gate, on-device inference, basic offline care | Model updates and revocation are not handled |
+
+## Not checked on a device
+
+The macOS job proves that the app compiles and that the demo-mode UI tests pass on a
+simulator. It proves nothing about the following, which need a signed build on a phone:
+
+- every screen that talks to the live services: sign-in and registration, token renewal,
+  account deletion, community writes, sharing a scan, the map and its location prompt;
+- the Keychain vault, and the revocation of a kept session after a reinstall;
+- the camera, the photo picker, notification delivery and the permission-denied paths;
+- Aqua on the LiteRT runtime: speed, memory, and its results against the Android build
+  for the same photos;
+- layout with large Dynamic Type and on small phones, and how the glass controls look
+  over real content.
 
 Health tests reuse [Android's 13 generated histories](../android/app/src/test/resources/health.csv).
-They check implementation consistency. The [synthetic OOD exercise](../server/tests/fixtures/synthetic_ood/README.md)
-is separate from iPhone inference and from the independent release benchmark.
+They check that the two implementations agree, not that the thresholds are right.

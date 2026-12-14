@@ -184,8 +184,10 @@ closed and accepts only the corresponding owner-only secret file.
 
 ### iPhone
 
-The [SwiftUI guest app and simulator guide](ios/README.md) lists implemented flows,
-Android differences and checks that still require a physical iPhone.
+`ios/` holds a SwiftUI app for iOS 18 and later with the Android app's core functions
+(scan, species, plant doctor, garden and care, community, account). Its
+[guide](ios/README.md) covers the build, installing the unsigned `.ipa` on your own
+iPhone, what differs from Android and what has not been checked on a device.
 
 ## API
 

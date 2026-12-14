@@ -404,7 +404,7 @@ enum ThreadConfirm: Identifiable {
     case .block(let target): return "block" + target.id
     }
   }
-  func title(_ s: Store) -> String {
+  @MainActor func title(_ s: Store) -> String {
     switch self {
     case .deletePost: return s.t("Delete this post and its photos?", "Удалить публикацию и её фото?")
     case .deleteAnswer: return s.t("Delete this answer?", "Удалить этот ответ?")
@@ -414,7 +414,7 @@ enum ThreadConfirm: Identifiable {
         "Скрыть публикации и ответы этого человека везде? Это можно будет отменить.")
     }
   }
-  func button(_ s: Store) -> String {
+  @MainActor func button(_ s: Store) -> String {
     switch self {
     case .deletePost: return s.t("Delete post", "Удалить публикацию")
     case .deleteAnswer: return s.t("Delete answer", "Удалить ответ")

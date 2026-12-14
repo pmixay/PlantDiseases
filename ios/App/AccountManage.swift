@@ -297,7 +297,11 @@ private struct AccountDevicesSection: View {
   private func title(_ device: AccountDevice) -> String {
     if device.current { return s.t("This device", "Это устройство") }
     let label = device.device_label ?? ""
-    if label == "Android device" || label.isEmpty { return s.t("Android device", "Устройство Android") }
+    // The account service labels every session "Android device", an iPhone's too, so the
+    // generic label says nothing about the device.
+    if label == "Android device" || label.isEmpty {
+      return s.t("Another device", "Другое устройство")
+    }
     return label
   }
 
