@@ -74,8 +74,9 @@ struct ScannerView: View {
               Label(s.t("Camera", "Камера"), systemImage: "camera")
             }
           }
+          let choose = s.t("Choose photo", "Выбрать фото")
           PhotosPicker(selection: $item, matching: .images) {
-            Label(s.t("Choose photo", "Выбрать фото"), systemImage: "photo")
+            Label(choose, systemImage: "photo")
           }
         }.buttonStyle(.bordered)
         if let jpeg { actions(jpeg) }
@@ -107,7 +108,10 @@ struct ScannerView: View {
                   example.warnings = ["low_confidence"]
                   s.frontier = args.contains("-frontier")
                 }
-                do { try s.save(example, jpeg: data) } catch { s.report(error) }
+                let image = args.contains("-healthy") ? UIImage(named: "healthy.jpg") : nil
+                do {
+                  try s.save(example, jpeg: image?.jpegData(compressionQuality: 0.9) ?? data)
+                } catch { s.report(error) }
               }
             }.accessibilityIdentifier("demoScan")
           }

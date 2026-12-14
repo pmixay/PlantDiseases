@@ -44,6 +44,10 @@ struct ResultView: View {
           ).clipShape(RoundedRectangle(cornerRadius: 18))
         }
         VStack(alignment: .leading, spacing: 10) {
+          if d.reason == nil && d.class_name != "healthy" {
+            Text(s.t("Disease detected", "Обнаружено заболевание").uppercased())
+              .font(.caption.bold()).foregroundStyle(.red)
+          }
           Label(d.title(s.russian), systemImage: d.reason == nil ? "leaf" : "questionmark.circle")
             .font(.title2.bold()).accessibilityIdentifier("verdict")
           if d.reason == nil, let score = d.confidence {
@@ -132,6 +136,11 @@ struct ResultView: View {
         if let humidity = plan.humidity_target {
           Text(s.t("Humidity", "Влажность") + " · " + humidity)
         }
+      }
+      if !d.offline && steps.isEmpty && d.class_name == "healthy" && plan == nil,
+        let card = AndroidContent.bundled?.cards["healthy"]
+      {
+        Text(s.russian ? card.actionRu : card.actionEn)
       }
       if d.offline, let card = AndroidContent.bundled?.cards[d.class_name ?? ""] {
         Text(s.t("Basic offline plan", "Базовый офлайн-план")).font(.caption)

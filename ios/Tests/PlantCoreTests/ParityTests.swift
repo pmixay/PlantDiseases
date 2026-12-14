@@ -164,3 +164,33 @@ extension ParityTests {
       plant.reminderDate(now: later, calendar: calendar), later.addingTimeInterval(81 * 3600))
   }
 }
+
+extension ParityTests {
+  func testCareDayIncludesOverdueWorkAndFutureMarkers() throws {
+    let today = Date(timeIntervalSinceReferenceDate: 0)
+    var calendar = Calendar(identifier: .gregorian)
+    calendar.timeZone = try XCTUnwrap(TimeZone(secondsFromGMT: 0))
+    let plan = try JSONDecoder().decode(Plan.self, from: Data(#"{"treatment":["Check"]}"#.utf8))
+    let yesterday = today.addingTimeInterval(-86400)
+    let course = try XCTUnwrap(
+      Treatment(plan, source: UUID(), started: yesterday, calendar: calendar))
+    var plant = Plant(name: "Fern", lastWatered: today.addingTimeInterval(-8 * 86400))
+    plant.treatment = course
+    var garden = Garden(plants: [plant])
+    func tasks(_ offset: Int) -> CareDay {
+      CareDay(
+        garden, date: today.addingTimeInterval(Double(offset) * 86400), today: today,
+        calendar: calendar)
+    }
+    XCTAssertEqual(tasks(0).state, .overdue)
+    XCTAssertEqual(tasks(0).watering.count, 1)
+    XCTAssertEqual(tasks(0).checks.count, 1)
+    XCTAssertEqual(tasks(6).state, .pending)
+    garden.plants[0].lastWatered = today
+    garden.toggle(course.steps[0], for: plant.id)
+    XCTAssertEqual(tasks(-1).state, .done)
+    XCTAssertEqual(tasks(0).state, .empty)
+    XCTAssertEqual(tasks(6).state, .empty)
+    XCTAssertEqual(tasks(7).state, .pending)
+  }
+}

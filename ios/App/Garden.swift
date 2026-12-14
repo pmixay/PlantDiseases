@@ -87,7 +87,17 @@ struct GardenView: View {
   var rooms: [String] { Set(s.garden.plants.map(\.room)).sorted() }
   var body: some View {
     List {
+      let today = CareDay(s.garden, date: Date())
+      let count = s.garden.plants.count
+      let scans = s.garden.scans.count
+      Text(s.t("\(count) plants • \(scans) scans", "Растений: \(count) • Снимков: \(scans)"))
+        .font(.subheadline).foregroundStyle(.secondary).listRowBackground(Color.clear)
       CalendarLink()
+      if today.state == .overdue || today.state == .pending {
+        Section(s.t("Do today", "На сегодня")) {
+          CareTasks(day: today, today: true)
+        }
+      }
       ForEach(rooms, id: \.self) { room in
         Section(room.isEmpty ? s.t("Unassigned", "Без комнаты") : room) {
           ForEach(s.garden.plants.filter { $0.room == room }) { plant in
@@ -95,8 +105,15 @@ struct GardenView: View {
               PlantEditor(plant: plant)
             } label: {
               HStack {
-                Image(systemName: "leaf.fill").foregroundStyle(leaf).padding(10).background(
-                  soft, in: Circle())
+                if let last = s.garden.scans.first(where: { $0.plantID == plant.id }),
+                  let image = s.image(last)
+                {
+                  Image(uiImage: image).resizable().scaledToFill().frame(width: 48, height: 48)
+                    .clipShape(RoundedRectangle(cornerRadius: 12))
+                } else {
+                  Image(systemName: "leaf.fill").foregroundStyle(leaf).padding(10).background(
+                    soft, in: Circle())
+                }
                 VStack(alignment: .leading) {
                   Text(plant.name).bold()
                   Text(plant.species).font(.caption)
@@ -216,60 +233,5 @@ struct PlantEditor: View {
         }
       }
     }
-  }
-}
-
-struct CalendarView: View {
-  @EnvironmentObject var s: Store
-  @State private var date = Date()
-  private var due: [Plant] {
-    let calendar = Calendar.current
-    return s.garden.plants.filter { plant in
-      let days =
-        calendar.dateComponents(
-          [.day], from: calendar.startOfDay(for: plant.lastWatered),
-          to: calendar.startOfDay(for: date)
-        ).day ?? 0
-      return (days >= plant.interval && days.isMultiple(of: plant.interval))
-        || (calendar.isDateInToday(date) && days >= plant.interval)
-    }
-  }
-  var body: some View {
-    List {
-      DatePicker("", selection: $date, displayedComponents: .date).datePickerStyle(.graphical)
-      Section(s.t("Watering", "Полив")) {
-        if due.isEmpty {
-          Text(s.t("No watering scheduled", "Полив не запланирован")).foregroundStyle(.secondary)
-        }
-        ForEach(due) { plant in
-          HStack {
-            Label(plant.name, systemImage: "drop")
-            Spacer()
-            if Calendar.current.isDateInToday(date) {
-              Button(s.t("Watered", "Полито")) {
-                if s.update({ g in
-                  if let i = g.plants.firstIndex(where: { $0.id == plant.id }) {
-                    g.plants[i].lastWatered = Date()
-                  }
-                }) {
-                  s.scheduleWatering(plant.id)
-                }
-              }
-            }
-          }
-        }
-      }
-      ForEach(s.garden.plants) { plant in
-        let steps = (plant.treatment?.steps ?? []).filter {
-          Calendar.current.isDate($0.date, inSameDayAs: date)
-        }
-        if !steps.isEmpty {
-          Section(plant.name) {
-            ForEach(steps) { step in TreatmentRow(plantID: plant.id, step: step) }
-          }
-        }
-      }
-    }.navigationTitle(s.t("Care calendar", "Календарь ухода")).navigationBarTitleDisplayMode(
-      .inline)
   }
 }
