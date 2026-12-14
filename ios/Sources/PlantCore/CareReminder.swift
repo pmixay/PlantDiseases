@@ -68,6 +68,8 @@ struct CareReminder: Identifiable, Codable, Equatable {
   var hour = 9
   var minute = 0
   var enabled = true
+  /// Whether a notification is wanted; a reminder can also live in the calendar only.
+  var notify = true
   /// The last time it was done, or when it was created. The next one is `interval` days later.
   var anchor = Date()
 
@@ -82,9 +84,9 @@ struct CareReminder: Identifiable, Codable, Equatable {
       anchor: anchor, intervalDays: interval, hour: hour, minute: minute, calendar: calendar)
   }
 
-  /// When the notification should go off, nil when the reminder is switched off.
+  /// When the notification should go off, nil when the reminder or its notification is off.
   func fireDate(now: Date = Date(), calendar: Calendar = .current) -> Date? {
-    enabled ? CareSchedule.fireDate(due: due(calendar: calendar), now: now) : nil
+    enabled && notify ? CareSchedule.fireDate(due: due(calendar: calendar), now: now) : nil
   }
 }
 

@@ -336,3 +336,53 @@ final class CareTextTests: XCTestCase {
     }
   }
 }
+
+final class CareNoticeTests: XCTestCase {
+  let c = testCalendar("Europe/Moscow")
+
+  func testFeedingAndCustomRemindersGetTheirNextOccurrences() {
+    var plant = Plant(name: "Fern", lastWatered: at(c, 2026, 8, 1, 12))
+    plant.fertilizeInterval = 10
+    plant.lastFed = at(c, 2026, 8, 1, 12)
+    plant.feedingReminder = true
+    plant.reminders = [
+      CareReminder(type: "mist", label: nil, note: "Use rain water", interval: 2, hour: 18, minute: 30, anchor: at(c, 2026, 8, 5, 12)),
+      CareReminder(type: "check", interval: 3, notify: false, anchor: at(c, 2026, 8, 5, 12)),
+      CareReminder(type: "prune", interval: 3, enabled: false, anchor: at(c, 2026, 8, 5, 12)),
+    ]
+    let now = at(c, 2026, 8, 6, 8)
+    let notices = plant.careNotices(now: now, calendar: c)
+    let feeding = notices.filter { $0.id.contains(".fertilize.") }
+    XCTAssertEqual(feeding.map(\.date), [at(c, 2026, 8, 11, 9), at(c, 2026, 8, 21, 9), at(c, 2026, 8, 31, 9)])
+    XCTAssertEqual(feeding.first?.title, "Fern")
+    XCTAssertEqual(feeding.first?.body, "Time to fertilize.")
+    let mist = notices.filter { $0.body.hasPrefix("Misting") }
+    XCTAssertEqual(mist.map(\.date), [at(c, 2026, 8, 7, 18, 30), at(c, 2026, 8, 9, 18, 30), at(c, 2026, 8, 11, 18, 30)])
+    XCTAssertEqual(mist.first?.body, "Misting, Use rain water")
+    XCTAssertEqual(notices.count, 6)
+    XCTAssertTrue(notices.allSatisfy { $0.id.hasPrefix(Plant.noticePrefix(plant.id)) })
+    XCTAssertEqual(Set(notices.map(\.id)).count, notices.count)
+  }
+
+  func testNothingWhenRemindersAreOffOrTheDateHasPassed() {
+    var plant = Plant(name: "Fern", lastWatered: at(c, 2026, 8, 1, 12))
+    plant.fertilizeInterval = 10
+    XCTAssertTrue(plant.careNotices(now: at(c, 2026, 8, 2), calendar: c).isEmpty)
+    plant.feedingReminder = true
+    plant.lastFed = at(c, 2026, 1, 1)
+    // The first occurrence is long overdue: it fires a minute from now, the later ones are
+    // past and dropped.
+    let now = at(c, 2026, 8, 2)
+    let notices = plant.careNotices(now: now, calendar: c)
+    XCTAssertEqual(notices.map(\.date), [now.addingTimeInterval(60)])
+    XCTAssertEqual(plant.careNotices(now: now, calendar: c, russian: true).first?.body, "Пора удобрить растение.")
+  }
+
+  func testRoomChoices() {
+    let choices = RoomPresets.choices(existing: ["Kitchen", " greenhouse ", "kitchen", ""], russian: false)
+    XCTAssertEqual(choices.first, "greenhouse")
+    XCTAssertEqual(choices.filter { $0.lowercased() == "kitchen" }.count, 1)
+    XCTAssertTrue(choices.contains("Living room"))
+    XCTAssertTrue(RoomPresets.choices(existing: [], russian: true).contains("Гостиная"))
+  }
+}
