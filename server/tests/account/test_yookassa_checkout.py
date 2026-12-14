@@ -196,6 +196,34 @@ def test_canonical_status_only_owner_and_idempotency(sandbox):
     assert client.get(order_url, headers=second).status_code == 404
 
 
+def test_settled_order_reads_from_the_ledger_while_the_provider_is_down(sandbox, monkeypatch):
+    client, provider, _state = sandbox
+    headers = _sign_up(client, "OutageFern")
+    request = _request()
+    order_url = f"{PAYMENTS}/{client.post(PAYMENTS, headers=headers, json=request).json()['order_id']}"
+    payment_id, payment = next(iter(provider.payments.items()))
+
+    def unavailable(_payment_id):
+        raise YooKassaProviderUnavailable
+
+    # An open order cannot be answered without the provider.
+    with monkeypatch.context() as outage:
+        outage.setattr(provider, "get_payment", unavailable)
+        pending = client.get(order_url, headers=headers)
+        assert pending.status_code == 503
+        assert pending.json()["error"]["code"] == "payment_provider_unavailable"
+
+    provider.payments[payment_id] = replace(payment, status="succeeded", paid=True)
+    assert _notify(client, "payment.succeeded", payment_id).status_code == 200
+    monkeypatch.setattr(provider, "get_payment", unavailable)
+    settled = client.get(order_url, headers=headers)
+    assert settled.status_code == 200, settled.text
+    assert (settled.json()["status"], settled.json()["confirmation_url"]) == ("succeeded", None)
+    # The same request replayed is answered the same way, and access is unchanged.
+    assert client.post(PAYMENTS, headers=headers, json=request).json() == settled.json()
+    assert client.get("/v1/entitlements", headers=headers).json()["plan"] == "pro"
+
+
 def test_stale_reservation_with_no_payment_is_closed_before_new_offer(sandbox, monkeypatch):
     client, provider, state = sandbox
     headers = _sign_up(client, "RetryFern")

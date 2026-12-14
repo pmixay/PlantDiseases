@@ -186,12 +186,24 @@ Each item is its own PR; don't fold one into another.
   measured lesion area and severity.
 - ★ **Selling Plus and Pro.** Blocked on an owner with a confirmed Gosuslugi
   account. The plans are shown but payment is off (`ProUi.PAYMENTS_OPEN = false`,
-  `RUSTORE_LIFECYCLE_ENABLED` / `RUSTORE_CHECKOUT_ENABLED` off); the purchase
-  validation, callback inbox and Android payment client stay in the code. Opening it
-  needs RuStore keys and products, a sandbox purchase test and the app switch, plus a decision on the achievement discount: the account service
-  already derives 2 % per achievement up to 40 % (`/v1/me/community-reward`), but
-  RuStore has one price per product (21 discount products per period, or coarser
-  steps; and whether a revoked discount changes an auto-renewing price).
+  `YOOKASSA_MODE=off`, `RUSTORE_LIFECYCLE_ENABLED` / `RUSTORE_CHECKOUT_ENABLED` off).
+  Merged 2026-12-14 from `feature/yookassa-payment-v2`: checkout moved from the RuStore
+  pay sheet to a server-owned order ledger for YooKassa (one prepaid period per order,
+  no auto-renewal; migration `0016_yookassa_orders`), prices come from one catalog file
+  shared by the server and the Android build, and the RuStore SDK only restores earlier
+  subscriptions (its validation and callback inbox stay in the code). What exists is the
+  ledger and its tests against an injected sandbox provider: the service only starts in
+  the `test` environment and the schema accepts sandbox orders only. Opening it needs a
+  real provider adapter (HTTP client, keys, webhook address), lifting the sandbox-only
+  constraints, a privacy-policy entry for the payment processor, a sandbox purchase test
+  and the app switch. Open questions from the merge review: how long an expired
+  auto-renewing RuStore subscription should keep blocking a new checkout (today:
+  forever), and a way out of an unpaid order when a member picks another plan (today:
+  wait until the provider expires it). Runbook: `docs/YOOKASSA_DEPLOYMENT.md`. Also a
+  decision on the achievement discount: the account service
+  already derives 2 % per achievement up to 40 % (`/v1/me/community-reward`). With the
+  server setting each order's amount it no longer needs a store product per step, but
+  neither the catalog nor the order amount applies it yet.
 - ★ **VK ID sign-in.** Blocked on an owner with a confirmed Gosuslugi account.
   Merged and switched off; it also needs VK registration.
 - **Ship Aqua's OOD floor** with the first `combined` notebook run after the next app
@@ -284,7 +296,7 @@ Run-to-run noise is ~2 pp at `SEED=0`; read any single-knob delta inside it as n
   replacing "PRO is a distant-future idea" of 2026-11-16). The app lists Free,
   Plus and Pro, and the lunar calendar sits behind a glass overlay whose button
   opens the plans; payment stays off (`ProUi.PAYMENTS_OPEN = false`) until
-  RuStore billing is live. Daily limits (analyses, larger-model analyses,
+  checkout is live. Daily limits (analyses, larger-model analyses,
   identifications, Plant Doctor messages, care plans): guests 5, 1, 10, 5, 10;
   Free 15, 5, 30, 15, 30; Plus 30, 10, 60, 30, 60; Pro 60, 20, 120, 60, 120.
   Plus and Pro questions rank higher in Community (`forum_posts.priority`).

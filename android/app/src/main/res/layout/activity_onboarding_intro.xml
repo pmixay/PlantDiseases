@@ -67,7 +67,7 @@
                     android:layout_height="wrap_content"
                     android:layout_marginTop="@dimen/space_sm"
                     android:text="@string/intro_summary"
-                    android:textColor="@color/intro_muted"
+                    android:textColor="@color/intro_ink"
                     android:textSize="@dimen/text_title_sm" />
 
                 <LinearLayout
@@ -96,12 +96,12 @@
                             android:layout_gravity="top|start"
                             android:layout_margin="@dimen/space_md"
                             android:background="@drawable/bg_onboarding_intro_panel"
-                            android:fontFamily="sans-serif-medium"
                             android:paddingHorizontal="@dimen/space_md"
                             android:paddingVertical="@dimen/space_xs"
                             android:text="@string/intro_example"
                             android:textColor="@color/intro_ink"
-                            android:textSize="@dimen/text_caption" />
+                            android:textSize="@dimen/text_caption"
+                            android:textStyle="bold" />
 
                         <ProgressBar
                             android:id="@+id/intro_progress"
@@ -150,7 +150,7 @@
                                 android:id="@+id/intro_scene_body"
                                 android:layout_width="match_parent"
                                 android:layout_height="wrap_content"
-                                android:textColor="@color/intro_muted"
+                                android:textColor="@color/intro_ink"
                                 android:textSize="@dimen/text_body" />
                         </LinearLayout>
                     </LinearLayout>

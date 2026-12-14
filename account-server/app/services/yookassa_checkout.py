@@ -73,7 +73,15 @@ class YooKassaCheckout:
             return self._reconcile(account_id, order_id)
         if order.provider_payment_id is None:
             return self._payload(order)
-        return self._apply(account_id, order_id, self._get_payment(order.provider_payment_id))
+        try:
+            payment = self._get_payment(order.provider_payment_id)
+        except AccountAPIError as failure:
+            # A settled order already decides access from the stored row, so a
+            # provider outage must not hide it. An open order still needs the provider.
+            if order.status in _OPEN or failure.code != "payment_provider_unavailable":
+                raise
+            return self._payload(order)
+        return self._apply(account_id, order_id, payment)
 
     def current(self, account_id: uuid.UUID) -> dict | None:
         with self.repository.transaction() as transaction:

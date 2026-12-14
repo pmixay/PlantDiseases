@@ -104,6 +104,29 @@ if (distributionChannel.isNotBlank() && distributionChannel !in distributionChan
 if (unsignedDistributionBuild && distributionChannel.isBlank()) {
     throw GradleException("ANDROID_DISTRIBUTION_CHANNEL is required for an unsigned distribution build")
 }
+if (distributionChannel == "production") {
+    // RuStore is optional now (it only restores earlier subscriptions), but a
+    // value that is set must be one the account server accepts: a mistyped
+    // product id would hide the Restore button with no error anywhere.
+    val configuredRuStoreProducts = mapOf(
+        "RUSTORE_PRO_MONTHLY_PRODUCT_ID" to (rustoreProMonthlyProductId to "plantdiseases_pro_monthly"),
+        "RUSTORE_PRO_YEARLY_PRODUCT_ID" to (rustoreProYearlyProductId to "plantdiseases_pro_yearly"),
+        "RUSTORE_PLUS_MONTHLY_PRODUCT_ID" to (rustorePlusMonthlyProductId to "plantdiseases_plus_monthly"),
+        "RUSTORE_PLUS_YEARLY_PRODUCT_ID" to (rustorePlusYearlyProductId to "plantdiseases_plus_yearly"),
+    )
+    val mismatchedRuStoreProducts = configuredRuStoreProducts
+        .filterValues { (configured, expected) -> configured.isNotBlank() && configured != expected }
+        .keys
+    if (mismatchedRuStoreProducts.isNotEmpty()) {
+        throw GradleException(
+            "RuStore product IDs must match the account-server allowlist: " +
+                mismatchedRuStoreProducts.joinToString(),
+        )
+    }
+    if (rustoreConsoleAppId.isNotBlank() && !rustoreConsoleAppIdValid) {
+        throw GradleException("RUSTORE_CONSOLE_APP_ID must be a non-zero decimal RuStore application ID")
+    }
+}
 val emailPasswordAuthOverride = when (
     val raw = configuredValue("EMAIL_PASSWORD_AUTH_ENABLED").lowercase()
 ) {

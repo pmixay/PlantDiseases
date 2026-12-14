@@ -64,6 +64,9 @@ class ProActivity : AppCompatActivity() {
 
     private lateinit var binding: ActivityProBinding
     private var checkout: CheckoutAttempt? = null
+
+    /** Banner for a payment that is still open. It outlives the action that set it. */
+    private var checkoutNotice: Int? = null
     private var entitlementState: EntitlementState = EntitlementState.Checking()
     private var busy = false
 
@@ -215,7 +218,8 @@ class ProActivity : AppCompatActivity() {
         super.onResume()
         if (!::binding.isInitialized) return
         if (ProUi.PAYMENTS_OPEN && sessionId() != null && !busy) {
-            refreshEntitlement()
+            // Coming back to the screen re-reads the payment without toasts.
+            refreshEntitlement(quiet = true)
         } else {
             entitlementRepository.refreshInBackground()
         }
@@ -255,47 +259,68 @@ class ProActivity : AppCompatActivity() {
         }
     }
 
+    /** [quiet] is the automatic refresh on resume: it reports a changed payment, not every read. */
     private suspend fun handleCheckout(
         attempt: CheckoutAttempt,
         result: Result<YooKassaCheckout>?,
         openConfirmation: Boolean,
+        quiet: Boolean = false,
     ) {
         if (sessionId() != attempt.sessionId) return
         val response = result?.getOrNull()
         if (response == null) {
-            val error = result?.exceptionOrNull() as? AccountApiException
-            val message = when {
-                error?.errorCode == "yookassa_unavailable" || (openConfirmation && error?.statusCode == 404) ->
-                    R.string.plan_payments_soon
-                error?.statusCode == 409 -> R.string.plan_payment_conflict
-                else -> R.string.pro_purchase_failed
-            }
-            showMessage(message)
+            handleCheckoutFailure(result?.exceptionOrNull() as? AccountApiException, openConfirmation, quiet)
             return
         }
         val orderId = checkoutOrderId(response.orderId)
         if (orderId == null || (attempt.orderId != null && orderId != attempt.orderId)) {
-            showMessage(R.string.pro_purchase_failed)
+            if (!quiet) showMessage(R.string.pro_purchase_failed)
             return
         }
         checkout = attempt.copy(orderId = orderId)
         when (response.status) {
             "pending", "waiting_for_capture" -> {
-                showMessage(R.string.pro_purchase_pending)
                 if (openConfirmation && response.status == "pending") {
+                    // Nothing is awaited until the member agrees to pay.
                     confirmCheckout(attempt, response)
+                } else {
+                    checkoutNotice = R.string.pro_purchase_pending
+                    if (!quiet) showMessage(R.string.pro_purchase_pending)
                 }
             }
             "canceled" -> {
-                checkout = null
+                forgetCheckout()
                 showMessage(R.string.plan_payment_canceled)
             }
             "succeeded" -> {
                 // A successful order is not the entitlement. Refresh it from the account API.
-                if (refreshAccess(attempt.tier)) checkout = null
+                checkoutNotice = null
+                if (refreshAccess(attempt.tier, quiet)) checkout = null
             }
-            else -> showMessage(R.string.pro_purchase_failed)
+            else -> if (!quiet) showMessage(R.string.pro_purchase_failed)
         }
+    }
+
+    private suspend fun handleCheckoutFailure(error: AccountApiException?, starting: Boolean, quiet: Boolean) {
+        if (!starting && error?.statusCode == 404) {
+            // The server no longer has this order: stop asking for it and read the plan itself.
+            forgetCheckout()
+            refreshAccess(quiet = quiet)
+            return
+        }
+        if (quiet) return
+        val message = when {
+            error?.errorCode == "yookassa_unavailable" || (starting && error?.statusCode == 404) ->
+                R.string.plan_payments_soon
+            error?.statusCode == 409 -> R.string.plan_payment_conflict
+            else -> R.string.pro_purchase_failed
+        }
+        showMessage(message)
+    }
+
+    private fun forgetCheckout() {
+        checkout = null
+        checkoutNotice = null
     }
 
     private fun confirmCheckout(attempt: CheckoutAttempt, response: YooKassaCheckout) {
@@ -316,7 +341,11 @@ class ProActivity : AppCompatActivity() {
             .setMessage(getString(R.string.plan_confirm_payment, planName, period, price))
             .setNegativeButton(android.R.string.cancel, null)
             .setPositiveButton(R.string.pro_subscribe) { _, _ ->
-                if (sessionId() == attempt.sessionId && checkout?.orderId == response.orderId) openCheckout(url)
+                if (sessionId() == attempt.sessionId && checkout?.orderId == response.orderId) {
+                    checkoutNotice = R.string.pro_purchase_pending
+                    updateActions()
+                    openCheckout(url)
+                }
             }
             .show()
     }
@@ -404,25 +433,25 @@ class ProActivity : AppCompatActivity() {
         }
     }
 
-    private fun refreshEntitlement() {
+    private fun refreshEntitlement(quiet: Boolean = false) {
         if (busy) return
         val owner = sessionId()
         if (owner == null) {
-            if (isGuest()) requestSignIn()
+            if (isGuest() && !quiet) requestSignIn()
             return
         }
         val attempt = checkout
         val orderId = attempt?.orderId
         runCheckout {
             if (!ProUi.PAYMENTS_OPEN) {
-                refreshAccess()
+                refreshAccess(quiet = quiet)
             } else if (attempt?.sessionId == owner && orderId != null) {
                 val result = withTimeoutOrNull(PAYMENT_TIMEOUT_MS) {
                     authRepository.authenticatedCall(owner) { token ->
                         accountApi.yooKassaCheckoutStatus(token, orderId)
                     }
                 }
-                handleCheckout(attempt, result, openConfirmation = false)
+                handleCheckout(attempt, result, openConfirmation = false, quiet = quiet)
             } else {
                 val result = withTimeoutOrNull(PAYMENT_TIMEOUT_MS) {
                     authRepository.authenticatedCall(owner) { token -> accountApi.currentYooKassaCheckout(token) }
@@ -431,15 +460,16 @@ class ProActivity : AppCompatActivity() {
                 val restored = response?.let { CheckoutAttempt.fromOrder(owner, it) }
                 if (sessionId() != owner) return@runCheckout
                 if (response != null && restored != null) {
-                    handleCheckout(restored, Result.success(response), openConfirmation = false)
+                    handleCheckout(restored, Result.success(response), openConfirmation = false, quiet = quiet)
                 } else {
-                    refreshAccess()
+                    refreshAccess(quiet = quiet)
                 }
             }
         }
     }
 
-    private suspend fun refreshAccess(target: SubscriptionTier? = null): Boolean {
+    /** A quiet refresh only announces a plan that has just become active. */
+    private suspend fun refreshAccess(target: SubscriptionTier? = null, quiet: Boolean = false): Boolean {
         val result = withTimeoutOrNull(PAYMENT_TIMEOUT_MS) { entitlementRepository.refresh() }
         val snapshot = result?.getOrNull()
         val message = when {
@@ -448,7 +478,7 @@ class ProActivity : AppCompatActivity() {
             EntitlementPolicy.tier(EntitlementState.Ready(snapshot)).includes(target) -> R.string.pro_purchase_verified
             else -> R.string.pro_purchase_pending
         }
-        showMessage(message)
+        if (!quiet || message == R.string.pro_purchase_verified) showMessage(message)
         return snapshot != null && (target == null || message == R.string.pro_purchase_verified)
     }
 
@@ -509,7 +539,10 @@ class ProActivity : AppCompatActivity() {
                 showBillingMessage(R.string.pro_status_checking)
             entitlementState is EntitlementState.Unavailable ->
                 showBillingMessage(R.string.pro_verification_unavailable)
-            else -> binding.tvBillingMessage.isVisible = false
+            else -> {
+                val notice = checkoutNotice
+                if (notice != null) showBillingMessage(notice) else binding.tvBillingMessage.isVisible = false
+            }
         }
     }
 

@@ -4,7 +4,6 @@
     <color name="intro_panel">#1B3023</color>
     <color name="intro_accent">#BDF183</color>
     <color name="intro_ink">#F3F8ED</color>
-    <color name="intro_muted">#B7CABB</color>
     <dimen name="intro_photo_height">190dp</dimen>
 
     <string name="intro_title">What’s wrong with my plant?</string>

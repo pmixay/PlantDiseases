@@ -41,6 +41,8 @@ account accepts them (the versioned disclosure in `ui/account/AccountSignInSuppo
 (production config, proxy/service setup, Android signing + FCM) · `docs/ROADMAP.md`
 (open work only: next steps, model/data track, architecture and doc debt) · `docs/MODEL_HISTORY.md` (per-bundle run
 ledger + cross-release comparison rules) · `docs/DATASET_LABELING_PLAN.md` ·
+`docs/YOOKASSA_MIGRATION.md` + `docs/YOOKASSA_DEPLOYMENT.md` (checkout ledger: how it works,
+release and rollback runbook; in Russian) ·
 `server/models/MODEL_CARD.md` (version-agnostic pipeline overview) ·
 `server/train_notebook.ipynb` (full training recipe, §1–§7).
 
@@ -221,8 +223,12 @@ are Free < Plus < Pro (`SubscriptionTier`; limits and the quota policy in
 `account-server/app/services/entitlements.py`, Plus = 2x Free, Pro = 2x Plus). They are on
 screen (`ProUi.ENABLED = true`: plans screen, the lunar calendar's glass overlay with a "See
 plans" button, limit dialogs) but cannot be bought: `ProUi.PAYMENTS_OPEN = false` keeps
-the pay sheet off (prices are RuStore's own, read from its catalog, never hardcoded), and the achievement discount and the auto-renewal
-deletion note follow that flag. The app
+checkout off, and the achievement discount and the auto-renewal deletion note follow that
+flag. Prices have one source, `account-server/app/billing/subscription_catalog.properties`
+(minor units): the account server charges from it and the Android build compiles it into
+`BuildConfig`, so a price is never written anywhere else. Checkout is a server-owned order
+ledger (`services/yookassa_checkout.py`: one prepaid period per order, no auto-renewal)
+behind a provider protocol; the RuStore Pay SDK only restores earlier subscriptions. The app
 API and Community only see an Ed25519 access token (random community actor + nickname),
 verify it locally against the service's JWKS, then confirm the session is still current
 with the account service. Diagnosis and Community reading need no account; Community
