@@ -151,7 +151,9 @@ struct API {
     }
     guard let http = response as? HTTPURLResponse else { throw APIError.invalid }
     if (200..<300).contains(http.statusCode) { return data }
-    throw APIError(status: http.statusCode, body: data)
+    throw APIError(
+      status: http.statusCode, body: data,
+      throttled: http.value(forHTTPHeaderField: "Retry-After") != nil)
   }
 
   static func fetch<T: Decodable>(_ request: URLRequest) async throws -> T {
@@ -161,15 +163,17 @@ struct API {
 
 extension APIError {
   /// Maps a refused request. The code is the server's `detail` string or the account
-  /// service's `error.code`, when the body carries one.
-  init(status: Int, body: Data) {
+  /// service's `error.code`, when the body carries one. The server answers 429 both for a
+  /// used-up daily allowance and for too many requests in a short time; only the second
+  /// carries `Retry-After`, and it is not a quota: it becomes `.server(429, "rate_limited")`.
+  init(status: Int, body: Data, throttled: Bool = false) {
     let json = (try? JSONSerialization.jsonObject(with: body)) as? [String: Any]
     let code =
       json?["detail"] as? String
       ?? (json?["error"] as? [String: Any])?["code"] as? String
     switch status {
     case 401: self = .signInRequired
-    case 429: self = .quota
+    case 429: self = throttled ? .server(429, "rate_limited") : .quota
     default: self = .server(status, code)
     }
   }

@@ -23,9 +23,9 @@ struct MeteredRefusal: Equatable {
   let body: ScanText
   let offer: Offer
 
-  /// Nil unless the error is a quota (429) or a plan requirement (402). The server also
-  /// answers a plain rate limit with 429; the app cannot tell the two apart, and the limit
-  /// dialog is what Android shows for both on a metered call.
+  /// Nil unless the error is a used-up daily allowance (429) or a plan requirement (402). A
+  /// plain rate limit, which the server also answers with 429, arrives as
+  /// `.server(429, "rate_limited")` and is a "wait a moment" problem, not a limit dialog.
   static func make(_ error: Error, feature: MeteredFeature, member: Bool, plan: String)
     -> MeteredRefusal?
   {
@@ -139,7 +139,7 @@ struct ScanProblem: Equatable {
         "Unsupported image", "Формат не поддерживается",
         "Please use a JPEG, PNG, WebP or BMP photo and try again.",
         "Используйте фото в формате JPEG, PNG, WebP или BMP и попробуйте снова.", retry: false)
-    case APIError.server(403, _):
+    case APIError.server(403, _), APIError.server(429, _):
       return plain(
         "Server Busy", "Сервер занят",
         "Too many requests. Please wait a moment and try again.",
