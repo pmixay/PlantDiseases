@@ -25,6 +25,7 @@ import com.plantdiseases.app.data.repository.ScanRepository
 import com.plantdiseases.app.databinding.ActivityResultBinding
 import com.plantdiseases.app.ui.common.dpx
 import com.plantdiseases.app.ui.common.sectionRow
+import com.plantdiseases.app.util.Hemisphere
 import com.plantdiseases.app.util.InAppReviewManager
 import com.plantdiseases.app.util.LocaleHelper
 import kotlinx.coroutines.CoroutineStart
@@ -241,6 +242,7 @@ class GardenAttachController(
                 species = speciesHint,
                 light = "bright_indirect",
                 locale = if (isRu) "ru" else "en",
+                season = Hemisphere.carePlanSeason(activity),
                 // Background checklist fill: the structured plan is enough,
                 // so it never spends the user's care-plan allowance.
                 purpose = CarePlanRequest.PURPOSE_CHECKLIST,

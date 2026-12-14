@@ -15,6 +15,7 @@ import com.plantdiseases.app.data.repository.ScanRepository
 import com.plantdiseases.app.databinding.ActivityResultBinding
 import com.plantdiseases.app.ui.common.CarePlanCardView
 import com.plantdiseases.app.ui.common.MeteredAccessUi
+import com.plantdiseases.app.util.Hemisphere
 import com.plantdiseases.app.util.InAppReviewManager
 import kotlinx.coroutines.launch
 
@@ -96,6 +97,7 @@ class CarePlanController(
                 species = plantSpecies,
                 light = "bright_indirect",
                 locale = if (isRu) "ru" else "en",
+                season = Hemisphere.carePlanSeason(activity),
             )
             assistant.fetchCarePlan(request).onSuccess { plan ->
                 view.bind(
