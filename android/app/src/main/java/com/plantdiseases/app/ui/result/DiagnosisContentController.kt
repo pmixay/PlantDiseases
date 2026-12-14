@@ -156,6 +156,9 @@ class DiagnosisContentController(
                 max = 100
                 progress = 0
                 trackCornerRadius = 4.dpToPx()
+                // No stop dot and no gap: near 100% they read as a doubled dot.
+                trackStopIndicatorSize = 0
+                indicatorTrackGapSize = 0
                 trackThickness = if (isMain) 8.dpToPx() else 6.dpToPx()
                 setIndicatorColor(activity.getColor(if (isMain) R.color.primary else R.color.primary_light))
                 trackColor = activity.getColor(R.color.surface_variant)

@@ -1002,6 +1002,7 @@
     <string name="progression_loading">Строим график динамики…</string>
     <!-- Полноэкранный просмотр фото -->
     <string name="photo_viewer_indicator">%1$d / %2$d</string>
+    <string name="result_photo_open_cd">Открыть фото на весь экран</string>
     <!-- Экран растения → переход в люксметр -->
     <string name="light_meter_entry_title">Измерить освещение</string>
     <string name="light_meter_entry_subtitle">С помощью датчика телефона проверьте уровень освещения у этого растения.</string>

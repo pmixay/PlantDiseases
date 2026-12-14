@@ -37,6 +37,7 @@ import com.plantdiseases.app.databinding.ActivityResultBinding
 import com.plantdiseases.app.ui.analysis.AnalysisActivity
 import com.plantdiseases.app.ui.account.QuickSignIn
 import com.plantdiseases.app.ui.community.CommunityJoin
+import com.plantdiseases.app.ui.garden.PhotoViewerActivity
 import com.plantdiseases.app.ui.onboarding.guidance.OnboardingAnchorKey
 import com.plantdiseases.app.ui.onboarding.guidance.OnboardingContext
 import com.plantdiseases.app.ui.onboarding.guidance.OnboardingCoordinator
@@ -106,6 +107,10 @@ class ResultActivity : AppCompatActivity() {
     lateinit var privacyConsentPrefs: PrivacyConsentPrefs
 
     private var scaleFactor = 1.0f
+
+    // True from the first pinch of a touch gesture until the next finger-down:
+    // the tap that a view reports when a pinch ends must not open the viewer.
+    private var pinchedThisGesture = false
     private lateinit var scaleGestureDetector: ScaleGestureDetector
     private var skeletonAnimator: ValueAnimator? = null
     private lateinit var onboardingCoordinator: OnboardingCoordinator
@@ -282,6 +287,11 @@ class ResultActivity : AppCompatActivity() {
         scaleGestureDetector = ScaleGestureDetector(
             this,
             object : ScaleGestureDetector.SimpleOnScaleGestureListener() {
+                override fun onScaleBegin(detector: ScaleGestureDetector): Boolean {
+                    pinchedThisGesture = true
+                    return true
+                }
+
                 override fun onScale(detector: ScaleGestureDetector): Boolean {
                     scaleFactor *= detector.scaleFactor
                     scaleFactor = scaleFactor.coerceIn(1.0f, 3.0f)
@@ -293,6 +303,7 @@ class ResultActivity : AppCompatActivity() {
         )
 
         binding.cardImage.setOnTouchListener { _, event ->
+            if (event.actionMasked == MotionEvent.ACTION_DOWN) pinchedThisGesture = false
             scaleGestureDetector.onTouchEvent(event)
             if (event.action == MotionEvent.ACTION_UP && event.pointerCount <= 1) {
                 if (scaleFactor > 1.01f) {
@@ -526,6 +537,17 @@ class ResultActivity : AppCompatActivity() {
                 .load(File(scan.imagePath))
                 .transform(CenterCrop(), RoundedCorners(24))
                 .into(ivPlant)
+
+            // A tap opens the shared full-screen viewer, growing out of the
+            // photo. The heatmap overlay has no tap action (it animates in by
+            // itself), so nothing else competes for the tap; the click a view
+            // reports at the end of a pinch-zoom is ignored.
+            cardImage.contentDescription = getString(R.string.result_photo_open_cd)
+            cardImage.setOnClickListener {
+                if (!pinchedThisGesture) {
+                    PhotoViewerActivity.open(this@ResultActivity, listOf(scan.imagePath), from = ivPlant)
+                }
+            }
 
             bindLeafBoxes(scan, repository, isAbstained, isHealthyVerdict)
 

@@ -1150,20 +1150,6 @@
                     android:textSize="@dimen/text_body"
                     android:visibility="gone" />
 
-                <com.google.android.material.button.MaterialButton
-                    android:id="@+id/btn_species_community_join"
-                    style="@style/Widget.Material3.Button.TonalButton"
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:layout_marginTop="@dimen/space_sm"
-                    android:minHeight="48dp"
-                    android:text="@string/similar_scans_join_cta"
-                    android:visibility="gone"
-                    app:cornerRadius="@dimen/radius_md"
-                    app:icon="@drawable/ic_map"
-                    app:iconGravity="textStart"
-                    app:iconSize="20dp" />
-
                 <TextView
                     android:id="@+id/tv_species_community_empty"
                     android:layout_width="match_parent"
@@ -1195,6 +1181,17 @@
                         android:background="?attr/selectableItemBackground"
                         android:contentDescription="@string/similar_scans_join_cta"
                         android:visibility="gone" />
+
+                    <!-- Not blurred: the effect is on the RecyclerView only. -->
+                    <com.google.android.material.button.MaterialButton
+                        android:id="@+id/btn_species_community_join"
+                        style="@style/App.Button.NearbyJoin"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:layout_gravity="center"
+                        android:text="@string/similar_scans_join_cta"
+                        android:visibility="gone"
+                        app:icon="@drawable/ic_map" />
 
                 </FrameLayout>
 

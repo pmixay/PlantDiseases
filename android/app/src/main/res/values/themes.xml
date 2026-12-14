@@ -224,6 +224,15 @@
         <item name="elevation">0dp</item>
     </style>
 
+    <!-- The big centred "join" button laid over a blurred nearby-scans strip
+         (result and species screens, see lockNearbyPreview). -->
+    <style name="App.Button.NearbyJoin" parent="App.Button.Filled">
+        <item name="android:minHeight">@dimen/nearby_join_button_min_height</item>
+        <item name="android:paddingHorizontal">@dimen/space_xl</item>
+        <item name="iconGravity">textStart</item>
+        <item name="iconSize">20dp</item>
+    </style>
+
     <!-- Yandex ID's full, high-contrast main button. The 56dp height, 26dp
          mark, fixed palette, label spacing, and fully rounded shape mirror the
          official single-provider button construction. -->

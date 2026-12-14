@@ -1006,6 +1006,7 @@
     <string name="progression_loading">Building progression sparkline…</string>
     <!-- Full-screen photo viewer -->
     <string name="photo_viewer_indicator">%1$d / %2$d</string>
+    <string name="result_photo_open_cd">Open the photo full screen</string>
     <!-- Plant detail → Light Meter shortcut -->
     <string name="light_meter_entry_title">Measure light here</string>
     <string name="light_meter_entry_subtitle">Use your phone\'s light sensor to check the lux level at this plant\'s spot.</string>
