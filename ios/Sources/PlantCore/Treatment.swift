@@ -41,3 +41,29 @@ extension Garden {
     plants[index].treatment?.steps[row].done.toggle()
   }
 }
+
+extension Treatment {
+  enum StepState { case done, overdue, due }
+
+  var doneCount: Int { steps.filter(\.done).count }
+
+  /// Index of the first open step: the one to do now. Nil when everything is done.
+  var currentIndex: Int? { steps.firstIndex { !$0.done } }
+
+  /// "Step 2 of 5": the current step, or the last one when the course is finished.
+  func position(russian: Bool) -> String {
+    let number = (currentIndex ?? max(0, steps.count - 1)) + 1
+    return russian ? "Шаг \(number) из \(steps.count)" : "Step \(number) of \(steps.count)"
+  }
+
+  func finishedText(russian: Bool) -> String {
+    russian
+      ? "Лечение завершено: \(doneCount) из \(steps.count) шагов. Отсканируйте растение, чтобы подтвердить выздоровление"
+      : "Treatment finished: \(doneCount) of \(steps.count) steps. Scan again to confirm recovery"
+  }
+
+  func state(of step: Step, now: Date = Date()) -> StepState {
+    if step.done { return .done }
+    return step.date <= now ? .overdue : .due
+  }
+}
