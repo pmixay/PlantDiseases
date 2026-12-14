@@ -1,11 +1,12 @@
 #!/bin/bash
-# Alert when account deletions get stuck (see README.md in this folder).
+# Alert when account deletions get stuck. Runs every 15 minutes from
+# pd-deletion-check.timer; install steps are in deploy/README.md.
 #
 # A deleted user's public community content is removed by a queued job before
 # their private rows are erased. A job that keeps failing leaves that content
 # public, so this counts stuck jobs on both sides and messages Telegram:
 #   - account DB  account_deletion_jobs  (read-only role account_backup)
-#   - app SQLite  community_cleanup_jobs (opened read-only)
+#   - app SQLite  community_cleanup_jobs (opened read-only, inside the app container)
 # Stuck = state 'retry' with >= 3 attempts, or 'pending'/'retry' older than 1 h.
 # Repeats every REPEAT_S while non-zero; sends one "resolved" when it clears.
 # Messages carry counts and error codes only, never account or actor ids.
@@ -13,13 +14,18 @@ set -uo pipefail
 
 ENV_FILE=/etc/pd-alerts/telegram.env      # TELEGRAM_BOT_TOKEN, TELEGRAM_CHAT_ID
 STATE_DIR=/var/lib/pd-alerts
-COMPOSE=/opt/pd-account-prod/deploy/compose.sh
-APP_DB=/var/lib/plantdiseases/community.db
+# The stack, as deploy/README.md sets it up. A host that keeps the checkout or
+# the env file elsewhere sets these two in $ENV_FILE.
+PD_COMPOSE_FILE=/opt/pd-account-prod/repo/deploy/compose.yml
+PD_ENV_FILE=/etc/pd-account-prod/account-prod.env
+APP_DB=/data/community.db                 # COMMUNITY_DB_PATH in compose.yml
 REPEAT_S=$((6 * 3600))
 
 # shellcheck disable=SC1090
 . "$ENV_FILE"
 mkdir -p "$STATE_DIR"
+
+compose() { docker compose --env-file "$PD_ENV_FILE" -f "$PD_COMPOSE_FILE" "$@"; }
 
 send() {
     curl -sS -m 20 -o /dev/null -w '%{http_code}' \
@@ -31,7 +37,7 @@ send() {
 
 problems=()
 
-acct=$("$COMPOSE" exec -T prod-postgres psql -X -q -t -A -F ' ' -U account_backup -d plantdisease \
+acct=$(compose exec -T prod-postgres psql -X -q -t -A -F ' ' -U account_backup -d plantdisease \
     -v ON_ERROR_STOP=1 -c "
     SELECT count(*),
            coalesce(string_agg(DISTINCT last_error_code, ','), '-')
@@ -45,7 +51,7 @@ else
     problems+=("account service: check could not query account_deletion_jobs")
 fi
 
-app=$(runuser -u plantd -- python3 -I - "$APP_DB" <<'PY' 2>/dev/null
+app=$(compose exec -T prod-app-api python -I - "$APP_DB" <<'PY' 2>/dev/null
 import sqlite3, sys, time
 c = sqlite3.connect(f"file:{sys.argv[1]}?mode=ro", uri=True)
 n, errs = c.execute(

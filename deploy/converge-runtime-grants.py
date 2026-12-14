@@ -57,12 +57,6 @@ class RoleContract:
 
 
 CONTRACTS = {
-    "german-beta": RoleContract(
-        database="plantdisease_beta",
-        migrator="beta_account_migrator",
-        runtime="beta_account_runtime",
-        backup="beta_account_backup",
-    ),
     "production": RoleContract(
         database="plantdisease",
         migrator="account_migrator",

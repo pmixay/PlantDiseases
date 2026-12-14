@@ -1,13 +1,13 @@
 """Download the current MaxMind GeoLite2-City database for the usage geo totals.
 
 Offline operator helper; the server never imports it (``geoip.py``,
-DEPLOYMENT.md). Usage, from anywhere::
+deploy/README.md). Usage, from anywhere::
 
     MAXMIND_ACCOUNT_ID=... MAXMIND_LICENSE_KEY=... \
-        python server/tools/fetch_geoip.py /var/lib/plantdiseases/GeoLite2-City.mmdb
+        python server/tools/fetch_geoip.py /var/lib/plantdiseases/geoip/GeoLite2-City.mmdb
 
 The account id and license key are read from those two environment variables
-only (never ``config.json``, never a command-line argument) and are never
+only (never a config file, never a command-line argument) and are never
 printed or logged. The archive is downloaded into memory, only its
 ``GeoLite2-City.mmdb`` member is read (no path from the archive is ever used
 to write a file), the database is opened to prove it is a GeoLite2-City MMDB,

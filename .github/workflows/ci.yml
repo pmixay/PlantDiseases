@@ -12,7 +12,7 @@ on:
     # `ccr-*` is what Claude Code cloud sessions push to. The 2026-11 test
     # rework sat on one for a day with every Kotlin edit unbuilt because the
     # name matched nothing here.
-    branches: [main, account-beta-test, "claude/**", "work/**", "codex/**", "model-*", "ccr-*"]
+    branches: [main, "claude/**", "work/**", "codex/**", "model-*", "ccr-*"]
 
 # Push-only, deliberately — there is no `pull_request` trigger. Every branch
 # that reaches a PR here is pushed to one of the globs above first, so a PR
@@ -106,14 +106,13 @@ jobs:
               - 'account-server/app/billing/subscription_catalog.properties'
               - 'account-server/app/security/tokens.py'
               - '.github/workflows/**'
-              - 'DEPLOYMENT.md'
+              - 'deploy/README.md'
               - 'privacy.html'
             server:
               - 'server/**'
               - 'account-server/**'
-              - 'deploy/account-beta-test/**'
+              - 'deploy/**'
               - '.github/workflows/**'
-              - 'DEPLOYMENT.md'
               - 'privacy.html'
 
   # Single runner, single Gradle invocation. Measured on the earlier serial
@@ -337,6 +336,9 @@ jobs:
     needs: changes
     if: needs.changes.outputs.server == 'true'
     runs-on: ubuntu-26.04
+    # The whole job takes a few minutes. Without a limit a stuck test holds the
+    # runner for the six-hour default (it happened once, 2026-12-14).
+    timeout-minutes: 20
     defaults:
       run:
         working-directory: server
@@ -345,14 +347,10 @@ jobs:
         with:
           persist-credentials: false
 
-      # The server is deployed straight onto a host (`start.sh` → uvicorn),
-      # so the interpreter is whatever `python3` resolves to there rather
-      # than something a base image pins. We stand at the single current
-      # release (3.14) instead of testing a floor+latest range — this
-      # assumes deploy hosts track the latest interpreter rather than
-      # staying pinned to an older one. If that assumption stops holding,
-      # reintroduce a floor leg here (and in requirements.txt's numpy floor
-      # / pyproject.toml's ruff target-version, which moved in lockstep).
+      # Both services run only in Docker, from images pinned to Python 3.14
+      # (server/Dockerfile, account-server/Dockerfile), so that is the one
+      # version tested. Move this, the two base images, requirements.txt's
+      # numpy floor and pyproject.toml's ruff target-version together.
       - name: Set up Python
         uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97 # v7
         with:
@@ -413,5 +411,8 @@ jobs:
       # -n auto: one pytest-xdist worker per core. The suite has no slow test to
       # single out — its time is ~1,300 small tests — so fanning them out is
       # what shortens it.
+      # faulthandler_timeout: a test still running after two minutes gets the
+      # stack of every thread printed to this log, so a hang names itself
+      # before the job timeout ends the run.
       - name: Run tests (pytest)
-        run: pytest tests -q -n auto
+        run: pytest tests -q -n auto -o faulthandler_timeout=120

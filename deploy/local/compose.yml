@@ -1,3 +1,8 @@
+# Local mock stack for development on one machine: PostgreSQL, mock sign-in
+# providers and a weight-free pipeline, on loopback ports 18000 (app API) and
+# 18001 (account API). Synthetic data only; it is never a production fallback.
+# How to run it: deploy/README.md. The service names keep their `beta-` prefix.
+
 name: ${COMPOSE_PROJECT_NAME:-plantdisease_account_beta_test}
 
 x-account-environment: &account-environment
@@ -11,8 +16,8 @@ x-account-environment: &account-environment
   ACCOUNT_SIGNING_KEY_FILE: /run/account-secrets/signing.json
   ACCOUNT_ENCRYPTION_KEY_FILE: /run/account-secrets/encryption.key
   INTERNAL_SERVICE_TOKEN_FILE: /run/internal-token/internal.token
-  # Local mock auth never contacts RuStore. Billing integration is exercised
-  # with strict unit/contract tests and the isolated staging stack.
+  # Local mock auth never contacts RuStore. Billing is exercised by the unit
+  # and contract tests.
   RUSTORE_LIFECYCLE_ENABLED: "false"
   RUSTORE_CHECKOUT_ENABLED: "false"
   ENTITLEMENT_QUOTA_POLICY_VERSION: launch-2026-11-v3
@@ -158,7 +163,6 @@ services:
       ACCOUNT_INTERNAL_BASE_URL: http://beta-account-api:8000
       ACCOUNT_JWKS_URL: http://beta-account-api:8000/.well-known/jwks.json
       ACCOUNT_INTROSPECTION_URL: http://beta-account-api:8000/v1/internal/auth/verify
-      # No durable notification sink exists yet; clients poll for owner updates.
       INTERNAL_SERVICE_TOKEN_FILE: /run/internal-token/internal.token
       MODELS_DIR: /app/models
       LOG_DIR: /data/logs

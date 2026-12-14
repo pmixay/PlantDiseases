@@ -58,8 +58,8 @@ from starlette.middleware.base import BaseHTTPMiddleware
 from starlette.responses import Response as StarletteResponse
 
 # Imports work two ways:
-#   1) Flat, from `server/` (`uvicorn main:app`, which is what `start.sh`
-#      runs) — `from ai_services import …` resolves directly.
+#   1) Flat, from `server/` (`uvicorn main:app`, which is what the Docker
+#      image runs) — `from ai_services import …` resolves directly.
 #   2) From the repo root (`python -m server.main` or `uvicorn
 #      server.main:app`) — same names live under the `server.` package.
 # The try/except below covers both without forcing PYTHONPATH gymnastics.
@@ -1430,7 +1430,7 @@ def _client_ip(request: Request) -> str:
     telemetry or the usage totals.
 
     The header is walked RIGHT-to-LEFT. The reverse proxy documented in
-    DEPLOYMENT.md forwards ``$proxy_add_x_forwarded_for``, which *appends* the
+    deploy/README.md forwards ``$proxy_add_x_forwarded_for``, which *appends* the
     real peer to whatever the client already sent: a request from 198.51.100.9
     carrying a forged ``X-Forwarded-For: 203.0.113.7`` arrives here as
     ``203.0.113.7, 198.51.100.9``. Reading left-to-right therefore returned the
@@ -2395,12 +2395,10 @@ app.include_router(api_router)
 routes_admin_panel.register(app)
 
 
-# Direct-run convenience only. The documented deployment paths (start.sh,
-# start.bat, the systemd unit in DEPLOYMENT.md) all exec ``uvicorn main:app``
-# and pass the host/port/forwarded-allow-ips as CLI flags from the shell
-# environment — so HOST / PORT / FORWARDED_ALLOW_IPS below are read *solely*
-# by ``python main.py``. Setting them in config.json has no effect anywhere
-# else.
+# Direct-run convenience only. The deployed containers exec ``uvicorn
+# main:app`` with the host, port and forwarded-allow-ips as command-line flags
+# (deploy/compose.yml), so HOST / PORT / FORWARDED_ALLOW_IPS below are read
+# *solely* by ``python main.py``.
 if __name__ == "__main__":
     import uvicorn
     uvicorn.run(
