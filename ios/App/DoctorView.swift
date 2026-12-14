@@ -98,7 +98,8 @@ struct DoctorView: View {
         DoctorChat.hint(at: tick)(s), text: $draft, axis: .vertical
       )
       .lineLimit(1...4).focused($typing).submitLabel(.send)
-      .padding(.horizontal, 8).accessibilityIdentifier("doctorInput")
+      .padding(.horizontal, 14).padding(.vertical, 10).glass(corner: 22, interactive: true)
+      .accessibilityIdentifier("doctorInput")
       Button {
         send()
       } label: {

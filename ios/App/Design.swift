@@ -129,14 +129,23 @@ struct GlassGroup<Content: View>: View {
   }
 }
 
-/// A floating row of actions at the bottom of a page: one glass surface, buttons inside.
+/// A floating row of actions at the bottom of a page. On iOS 26 and later the buttons are
+/// the glass (`glassButton()`), grouped so they sample the page together and merge when they
+/// touch: there is no second glass surface behind them. Before, a material bar carries them.
 struct ActionBar<Content: View>: View {
   @ViewBuilder var content: Content
   var body: some View {
-    HStack(spacing: 10) { content }
-      .padding(10).frame(maxWidth: .infinity)
-      .glass(corner: 28)
-      .padding(.horizontal, Metrics.gap).padding(.bottom, 6)
+    if #available(iOS 26.0, *) {
+      GlassEffectContainer(spacing: 10) {
+        HStack(spacing: 10) { content }
+      }
+      .padding(.horizontal, Metrics.gap).padding(.vertical, 8)
+    } else {
+      HStack(spacing: 10) { content }
+        .padding(10).frame(maxWidth: .infinity)
+        .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 28, style: .continuous))
+        .padding(.horizontal, Metrics.gap).padding(.bottom, 6)
+    }
   }
 }
 

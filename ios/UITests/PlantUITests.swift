@@ -90,3 +90,82 @@ extension PlantUITests {
     check("uncertain", "Leaf spot", garden: true, frontier: true)
   }
 }
+
+extension PlantUITests {
+  /// Opens every tab and the main screens behind them and keeps a picture of each. Demo
+  /// mode has no network and no account, so this proves only that the screens build, lay
+  /// out and survive being opened: what they do with real data needs a phone.
+  func testTour() {
+    continueAfterFailure = false
+    let app = XCUIApplication()
+    app.launchArguments = ["-UITest", "-AppleLanguages", "(en)", "-AppleLocale", "en_US"]
+    app.launch()
+    func screenshot(_ name: String) {
+      let attachment = XCTAttachment(screenshot: app.screenshot())
+      attachment.name = "Tour-" + name
+      attachment.lifetime = .keepAlways
+      add(attachment)
+    }
+    func tap(_ element: XCUIElement) {
+      XCTAssertTrue(element.waitForExistence(timeout: 10), element.description)
+      element.tap()
+    }
+    func back() { tap(app.navigationBars.buttons.firstMatch) }
+    func title(_ name: String) {
+      XCTAssertTrue(app.navigationBars[name].waitForExistence(timeout: 8), name)
+    }
+
+    title("PlantDiseases")
+    screenshot("Home")
+    tap(app.buttons["Disease guide"])
+    title("Disease guide")
+    screenshot("Guide")
+    back()
+
+    tap(app.tabBars.buttons["Community"])
+    title("Community")
+    screenshot("Community")
+
+    tap(app.tabBars.buttons["Scan"])
+    title("Scan")
+    screenshot("Scan")
+
+    tap(app.tabBars.buttons["Garden"])
+    title("My Garden")
+    screenshot("Garden-empty")
+    tap(app.buttons["addPlant"])
+    let name = app.textFields["plantName"]
+    tap(name)
+    name.typeText("Monstera\n")
+    screenshot("Plant-editor")
+    if !app.buttons["savePlant"].isHittable { app.swipeUp() }
+    tap(app.buttons["savePlant"])
+    tap(app.descendants(matching: .any)["plant.Monstera"].firstMatch)
+    title("Monstera")
+    screenshot("Plant")
+    app.swipeUp()
+    screenshot("Plant-care")
+    app.swipeUp()
+    app.swipeUp()
+    screenshot("Plant-moon")
+    back()
+
+    tap(app.tabBars.buttons["Profile"])
+    title("Profile")
+    screenshot("Profile")
+    tap(app.buttons["See plans"])
+    title("Plans")
+    screenshot("Plans")
+    back()
+    if !app.buttons["Community Rules"].isHittable { app.swipeUp() }
+    tap(app.buttons["Community Rules"])
+    XCTAssertTrue(app.staticTexts["What belongs here"].waitForExistence(timeout: 8))
+    screenshot("Rules")
+    back()
+    app.swipeDown()
+    // A guest's sign-in opens in place, as a sheet.
+    tap(app.buttons["Sign in"])
+    XCTAssertTrue(app.secureTextFields.firstMatch.waitForExistence(timeout: 8))
+    screenshot("Sign-in")
+  }
+}

@@ -6,6 +6,7 @@ struct PlantDetail: View {
   @Environment(\.dismiss) var dismiss
   let plantID: UUID
   @State private var confirm = false
+  @State private var editing = false
 
   var body: some View {
     if let plant = s.garden.plant(plantID) {
@@ -33,8 +34,9 @@ struct PlantDetail: View {
       .toolbar {
         ToolbarItem(placement: .primaryAction) {
           Menu {
-            NavigationLink {
-              PlantEditor(plant: plant)
+            // A link inside a menu does not navigate: the menu sets a flag instead.
+            Button {
+              editing = true
             } label: {
               Label(s.t("Edit", "Изменить"), systemImage: "pencil")
             }
@@ -48,6 +50,7 @@ struct PlantDetail: View {
           }.accessibilityLabel(s.t("More", "Ещё"))
         }
       }
+      .navigationDestination(isPresented: $editing) { PlantEditor(plant: plant) }
       .confirmationDialog(
         s.t("Delete plant and keep scans?", "Удалить растение и оставить снимки?"),
         isPresented: $confirm, titleVisibility: .visible
