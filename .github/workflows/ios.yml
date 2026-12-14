@@ -1,0 +1,29 @@
+name: iOS Simulator
+on:
+  push:
+    branches: ["ios/**", "claude/likikikpa"]
+    paths: ["ios/**", "android/app/src/test/resources/health.csv", "docs/assets/classes/**", ".github/workflows/ios.yml"]
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: ios-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  simulator:
+    runs-on: macos-15
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: Prepare XcodeGen
+        run: brew list xcodegen >/dev/null 2>&1 || brew install xcodegen
+      - name: Build and test on an available iPhone
+        run: ios/simulator.sh
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
+        if: always()
+        with:
+          name: iPhone-test-results
+          path: ios/artifacts
+          retention-days: 7
