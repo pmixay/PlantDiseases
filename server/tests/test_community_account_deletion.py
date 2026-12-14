@@ -15,6 +15,7 @@ import community_deletion
 import community_feeds
 import community_scans
 import community_views
+from tests.community_seed import seed_scan
 
 
 def _thumbnail_bytes() -> bytes:
@@ -114,7 +115,7 @@ def test_tombstone_hides_immediately_then_retryable_cleanup_removes_actor_data(
         ).fetchone()[0] == 1
 
     with pytest.raises(ValueError, match="deleted account actor"):
-        community_scans.record_scan(
+        seed_scan(
             scan_id="replayed-after-delete",
             account_actor_id=owner,
             nickname="Private Fern",
@@ -128,7 +129,7 @@ def test_thumbnail_failure_keeps_rows_hidden_and_schedules_bounded_retry(
     community, monkeypatch,
 ):
     owner = str(uuid.uuid4())
-    community_scans.record_scan(
+    seed_scan(
         scan_id="retry-delete-scan",
         account_actor_id=owner,
         nickname="Retry Fern",
@@ -211,7 +212,7 @@ def test_legacy_not_null_schema_migrates_without_linking_rows_to_accounts(
 
     module.init_db()
     actor = str(uuid.uuid4())
-    community_scans.record_scan(
+    seed_scan(
         scan_id="new-account-row",
         account_actor_id=actor,
         nickname="Account Fern",
@@ -306,7 +307,7 @@ def test_replaying_the_deletion_repairs_a_community_store_restored_from_an_older
     community, tmp_path,
 ):
     owner = str(uuid.uuid4())
-    community_scans.record_scan(
+    seed_scan(
         scan_id="restore-scan",
         account_actor_id=owner,
         nickname="Restore Fern",
@@ -349,7 +350,7 @@ def test_replaying_the_deletion_repairs_a_community_store_restored_from_an_older
             "SELECT COUNT(*) FROM community_scans WHERE account_actor_id = ?", (owner,)
         ).fetchone()[0] == 0
     with pytest.raises(ValueError, match="deleted account actor"):
-        community_scans.record_scan(
+        seed_scan(
             scan_id="after-replay",
             account_actor_id=owner,
             nickname="Restore Fern",

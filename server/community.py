@@ -615,7 +615,7 @@ def init_db() -> None:
             # Every scan_id lookup (token resolution, view writes,
             # ownership, dedupe on upload) hit a full table scan without
             # this. Deliberately NOT unique — legacy rows may repeat a
-            # scan_id (see ``record_scan``), so a UNIQUE index would fail
+            # scan_id, so a UNIQUE index would fail
             # to build on an existing deployment and take boot down with it.
             conn.execute(
                 "CREATE INDEX IF NOT EXISTS ix_community_scan_id "

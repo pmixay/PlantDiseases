@@ -378,15 +378,16 @@ def community_http_store(community_strict_http_store, monkeypatch):
     ``/api/community/scan`` publishes a scan the server itself analysed: it
     needs a server-issued analysis token and takes disease and species from
     that record. These tests post made-up ids with client-supplied fields, so
-    every id counts as issued and the write goes through ``record_scan`` with
+    every id counts as issued and the write goes through ``seed_scan`` with
     the client's values. The rejection paths are tested explicitly elsewhere.
     """
     import community_scans
+    from tests.community_seed import seed_scan
 
     comm = community_strict_http_store
 
     def legacy_analysis_write(**kwargs):
-        return community_scans.record_scan(
+        return seed_scan(
             scan_id=kwargs["scan_id"],
             account_actor_id=kwargs["account_actor_id"],
             country=kwargs["country"],

@@ -20,6 +20,7 @@ import community_scans
 import community_views
 from server.tests.conftest import _test_access_token
 from server.tests.conftest import _test_actor_id as _actor_id
+from tests.community_seed import seed_scan
 
 
 @pytest.fixture
@@ -507,7 +508,7 @@ def test_unclaimed_analysis_token_scan_id_collision_is_conflict(
         species_score=None,
         image_sha256=hashlib.sha256(image_bytes).hexdigest(),
     )
-    community_scans.record_scan(
+    seed_scan(
         scan_id="collision-analysis-1",
         account_actor_id=_actor_id("other-owner"),
         country="GB",

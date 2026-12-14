@@ -9,8 +9,8 @@ from __future__ import annotations
 import pytest
 
 import community_popular
-import community_scans
 from countries import to_iso_alpha2
+from tests.community_seed import seed_scan
 from tests.conftest import _test_actor_id
 
 
@@ -30,15 +30,15 @@ def test_to_iso_alpha2(raw, expected):
     assert to_iso_alpha2(raw) == expected
 
 
-def test_record_scan_canonicalizes_country(community_store):
-    """Two uploads for the same country in different case land in one ISO
-    bucket, so popular_snapshot(country="RU") sees both."""
-    community_scans.record_scan(
+def test_popular_snapshot_canonicalizes_country(community_store):
+    """Two scans for the same country written in different case land in one
+    ISO bucket, and the query side canonicalizes too."""
+    seed_scan(
         scan_id="canonscan01", account_actor_id=_test_actor_id("canon-a"),
         country="ru", region="Moscow", disease="leaf_spot",
         species="Spathiphyllum blandum",
     )
-    community_scans.record_scan(
+    seed_scan(
         scan_id="canonscan02", account_actor_id=_test_actor_id("canon-b"),
         country="RU", region="Moscow", disease="leaf_spot",
         species="Monstera deliciosa",

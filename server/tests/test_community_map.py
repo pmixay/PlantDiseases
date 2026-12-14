@@ -13,7 +13,7 @@ import time
 import pytest
 
 import community_feeds
-import community_scans
+from tests.community_seed import seed_scan
 from tests.conftest import _test_access_token
 from tests.conftest import _test_actor_id as _actor
 
@@ -28,7 +28,7 @@ def mapenv(community_http_store):
 
 
 def _scan(comm, sid, lat, lon, disease="leaf_spot", user="u1"):
-    community_scans.record_scan(
+    seed_scan(
         scan_id=sid, account_actor_id=_actor(user), country="PL",
         lat=lat, lon=lon, disease=disease,
     )

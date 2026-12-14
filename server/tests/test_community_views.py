@@ -8,8 +8,8 @@ from __future__ import annotations
 
 import pytest
 
-import community_scans
 import community_views
+from tests.community_seed import seed_scan
 from tests.conftest import _test_actor_id as _actor
 
 
@@ -19,7 +19,7 @@ def comm(community_store):
 
 
 def _scan(comm, scan_id="s1", owner="owner"):
-    community_scans.record_scan(scan_id=scan_id, account_actor_id=_actor(owner), country="GB",
+    seed_scan(scan_id=scan_id, account_actor_id=_actor(owner), country="GB",
                      region="London", disease="leaf_spot")
 
 

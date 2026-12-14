@@ -14,6 +14,7 @@ import pytest
 from PIL import Image
 
 import community_deletion
+from tests.community_seed import seed_scan
 from tests.conftest import _test_access_token
 
 
@@ -536,9 +537,8 @@ def _shared_scan(community, scan_id, *, disease="powdery_mildew", reports=()):
     import sqlite3
     from contextlib import closing
 
-    import community_scans
 
-    community_scans.record_scan(
+    seed_scan(
         scan_id=scan_id,
         account_actor_id=_actor("scan-owner"),
         country="RU",
