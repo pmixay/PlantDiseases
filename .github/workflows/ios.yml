@@ -16,9 +16,6 @@ permissions:
 concurrency:
   group: ios-${{ github.ref }}
   cancel-in-progress: true
-env:
-  # The newest Xcode on the image: the iOS 27 SDK. Liquid Glass needs the iOS 26 SDK or later.
-  DEVELOPER_DIR: /Applications/Xcode_27.2.app/Contents/Developer
 jobs:
   core:
     runs-on: ubuntu-latest
@@ -31,6 +28,9 @@ jobs:
   # The app for a real iPhone, not code signed: sign it with your own Apple ID to install it.
   ipa:
     runs-on: xcode-27
+    env:
+      # The newest Xcode on the image, with the iOS 27 SDK. Liquid Glass needs iOS 26 or later.
+      DEVELOPER_DIR: /Applications/Xcode_27.2.app/Contents/Developer
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
@@ -54,6 +54,9 @@ jobs:
           retention-days: 30
   simulator:
     runs-on: xcode-27
+    env:
+      # The newest Xcode on the image, with the iOS 27 SDK. Liquid Glass needs iOS 26 or later.
+      DEVELOPER_DIR: /Applications/Xcode_27.2.app/Contents/Developer
     timeout-minutes: 40
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
