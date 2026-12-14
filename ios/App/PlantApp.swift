@@ -74,34 +74,6 @@ final class Store: ObservableObject {
     selected = scan
   }
 
-  func analyze(
-    _ jpeg: Data, family: String = "gamma", local: Bool = false, allowFallback: Bool = true
-  ) async {
-    guard !busy else { return }
-    busy = true
-    defer { busy = false }
-    do {
-      let result: Diagnosis
-      if local {
-        result = try await Aqua.predict(jpeg)
-      } else {
-        do {
-          let response: Diagnosis = try await API.fetch(
-            API.photo(jpeg, locale: locale, family: family))
-          result = try response.validated()
-        } catch let error as URLError
-          where allowFallback && family == "gamma"
-          && [
-            .notConnectedToInternet, .networkConnectionLost, .cannotFindHost, .cannotConnectToHost,
-          ].contains(error.code)
-        {
-          result = try await Aqua.predict(jpeg)
-        }
-      }
-      try save(result, jpeg: jpeg)
-    } catch { report(error) }
-  }
-
   func report(_ error: Error) {
     switch error {
     case APIError.quota:

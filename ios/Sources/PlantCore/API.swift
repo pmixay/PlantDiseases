@@ -58,21 +58,6 @@ struct Feed: Decodable {
   let items: [Post]
   let next_cursor: String?
 }
-struct ChatReply: Decodable {
-  let reply: String?
-  let fallback: String?
-  let available: Bool
-}
-struct Identification: Decodable {
-  struct Match: Decodable {
-    let scientific_name: String?
-    let common_names: [String]?
-    let score: Float
-  }
-  let available: Bool
-  let results: [Match]?
-}
-
 struct API {
   static let root = URL(string: "https://pdis.arbuz.lol/api/")!
   /// The account service. It has its own error body: `{"error": {"code": "..."}}`.
