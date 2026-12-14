@@ -196,10 +196,10 @@ Each item is its own PR; don't fold one into another.
   the `test` environment and the schema accepts sandbox orders only. Opening it needs a
   real provider adapter (HTTP client, keys, webhook address), lifting the sandbox-only
   constraints, a privacy-policy entry for the payment processor, a sandbox purchase test
-  and the app switch. Open questions from the merge review: how long an expired
-  auto-renewing RuStore subscription should keep blocking a new checkout (today:
-  forever), and a way out of an unpaid order when a member picks another plan (today:
-  wait until the provider expires it). Runbook: `docs/YOOKASSA_DEPLOYMENT.md`. Also a
+  and the app switch. A RuStore subscription does not gate checkout (the check was
+  removed 2026-12-14: none was ever sold). Open question from the merge review: a way
+  out of an unpaid order when a member picks another plan (today: wait until the
+  provider expires it). Runbook: `docs/YOOKASSA_DEPLOYMENT.md`. Also a
   decision on the achievement discount: the account service
   already derives 2 % per achievement up to 40 % (`/v1/me/community-reward`). With the
   server setting each order's amount it no longer needs a store product per step, but

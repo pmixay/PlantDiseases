@@ -24,8 +24,7 @@ data class PlantEntity(
     @ColumnInfo(name = "common_name") val commonName: String? = null,
     /** Free-text room / location (e.g. "Living room", "Bathroom"). Garden
      *  list groups by this when populated; null plants land in an
-     *  "Unassigned" group at the bottom. Re-added by MIGRATION_5_6 after
-     *  MIGRATION_4_5 previously dropped it. */
+     *  "Unassigned" group at the bottom. Added by MIGRATION_5_6. */
     @ColumnInfo(name = "room") val room: String? = null,
     /** FK into `rooms` (no ForeignKey constraint: deleting a room must NOT
      *  cascade-delete plants, so RoomRepository nulls this column instead).
@@ -160,8 +159,8 @@ data class ScanEntity(
     ],
     indices = [
         Index(value = ["plant_id"]),
-        // Was unique up to schema v3 — dropped in MIGRATION_3_4 so a
-        // plant can hold several generic ("custom") reminders. The
+        // Not unique (it was up to schema v3), so a plant can hold
+        // several generic ("custom") reminders. The
         // legacy preset types are still kept one-per-plant at the DAO
         // level via upsertByPlantAndType.
         Index(value = ["plant_id", "type"]),
@@ -868,12 +867,14 @@ interface NotificationDao {
         TreatmentStepEntity::class,
         NotificationEntity::class,
     ],
-    // Every version step from 1 has a hand-written migration registered
-    // below, so upgrades preserve the garden, scans, journal and reminders.
-    // ``fallbackToDestructiveMigration`` is still configured as the last
-    // resort for version pairs with NO registered path (a downgrade, or a
-    // developer build that skipped a step) — it does not rescue a migration
-    // that leaves the schema drifted from the entities; that throws.
+    // Every version step from 5 (the oldest schema app 1.8 could have
+    // written) has a hand-written migration registered below, so upgrades
+    // from 1.8 on preserve the garden, scans, journal and reminders.
+    // ``fallbackToDestructiveMigration`` is the last resort for version pairs
+    // with NO registered path: an install older than 1.8 (schema 1 to 4)
+    // starts with an empty database, as does a downgrade or a developer
+    // build that skipped a step. It does not rescue a migration that leaves
+    // the schema drifted from the entities; that throws.
     version = 9,
     exportSchema = false,
 )
@@ -894,95 +895,9 @@ abstract class AppDatabase : RoomDatabase() {
         @Volatile
         private var databaseInstance: AppDatabase? = null
 
-        val MIGRATION_1_2 = object : androidx.room.migration.Migration(1, 2) {
-            override fun migrate(db: androidx.sqlite.db.SupportSQLiteDatabase) {
-                db.execSQL("ALTER TABLE scans ADD COLUMN severity TEXT NOT NULL DEFAULT 'low'")
-            }
-        }
-
-        val MIGRATION_2_3 = object : androidx.room.migration.Migration(2, 3) {
-            override fun migrate(db: androidx.sqlite.db.SupportSQLiteDatabase) {
-                db.execSQL(
-                    """
-                    CREATE TABLE IF NOT EXISTS `scan_chat_messages` (
-                        `id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,
-                        `scan_id` INTEGER NOT NULL,
-                        `role` TEXT NOT NULL,
-                        `content` TEXT NOT NULL,
-                        `timestamp` INTEGER NOT NULL,
-                        FOREIGN KEY(`scan_id`) REFERENCES `scans`(`id`)
-                            ON UPDATE NO ACTION ON DELETE CASCADE
-                    )
-                    """.trimIndent()
-                )
-                db.execSQL(
-                    "CREATE INDEX IF NOT EXISTS `index_scan_chat_messages_scan_id` " +
-                        "ON `scan_chat_messages` (`scan_id`)"
-                )
-            }
-        }
-
-        /** Generic-reminder columns + drop the (plant_id, type) UNIQUE
-         *  constraint so several "custom" reminders can coexist on a
-         *  plant. Existing typed rows are untouched: label/description/
-         *  icon stay NULL and the UI derives display data from `type`. */
-        val MIGRATION_3_4 = object : androidx.room.migration.Migration(3, 4) {
-            override fun migrate(db: androidx.sqlite.db.SupportSQLiteDatabase) {
-                db.execSQL("ALTER TABLE plant_reminders ADD COLUMN label TEXT")
-                db.execSQL("ALTER TABLE plant_reminders ADD COLUMN description TEXT")
-                db.execSQL("ALTER TABLE plant_reminders ADD COLUMN icon TEXT")
-                db.execSQL("DROP INDEX IF EXISTS `index_plant_reminders_plant_id_type`")
-                db.execSQL(
-                    "CREATE INDEX IF NOT EXISTS `index_plant_reminders_plant_id_type` " +
-                        "ON `plant_reminders` (`plant_id`, `type`)"
-                )
-            }
-        }
-
-        /** Drop the free-text `room` plant-location column. SQLite has no
-         *  portable DROP COLUMN, so rebuild `plants` without it and copy every
-         *  other column over — existing gardens are preserved (no data wipe). */
-        val MIGRATION_4_5 = object : androidx.room.migration.Migration(4, 5) {
-            override fun migrate(db: androidx.sqlite.db.SupportSQLiteDatabase) {
-                db.execSQL(
-                    """
-                    CREATE TABLE IF NOT EXISTS `plants_new` (
-                        `id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,
-                        `name` TEXT NOT NULL,
-                        `species` TEXT,
-                        `cover_photo_uri` TEXT,
-                        `created_at` INTEGER NOT NULL,
-                        `scientific_name` TEXT,
-                        `common_name` TEXT,
-                        `measured_lux` INTEGER,
-                        `measured_lux_at` INTEGER
-                    )
-                    """.trimIndent()
-                )
-                db.execSQL(
-                    """
-                    INSERT INTO `plants_new` (
-                        `id`, `name`, `species`, `cover_photo_uri`, `created_at`,
-                        `scientific_name`, `common_name`, `measured_lux`, `measured_lux_at`
-                    )
-                    SELECT
-                        `id`, `name`, `species`, `cover_photo_uri`, `created_at`,
-                        `scientific_name`, `common_name`, `measured_lux`, `measured_lux_at`
-                    FROM `plants`
-                    """.trimIndent()
-                )
-                db.execSQL("DROP TABLE `plants`")
-                db.execSQL("ALTER TABLE `plants_new` RENAME TO `plants`")
-                db.execSQL(
-                    "CREATE INDEX IF NOT EXISTS `index_plants_created_at` " +
-                        "ON `plants` (`created_at`)"
-                )
-            }
-        }
-
-        /** Re-add the plant-location column MIGRATION_4_5 dropped. ADD COLUMN is
-         *  additive, so — unlike the 4→5 table rebuild — no row is copied and no
-         *  garden is lost. */
+        /** Add the plant-location column to a schema 5 database (the oldest
+         *  one a supported app version, 1.8, could have written). ADD COLUMN is
+         *  additive: no row is copied and no garden is lost. */
         val MIGRATION_5_6 = object : androidx.room.migration.Migration(5, 6) {
             override fun migrate(db: androidx.sqlite.db.SupportSQLiteDatabase) {
                 db.execSQL("ALTER TABLE `plants` ADD COLUMN `room` TEXT")
@@ -1181,10 +1096,6 @@ abstract class AppDatabase : RoomDatabase() {
                 "plantdiseases_db"
             )
                 .addMigrations(
-                    MIGRATION_1_2,
-                    MIGRATION_2_3,
-                    MIGRATION_3_4,
-                    MIGRATION_4_5,
                     MIGRATION_5_6,
                     MIGRATION_6_7,
                     MIGRATION_7_8,

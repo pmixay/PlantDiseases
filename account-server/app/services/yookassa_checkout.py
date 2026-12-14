@@ -21,7 +21,7 @@ from app.billing.yookassa import (
     YooKassaProviderUnavailable,
     confirmation_url,
 )
-from app.db.models import Account, BillingCustomer, Subscription, YooKassaOrder, YooKassaRefund
+from app.db.models import Account, YooKassaOrder, YooKassaRefund
 from app.db.repository import AccountRepository
 from app.services.plan_grants import PLAN_RANK
 
@@ -164,9 +164,7 @@ class YooKassaCheckout:
             if existing is not None:
                 return self._same_offer(existing, offer)
             active = active_order(transaction, account_id, now)
-            if self._has_legacy_subscription(transaction, account_id, now) or (
-                active is not None and PLAN_RANK[active.plan] >= PLAN_RANK[offer.plan]
-            ):
+            if active is not None and PLAN_RANK[active.plan] >= PLAN_RANK[offer.plan]:
                 raise AccountAPIError("subscription_already_active", status_code=409)
             pending = self._open_order(transaction, account_id)
             if pending is not None:
@@ -203,22 +201,6 @@ class YooKassaCheckout:
         if (order.plan, order.period) != (offer.plan, offer.period):
             raise AccountAPIError("payment_in_progress", status_code=409)
         return order
-
-    @staticmethod
-    def _has_legacy_subscription(transaction: Session, account_id: uuid.UUID, now: datetime) -> bool:
-        return (
-            transaction.scalar(
-                select(Subscription.id)
-                .join(BillingCustomer, BillingCustomer.id == Subscription.billing_customer_id)
-                .where(
-                    BillingCustomer.account_id == account_id,
-                    Subscription.sandbox.is_(False),
-                    (Subscription.expires_at > now) | Subscription.auto_renewing.is_(True),
-                )
-                .limit(1)
-            )
-            is not None
-        )
 
     @staticmethod
     def _lock_account(transaction: Session, account_id: uuid.UUID) -> None:

@@ -378,7 +378,8 @@ def test_refund_and_expiry_keep_counters_and_do_not_affect_rustore(sandbox):
     with service.repository.transaction() as transaction:
         assert transaction.scalar(select(func.count()).select_from(YooKassaRefund)) == 2
 
-    assert client.post(PAYMENTS, headers=headers, json=_request()).status_code == 409
+    # The refunded order is closed, and a RuStore subscription does not gate a new checkout.
+    assert client.post(PAYMENTS, headers=headers, json=_request()).status_code == 200
     plan = client.get("/v1/entitlements", headers=headers).json()
     assert plan["plan"] == "pro" and plan["auto_renewing"] is True
     service.clock = lambda: now + timedelta(days=13)
