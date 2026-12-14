@@ -7,7 +7,9 @@ import androidx.test.espresso.Espresso.onView
 import androidx.test.espresso.assertion.ViewAssertions.doesNotExist
 import androidx.test.espresso.assertion.ViewAssertions.matches
 import androidx.test.espresso.matcher.ViewMatchers.Visibility.GONE
+import androidx.test.espresso.matcher.ViewMatchers.Visibility.VISIBLE
 import androidx.test.espresso.matcher.ViewMatchers.isDisplayed
+import androidx.test.espresso.matcher.ViewMatchers.isEnabled
 import androidx.test.espresso.matcher.ViewMatchers.withEffectiveVisibility
 import androidx.test.espresso.matcher.ViewMatchers.withId
 import androidx.test.espresso.matcher.ViewMatchers.withText
@@ -15,12 +17,14 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.plantdiseases.app.PlantDiseasesApp
 import com.plantdiseases.app.R
 import com.plantdiseases.app.data.model.AnalysisResponse
-import com.plantdiseases.app.di.appEntryPoint
+import com.plantdiseases.app.testutil.testScans
 import com.plantdiseases.app.util.LocaleHelper
+import com.plantdiseases.app.util.ModelFamilyPrefs
 import kotlinx.coroutines.runBlocking
 import org.hamcrest.Matchers.containsString
-import org.junit.Test
+import org.hamcrest.Matchers.not
 import org.junit.Before
+import org.junit.Test
 import org.junit.runner.RunWith
 
 /**
@@ -35,16 +39,89 @@ class ResultActivityTest {
     @Before
     fun removeInterruptedTestScans() = runBlocking {
         val app = ApplicationProvider.getApplicationContext<PlantDiseasesApp>()
-        val repository = appEntryPoint(app).scanRepository()
+        val repository = testScans(app)
         listOf("ui-test-1", "ui-test-legacy-ood").forEach { clientScanId ->
             repository.getScanByClientScanId(clientScanId)?.let { repository.deleteScan(it.id) }
+        }
+    }
+
+    private fun verifyResult(result: AnalysisResponse, checkViews: () -> Unit) {
+        val app = ApplicationProvider.getApplicationContext<PlantDiseasesApp>()
+        val scans = testScans(app)
+        val id = runBlocking { scans.saveScan("/nonexistent-test.jpg", result) }
+        try {
+            val intent = Intent(app, ResultActivity::class.java).putExtra(ResultActivity.EXTRA_SCAN_ID, id)
+            ActivityScenario.launch<ResultActivity>(intent).use { checkViews() }
+        } finally {
+            runBlocking { scans.deleteScan(id) }
+        }
+    }
+
+    private val healthy = AnalysisResponse(
+        classKey = "healthy",
+        diseaseName = "Healthy",
+        diseaseNameRu = "Здоровое растение",
+        isHealthy = true,
+        confidence = 0.91f,
+    )
+
+    @Test
+    fun healthyAllowsGardenWithoutRecheck() {
+        verifyResult(healthy) {
+            onView(withId(R.id.tv_disease_name)).check(matches(isDisplayed()))
+            onView(withId(R.id.btn_add_to_garden)).check(matches(withEffectiveVisibility(VISIBLE)))
+            onView(withId(R.id.frontier_recheck)).check(matches(withEffectiveVisibility(GONE)))
+        }
+    }
+
+    @Test
+    fun nonPlantSuppressesGardenAndRecheck() {
+        val rejected = AnalysisResponse(
+            classKey = "not_a_plant",
+            diseaseName = "Not a Plant",
+            abstained = true,
+            abstentionReason = "not_a_plant",
+        )
+        verifyResult(rejected) {
+            onView(withId(R.id.tv_disease_name)).check(matches(withText(R.string.not_a_plant_diagnosis_name)))
+            onView(withId(R.id.btn_add_to_garden)).check(matches(withEffectiveVisibility(GONE)))
+            onView(withId(R.id.frontier_recheck)).check(matches(withEffectiveVisibility(GONE)))
+        }
+    }
+
+    @Test
+    fun offlineOffersOnlineUpgradeOnly() {
+        verifyResult(healthy.copy(warnings = listOf("offline_aqua"), family = "aqua")) {
+            onView(withId(R.id.btn_improve_online)).check(matches(withEffectiveVisibility(VISIBLE)))
+            onView(withId(R.id.btn_add_to_garden)).check(matches(withEffectiveVisibility(GONE)))
+            onView(withId(R.id.frontier_recheck)).check(matches(withEffectiveVisibility(GONE)))
+        }
+    }
+
+    @Test
+    fun uncertainUsesCachedFrontierCapability() {
+        val app = ApplicationProvider.getApplicationContext<PlantDiseasesApp>()
+        val original = ModelFamilyPrefs.frontierAvailable(app)
+        try {
+            for (available in listOf(false, true)) {
+                ModelFamilyPrefs.setFrontierAvailable(app, available)
+                verifyResult(healthy.copy(confidence = 0.42f, warnings = listOf("low_confidence"))) {
+                    onView(withId(R.id.frontier_recheck)).check(matches(withEffectiveVisibility(VISIBLE)))
+                    onView(withId(R.id.btn_frontier_recheck))
+                        .check(matches(if (available) isEnabled() else not(isEnabled())))
+                    onView(withId(R.id.tv_frontier_unavailable))
+                        .check(matches(withEffectiveVisibility(if (available) GONE else VISIBLE)))
+                }
+            }
+        } finally {
+            ModelFamilyPrefs.setFrontierAvailable(app, original)
         }
     }
 
     @Test
     fun rendersStoredDiagnosisName() {
         val app = ApplicationProvider.getApplicationContext<PlantDiseasesApp>()
-        val scanRepository = appEntryPoint(app).scanRepository()
+        val scanRepository = testScans(app)
 
         val scanId = runBlocking {
             scanRepository.saveScan(
@@ -88,7 +165,7 @@ class ResultActivityTest {
     @Test
     fun legacyOodWarning_rendersNeutralResultAndHidesDiseaseActions() {
         val app = ApplicationProvider.getApplicationContext<PlantDiseasesApp>()
-        val scanRepository = appEntryPoint(app).scanRepository()
+        val scanRepository = testScans(app)
         val scanId = runBlocking {
             scanRepository.saveScan(
                 "/nonexistent-ood-image.jpg",

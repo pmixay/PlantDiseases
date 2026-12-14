@@ -85,7 +85,8 @@ open); data and human-task items are as last recorded. Line counts are approxima
 Nothing done to the scorch class can be judged without T, and nothing fixes it
 without data. Specified in `DATASET_LABELING_PLAN.md`.
 
-- [ ] ★ **Carve T_v1.** Adjudicate the 80 export rows; carve T before any export row
+- [ ] ★ **Carve T_v1.** Adjudicate the 80 export rows and use `server/tools/plan_locked_set.py`
+      on the reviewed export. Carve T before any export row
       enters a supplement. It is the only slice fair to the deployed model and a
       candidate alike.
 - [ ] ★ **OOD benchmark v3**: 8–12 species plus a non-plant arm (the non-plant arm
@@ -93,7 +94,8 @@ without data. Specified in `DATASET_LABELING_PLAN.md`.
       `--config sources.json` for `tools/build_ood_benchmark.py` (layout, class map,
       arms, rights), and §6 scores the negative arms. Put the benchmark's slug in
       §2's `KAGGLE_BENCHMARK_SLUGS`, not `KAGGLE_DENY_SLUGS` (§6 downloads it).
-      `REQUIRE_OOD_BENCHMARK` stays `False` until it exists.
+      `REQUIRE_OOD_BENCHMARK` stays `False` until it exists. Synthetic smoke
+      cases in `server/tests/fixtures/synthetic_ood` are excluded from v3.
 - [ ] ★ **2.7.6 on v9, with the augmentation ablation, on a rented GPU machine at `SEED=0`** (v9 is
       published; §1 is already at `MODEL_VERSION='2.7.6'`). Run 1 is the default
       notebook (`TRAIN_AUGMENTATION='on'`, `TRAIN_MODE='combined'`): the 2.7.6 ship
@@ -193,35 +195,8 @@ When 2.7.5's successor ships, refresh the README status section and
       less is noise; under a treatment plan, RECOVERING needs ≥ 70 % of due work done
       and a healthy reading or a rising trend. They were reasoned, not measured:
       compare them with a few real plants before trusting a red "Poor condition".
-
----
-
-## P5 — Engineering debt
-
-Each item is its own PR; don't fold one into another.
-
-- [ ] ★ **Check the XML-converted cards on a phone.** The plant-detail extra cards
-      and the care-plan card were rebuilt from XML layouts without a device. Look
-      for: 12sp captions now bold (they were regular), the "Not now" borderless
-      button's padding, icon tints, the climate-chip gaps and the health-card heart.
-      Also open a disease, a healthy, a not-a-plant and an offline result:
-      `ResultActivity.displayResult` was split without a test that renders it.
-      And an uncertain result: the "Check with the larger model" button, disabled
-      with its caption while frontier is off, enabled once the server offers it.
-
----
-
-## P6 — Documentation
-
-- [ ] ★ **README app screenshots** (scan result, garden, care calendar, community map)
-      → `docs/assets/screenshots/` + a row in "What it does". Needs a device.
-- [ ] **Rewrite the locked-test-set carve rule against the current stores.**
-      `DATASET_LABELING_PLAN.md` ("Locked deployment-representative test set", P5 and
-      "Contract frictions") still names `labeling.db`, `feedback.db`,
-      `tools/export_data.py` and `tools/analyse_feedback.py`. They were replaced by
-      `training_store.py` (`training.db`), `tools/export_training_bundle.py` and
-      `tools/analyse_training_data.py`. Do it before carving T, so the carve is
-      specified on fields the export archive really has.
+      Android and iOS share 13 synthetic histories in `android/app/src/test/resources/health.csv`
+      to check boundary behavior. Real-world calibration is still open.
 
 ---
 

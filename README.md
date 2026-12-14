@@ -34,6 +34,12 @@ a care plan you can follow.
 | 🔎 **Species ID** | PlantNet identification fills in what the plant *is*, because that changes what you'd call the problem. |
 | 👥 **Community** | Opt-in shared scans on a map and nearby feed, plus a forum where growers answer each other. Anonymous: no account, no login. |
 
+| Scan result | Garden | Care calendar | Community map |
+|:---:|:---:|:---:|:---:|
+| ![Leaf spot result](docs/assets/screenshots/result.png) | ![Garden with four plants](docs/assets/screenshots/garden.png) | ![Calendar with reminders](docs/assets/screenshots/calendar.png) | ![Community map](docs/assets/screenshots/map.png) |
+
+Android screenshots use demo data. Map © [OpenStreetMap contributors](https://www.openstreetmap.org/copyright).
+
 Every optional integration (PlantNet, the LLM backend) degrades to a clear
 "not configured" state instead of failing.
 
@@ -175,6 +181,11 @@ Direct keys require an explicit `ENVIRONMENT=test` or
 closed and accepts only the corresponding owner-only secret file.
 
 ---
+
+### iPhone
+
+The [SwiftUI guest app and simulator guide](ios/README.md) lists implemented flows,
+Android differences and checks that still require a physical iPhone.
 
 ## API
 
