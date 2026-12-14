@@ -1364,13 +1364,6 @@
 <string name="pro_status_active_until">PRO активен до %1$s</string>
 <string name="pro_status_checking">Проверяем тариф…</string>
 <string name="pro_status_unavailable">Статус тарифа временно недоступен</string>
-<string name="pro_benefits_title">Что входит в PRO</string>
-<string name="pro_benefit_lunar">Полный лунный календарь</string>
-<string name="pro_benefit_lunar_body">Просматривайте месяц, персональные задачи и благоприятные дни для каждого растения.</string>
-<string name="pro_benefit_models">Больше облачных анализов</string>
-<string name="pro_benefit_models_body">Повышенные разумные лимиты по мере появления серверных функций. Офлайн-модель Aqua останется бесплатной.</string>
-<string name="pro_benefit_care">Больше советов ИИ по уходу</string>
-<string name="pro_benefit_care_body">Повышенные дневные лимиты для вопросов «Доктору растений» и улучшенных ИИ планов ухода.</string>
 <string name="pro_choose_plan">Выберите тариф</string>
 <string name="pro_monthly">На месяц</string>
 <string name="pro_yearly">На год</string>
@@ -1380,7 +1373,6 @@
 <string name="pro_refresh">Обновить статус тарифа</string>
 <string name="pro_manage_subscription">Управлять подпиской в RuStore</string>
 <string name="pro_manage_unavailable">Не удалось открыть управление подписками. Откройте RuStore → Профиль → Подписки.</string>
-<string name="pro_sign_in">Войти и продолжить</string>
 <string name="pro_sign_in_required">Войдите в аккаунт PlantDiseases перед подпиской, чтобы план можно было безопасно восстановить.</string>
 <string name="pro_verification_unavailable">Безопасная проверка покупки сейчас недоступна. Попробуйте позже: локально обойти проверку нельзя.</string>
 <string name="pro_purchase_failed">Не удалось проверить платёж. Попробуйте позже.</string>
@@ -1396,7 +1388,6 @@
 <string name="pro_lunar_locked_body">Сегодняшний день остаётся доступен. В Plus и Pro есть сетка месяца, персональные задачи и ближайшие благоприятные дни.</string>
 <string name="pro_unlock">Посмотреть планы</string>
 <string name="pro_profile_body">Полное лунное планирование и больше возможностей облачного ухода.</string>
-<string name="pro_profile_manage">Посмотреть планы</string>
 <string name="plan_plus_title">Plus</string>
 <string name="plan_plus_tagline">Для повседневного ухода за растениями</string>
 <string name="plan_plus_benefit_lunar">Полный лунный календарь для каждого растения</string>

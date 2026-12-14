@@ -109,10 +109,11 @@ def _localised_treatment_conditions(protocol_key: str, locale: str) -> dict | No
 def _current_growing_season(today: _dt.date | None = None) -> str:
     """Return ``"growing"`` or ``"dormant"`` for the supplied date.
 
-    Northern-hemisphere default (Mar–Oct = growing). For southern-
-    hemisphere users we could flip the table later, but the audience
-    is overwhelmingly NH today and the season selector is exposed via
-    the request so callers can override.
+    The date-based default is northern (Mar–Oct = growing). The server
+    does not know the user's hemisphere: the app sends ``season``
+    explicitly for a southern-hemisphere device (this table mirrored by
+    six months) and ``null`` for a northern one, so callers override
+    through the request.
     """
     today = today or _dt.date.today()
     return "growing" if 3 <= today.month <= 10 else "dormant"
@@ -486,9 +487,10 @@ def generate_care_plan(
         (list), ``checkpoints`` (list), ``season``, ``season_note``
         and a always-present ``summary_md`` Markdown summary.
 
-    Season auto-detection uses today's date (northern-hemisphere
-    default). Callers can override by passing ``season="growing"`` or
-    ``"dormant"``; tests inject ``today`` for determinism.
+    Season auto-detection uses today's date and is northern-hemisphere
+    only. The app passes ``season="growing"`` or ``"dormant"`` for a
+    southern-hemisphere device and omits it otherwise; tests inject
+    ``today`` for determinism.
     """
     light_key = light if light in _VALID_LIGHT_TIERS else "bright_indirect"
     light_profile = _LIGHT_TIER_PROFILE[light_key]

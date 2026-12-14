@@ -4,7 +4,7 @@ Community scan corpus for "similar scans near you".
 Append-only SQLite at ``server/community.db``. Each row captures one
 shared scan: the disease verdict, the auto-detected species, the
 user's coarse-region string (city or admin region — never raw GPS), a signed
-account-era actor (or an unlinked legacy pseudo-id), and an optional thumbnail
+account-era actor, and an optional thumbnail
 path. The
 store is intentionally write-mostly + retention-bounded — there is no
 update path, only an explicit prune by age.
@@ -415,7 +415,7 @@ def _blocked_actor_clause(
         return "", ()
     # The only interpolated identifier is selected from allowed_columns.
     return (
-        " AND (" + actor_column + " IS NULL OR NOT EXISTS ("  # nosec B608
+        " AND (" + actor_column + " IS NULL OR NOT EXISTS ("
         "SELECT 1 FROM community_actor_blocks b WHERE "
         "(b.blocker_actor_id = ? AND b.blocked_actor_id = " + actor_column + ") OR "
         "(b.blocker_actor_id = " + actor_column + " AND b.blocked_actor_id = ?)"
@@ -424,17 +424,12 @@ def _blocked_actor_clause(
     )
 
 
-def _identity(
-    legacy_id: str | None,
-    account_actor_id: str | None,
-) -> tuple[str | None, str | None]:
-    legacy = (legacy_id or "").strip() or None
-    actor = (account_actor_id or "").strip() or None
-    if (legacy is None) == (actor is None):
-        raise ValueError("exactly one community identity is required")
-    if actor is not None:
-        actor = str(uuid.UUID(actor))
-    return legacy, actor
+def _actor(account_actor_id: str | None) -> str:
+    """Canonical community actor id; every write needs an account actor."""
+    actor = (account_actor_id or "").strip()
+    if not actor:
+        raise ValueError("a community account actor is required")
+    return str(uuid.UUID(actor))
 
 
 def _actor_is_deleted(conn: sqlite3.Connection, actor_id: str | None) -> bool:
@@ -526,7 +521,7 @@ def _migrate_legacy_identity_columns(conn: sqlite3.Connection) -> None:
             names = ", ".join(copied)
             # Every identifier comes from the fixed migration definitions.
             conn.execute(
-                f"INSERT INTO {table} ({names}) SELECT {names} FROM {old_table}"  # nosec B608
+                f"INSERT INTO {table} ({names}) SELECT {names} FROM {old_table}"
             )
             conn.execute(f"DROP TABLE {old_table}")
             conn.execute("COMMIT")
@@ -620,7 +615,7 @@ def init_db() -> None:
             # Every scan_id lookup (token resolution, view writes,
             # ownership, dedupe on upload) hit a full table scan without
             # this. Deliberately NOT unique — legacy rows may repeat a
-            # scan_id (see ``record_scan``), so a UNIQUE index would fail
+            # scan_id, so a UNIQUE index would fail
             # to build on an existing deployment and take boot down with it.
             conn.execute(
                 "CREATE INDEX IF NOT EXISTS ix_community_scan_id "

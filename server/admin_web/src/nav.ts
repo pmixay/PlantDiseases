@@ -5,6 +5,7 @@ import {
   Database,
   Gauge,
   Globe,
+  Images,
   LayoutDashboard,
   Leaf,
   ListChecks,
@@ -31,7 +32,7 @@ export type PageKey =
   | "training"
   | "subscriptions"
   | "queues"
-  | "shared-scans"
+  | "sharedScans"
   | "member"
   | "audit"
   | "roles";
@@ -76,7 +77,7 @@ export const NAV: NavGroup[] = [
     label: "Moderation",
     items: [
       { key: "queues", label: "Queues", icon: ListChecks, allowed: (access) => access.queues.length > 0 },
-      { key: "shared-scans", label: "Shared scans", icon: ScanLine, allowed: admin },
+      { key: "sharedScans", label: "Shared scans", icon: Images, allowed: (access) => access.globalModerator },
       { key: "member", label: "Member", icon: UserSearch, allowed: (access) => access.moderator },
       { key: "audit", label: "Audit log", icon: ScrollText, allowed: admin },
       { key: "roles", label: "Roles", icon: ShieldCheck, allowed: admin },

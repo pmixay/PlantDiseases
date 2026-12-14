@@ -22,7 +22,6 @@ import { AuditPage } from "./pages/Audit";
 import { CommunityPage } from "./pages/Community";
 import { DiseasesPage } from "./pages/Diseases";
 import { ErrorsPage } from "./pages/Errors";
-import { SharedScansPage } from "./pages/SharedScans";
 import { GeoPage } from "./pages/Geo";
 import { LimitsPage } from "./pages/Limits";
 import { LoginPage, type LoginMessage } from "./pages/Login";
@@ -31,6 +30,7 @@ import { OverviewPage } from "./pages/Overview";
 import { PostReviewPage } from "./pages/PostReview";
 import { QueuesPage } from "./pages/Queues";
 import { RolesPage } from "./pages/Roles";
+import { SharedScansPage } from "./pages/SharedScans";
 import { ScansPage } from "./pages/Scans";
 import { StatusPage } from "./pages/Status";
 import { SubscriptionsPage } from "./pages/Subscriptions";
@@ -238,9 +238,6 @@ function Shell({ roles, themeButton, onSignOut }: { roles: StaffRole[]; themeBut
     case "status":
       content = <StatusPage />;
       break;
-    case "shared-scans":
-      content = <SharedScansPage />;
-      break;
     case "errors":
       content = <ErrorsPage />;
       break;
@@ -259,6 +256,9 @@ function Shell({ roles, themeButton, onSignOut }: { roles: StaffRole[]; themeBut
       ) : (
         <QueuesPage access={access} kind={queueKind} onKind={setQueueKind} go={go} />
       );
+      break;
+    case "sharedScans":
+      content = <SharedScansPage />;
       break;
     case "member":
       content = <MemberPage access={access} token={memberToken} onToken={setMemberToken} />;

@@ -143,7 +143,7 @@ def _hidden_clause(table_alias: str = "") -> str:
     # SQL identifiers are allowlisted above; only the number of bound
     # placeholders is generated dynamically.
     return (
-        f" AND {prefix}disease NOT IN ({placeholders})"  # nosec B608
+        f" AND {prefix}disease NOT IN ({placeholders})"
         f" AND ({prefix}account_actor_id IS NULL OR {prefix}account_actor_id "
         "NOT IN (SELECT actor_id FROM community_deleted_actors))"
     )
@@ -212,7 +212,7 @@ def scans_by_species(
             take = limit * 3 if refine else limit + len(out)
             # _FEED_COLUMNS and all clauses are fixed server-owned SQL.
             rows = conn.execute(
-                f"SELECT {_FEED_COLUMNS} "  # nosec B608
+                f"SELECT {_FEED_COLUMNS} "
                 "FROM community_scans WHERE species_lower = ?"
                 + geo_clause
                 + extra
@@ -481,7 +481,7 @@ def nearby_scans(
             take = limit * 3 if refine else limit
             # The column list and clauses are fixed; all request values are bound.
             sql = (
-                f"SELECT {_FEED_COLUMNS}, id FROM community_scans WHERE 1=1"  # nosec B608
+                f"SELECT {_FEED_COLUMNS}, id FROM community_scans WHERE 1=1"
                 + geo_clause + common + dz_clause
                 + " ORDER BY created_at DESC, id DESC LIMIT ?"
             )
@@ -577,7 +577,7 @@ def map_scans(
     with community._connect() as conn:
         # The column list and clauses are fixed or allowlisted; values are bound.
         rows = conn.execute(
-            f"SELECT {_FEED_COLUMNS} FROM community_scans WHERE 1=1"  # nosec B608
+            f"SELECT {_FEED_COLUMNS} FROM community_scans WHERE 1=1"
             + clause
             + " ORDER BY created_at DESC LIMIT ?",
             (*params, limit + 1),
@@ -638,7 +638,7 @@ def density_grid(
     with community._connect() as conn:
         # The optional disease clause is fixed and all request values are bound.
         rows = conn.execute(
-            "SELECT CAST(ROUND(lat/? - 0.5) AS INTEGER) AS ilat,"  # nosec B608
+            "SELECT CAST(ROUND(lat/? - 0.5) AS INTEGER) AS ilat,"
             "       CAST(ROUND(lon/? - 0.5) AS INTEGER) AS ilon, COUNT(*) AS n "
             "FROM community_scans "
             "WHERE lat IS NOT NULL AND lon IS NOT NULL "
@@ -692,18 +692,18 @@ def region_summary(
         if region_clean:
             # exclude_clause is assembled from fixed predicates; values are bound.
             total = conn.execute(
-                "SELECT COUNT(*) FROM community_scans "  # nosec B608
+                "SELECT COUNT(*) FROM community_scans "
                 "WHERE country = ? AND region = ?" + exclude_clause,
                 (country, region_clean, *exclude_params),
             ).fetchone()[0]
             last_week = conn.execute(
-                "SELECT COUNT(*) FROM community_scans "  # nosec B608
+                "SELECT COUNT(*) FROM community_scans "
                 "WHERE country = ? AND region = ? AND created_at >= ?"
                 + exclude_clause,
                 (country, region_clean, week_ago, *exclude_params),
             ).fetchone()[0]
             disease_rows = conn.execute(
-                "SELECT disease, COUNT(*) AS n FROM community_scans "  # nosec B608
+                "SELECT disease, COUNT(*) AS n FROM community_scans "
                 "WHERE country = ? AND region = ? AND created_at >= ?"
                 + exclude_clause
                 + " GROUP BY disease ORDER BY n DESC LIMIT 3",
@@ -712,23 +712,23 @@ def region_summary(
             top_region_rows: list[tuple] = []
         else:
             total = conn.execute(
-                "SELECT COUNT(*) FROM community_scans WHERE country = ?"  # nosec B608
+                "SELECT COUNT(*) FROM community_scans WHERE country = ?"
                 + exclude_clause,
                 (country, *exclude_params),
             ).fetchone()[0]
             last_week = conn.execute(
-                "SELECT COUNT(*) FROM community_scans "  # nosec B608
+                "SELECT COUNT(*) FROM community_scans "
                 "WHERE country = ? AND created_at >= ?" + exclude_clause,
                 (country, week_ago, *exclude_params),
             ).fetchone()[0]
             disease_rows = conn.execute(
-                "SELECT disease, COUNT(*) AS n FROM community_scans "  # nosec B608
+                "SELECT disease, COUNT(*) AS n FROM community_scans "
                 "WHERE country = ? AND created_at >= ?" + exclude_clause
                 + " GROUP BY disease ORDER BY n DESC LIMIT 3",
                 (country, week_ago, *exclude_params),
             ).fetchall()
             top_region_rows = conn.execute(
-                "SELECT region, COUNT(*) AS n FROM community_scans "  # nosec B608
+                "SELECT region, COUNT(*) AS n FROM community_scans "
                 "WHERE country = ? AND region != '' AND created_at >= ?"
                 + exclude_clause
                 + " GROUP BY region ORDER BY n DESC LIMIT 3",

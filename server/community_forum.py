@@ -434,7 +434,7 @@ def init_db() -> None:
                 present = {row[1] for row in conn.execute(f"PRAGMA table_info({table})")}
                 if column in present:
                     conn.execute(
-                        f"UPDATE {table} SET {column} = NULL "  # nosec B608
+                        f"UPDATE {table} SET {column} = NULL "
                         f"WHERE {column} IS NOT NULL"
                     )
             try:
@@ -828,7 +828,7 @@ def _media_for(conn: sqlite3.Connection, *, post_id: int | None = None, answer_i
         return result
     placeholders = ",".join("?" * len(answer_ids))
     for answer_id, public_id, width, height in conn.execute(
-        f"SELECT answer_id, public_id, width, height FROM forum_media "  # nosec B608
+        f"SELECT answer_id, public_id, width, height FROM forum_media "
         f"WHERE answer_id IN ({placeholders}) ORDER BY answer_id, position",
         tuple(answer_ids),
     ).fetchall():
@@ -842,10 +842,10 @@ def _delete_media_rows(conn: sqlite3.Connection, where: str, params: tuple) -> l
     filenames = [
         str(row[0])
         for row in conn.execute(
-            f"SELECT filename FROM forum_media WHERE {where}", params  # nosec B608
+            f"SELECT filename FROM forum_media WHERE {where}", params
         ).fetchall()
     ]
-    conn.execute(f"DELETE FROM forum_media WHERE {where}", params)  # nosec B608
+    conn.execute(f"DELETE FROM forum_media WHERE {where}", params)
     return filenames
 
 
@@ -876,7 +876,7 @@ def _avatar_versions(conn: sqlite3.Connection, actors: Iterable[str | None]) -> 
     placeholders = ",".join("?" * len(wanted))
     try:
         rows = conn.execute(
-            f"SELECT actor_id, version FROM forum_avatars "  # nosec B608
+            f"SELECT actor_id, version FROM forum_avatars "
             f"WHERE actor_id IN ({placeholders})",
             tuple(wanted),
         ).fetchall()
@@ -1178,7 +1178,7 @@ def _load_post(conn: sqlite3.Connection, public_id: str) -> tuple | None:
     if token is None:
         return None
     return conn.execute(
-        f"SELECT {_POST_COLUMNS} FROM forum_posts p WHERE p.public_id = ?", (token,)  # nosec B608
+        f"SELECT {_POST_COLUMNS} FROM forum_posts p WHERE p.public_id = ?", (token,)
     ).fetchone()
 
 
@@ -1607,7 +1607,7 @@ def edit_post(
                 updates["edited_at"] = timestamp
                 assignments = ", ".join(f"{column} = ?" for column in updates)
                 conn.execute(
-                    f"UPDATE forum_posts SET {assignments} WHERE id = ?",  # nosec B608
+                    f"UPDATE forum_posts SET {assignments} WHERE id = ?",
                     (*updates.values(), int(row[0])),
                 )
                 _reindex(conn, int(row[0]))
@@ -1862,7 +1862,7 @@ def edit_answer(
                 updates["edited_at"] = timestamp
                 assignments = ", ".join(f"{column} = ?" for column in updates)
                 conn.execute(
-                    f"UPDATE forum_answers SET {assignments} WHERE id = ?",  # nosec B608
+                    f"UPDATE forum_answers SET {assignments} WHERE id = ?",
                     (*updates.values(), int(row[0])),
                 )
                 _reindex(conn, int(row[1]))
@@ -2096,7 +2096,7 @@ def feed(
             )
             order_params = [space, timestamp, timestamp]
     sql = (
-        f"SELECT {_POST_COLUMNS} FROM forum_posts p WHERE {' AND '.join(where)} "  # nosec B608
+        f"SELECT {_POST_COLUMNS} FROM forum_posts p WHERE {' AND '.join(where)} "
         f"ORDER BY {order} LIMIT ? OFFSET ?"
     )
     with community._connect() as conn:
@@ -2189,7 +2189,7 @@ def search(
         "p.like_count DESC, p.created_at DESC, p.id DESC"
     )
     sql = (
-        f"SELECT {_POST_COLUMNS} FROM forum_posts p {join} "  # nosec B608
+        f"SELECT {_POST_COLUMNS} FROM forum_posts p {join} "
         f"WHERE {' AND '.join(where)} ORDER BY {order} LIMIT ? OFFSET ?"
     )
     with community._connect() as conn:
@@ -2225,7 +2225,7 @@ def activity_for(actor_id: str, *, since: int = 0, limit: int = 50) -> dict:
             "WHERE a.state = 'visible' AND a.is_ai = 0 AND p.state = 'visible' "
             "AND a.author_actor_id != ? AND a.created_at > ? "
             "AND (p.author_actor_id = ? OR parent.author_actor_id = ?) "
-            f"AND {clause} ORDER BY a.created_at DESC LIMIT ?",  # nosec B608
+            f"AND {clause} ORDER BY a.created_at DESC LIMIT ?",
             (actor, actor, int(since), actor, actor, *clause_params, bounded),
         ).fetchall()
         accepted = conn.execute(
@@ -2412,18 +2412,18 @@ def _purge_actor(conn: sqlite3.Connection, actor: str) -> None:
         answer_ids = [
             int(r[0])
             for r in conn.execute(
-                f"SELECT id FROM forum_answers WHERE post_id IN ({placeholders})",  # nosec B608
+                f"SELECT id FROM forum_answers WHERE post_id IN ({placeholders})",
                 tuple(post_ids),
             ).fetchall()
         ]
         if answer_ids:
             answer_placeholders = ",".join("?" * len(answer_ids))
             conn.execute(
-                f"DELETE FROM forum_answer_reactions WHERE answer_id IN ({answer_placeholders})",  # nosec B608
+                f"DELETE FROM forum_answer_reactions WHERE answer_id IN ({answer_placeholders})",
                 tuple(answer_ids),
             )
             conn.execute(
-                f"DELETE FROM forum_media WHERE answer_id IN ({answer_placeholders})",  # nosec B608
+                f"DELETE FROM forum_media WHERE answer_id IN ({answer_placeholders})",
                 tuple(answer_ids),
             )
         for table, column in (
@@ -2433,22 +2433,22 @@ def _purge_actor(conn: sqlite3.Connection, actor: str) -> None:
             ("forum_reports", "post_id"),
         ):
             conn.execute(
-                f"DELETE FROM {table} WHERE {column} IN ({placeholders})",  # nosec B608
+                f"DELETE FROM {table} WHERE {column} IN ({placeholders})",
                 tuple(post_ids),
             )
         # Recovery updates by others never exist (parents must be own posts),
         # but unlink defensively so no row points at a purged parent.
         conn.execute(
-            f"UPDATE forum_posts SET parent_post_id = NULL WHERE parent_post_id IN ({placeholders})",  # nosec B608
+            f"UPDATE forum_posts SET parent_post_id = NULL WHERE parent_post_id IN ({placeholders})",
             tuple(post_ids),
         )
         conn.execute(
-            f"DELETE FROM forum_posts WHERE id IN ({placeholders})",  # nosec B608
+            f"DELETE FROM forum_posts WHERE id IN ({placeholders})",
             tuple(post_ids),
         )
         if _fts_on():
             conn.execute(
-                f"DELETE FROM forum_search WHERE rowid IN ({placeholders})",  # nosec B608
+                f"DELETE FROM forum_search WHERE rowid IN ({placeholders})",
                 tuple(post_ids),
             )
     own_answers = [
@@ -2460,16 +2460,16 @@ def _purge_actor(conn: sqlite3.Connection, actor: str) -> None:
     if own_answers:
         placeholders = ",".join("?" * len(own_answers))
         conn.execute(
-            f"DELETE FROM forum_answer_reactions WHERE answer_id IN ({placeholders})",  # nosec B608
+            f"DELETE FROM forum_answer_reactions WHERE answer_id IN ({placeholders})",
             tuple(own_answers),
         )
         conn.execute(
-            f"UPDATE forum_posts SET accepted_answer_id = NULL "  # nosec B608
+            f"UPDATE forum_posts SET accepted_answer_id = NULL "
             f"WHERE accepted_answer_id IN ({placeholders})",
             tuple(own_answers),
         )
         conn.execute(
-            f"DELETE FROM forum_reports WHERE answer_id IN ({placeholders})",  # nosec B608
+            f"DELETE FROM forum_reports WHERE answer_id IN ({placeholders})",
             tuple(own_answers),
         )
     conn.execute("DELETE FROM forum_answers WHERE author_actor_id = ?", (actor,))

@@ -117,6 +117,31 @@ export interface ActorSummary {
   sanctions?: { kind: string; reason_code?: string | null; created_at?: number | null; revoked?: boolean }[] | null;
 }
 
+/** A shared community scan as staff see it: no author, no actor id. */
+export interface SharedScan {
+  public_id: string;
+  disease: string | null;
+  confidence: number | null;
+  species: string | null;
+  country: string | null;
+  city: string | null;
+  /** Thumbnail file name, served at /api/community/thumb/{thumb}. */
+  thumb: string | null;
+  created_at: number | null;
+  /** Pending reports filed by older app versions; null when none. */
+  reports: {
+    count: number;
+    categories: Record<string, number>;
+    report_ids: number[];
+    first_reported_at: number;
+  } | null;
+}
+
+export interface SharedScansReply {
+  items: SharedScan[];
+  next_before?: number | null;
+}
+
 export interface AuditItem {
   action_id?: string | number | null;
   action: string;

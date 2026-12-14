@@ -235,30 +235,88 @@ class _LRU:
 # and is shared across workers.
 _AI_CACHE_DIR = Path(get_str("AI_CACHE_DIR", str(Path(__file__).resolve().parent / "ai_cache")))
 
+# How often a cache looks through its folder for entries past their TTL, and
+# how old a writer's temp file must be before it counts as abandoned.
+_DISK_SWEEP_INTERVAL_SECONDS = 3600.0
+_DISK_STALE_TMP_SECONDS = 3600.0
+
 
 class _DiskCache:
     """Persistent JSON disk cache for expensive, stable results. Best-effort:
-    any I/O error degrades to a miss/no-op so it never breaks the request."""
+    any I/O error degrades to a miss/no-op so it never breaks the request.
+
+    An entry past its TTL is deleted, not only ignored: the read that finds it
+    expired removes it, and about once an hour the cache clears every expired
+    entry in its folder, so keys nobody asks for again do not pile up."""
 
     def __init__(self, subdir: str, ttl_seconds: float | None = None):
         self.ttl = float(ttl_seconds) if ttl_seconds else None
         self.dir = _AI_CACHE_DIR / subdir
+        self._sweep_lock = threading.Lock()
+        self._next_sweep = 0.0
 
     def _path(self, key: str) -> Path:
         digest = hashlib.sha256(key.encode("utf-8")).hexdigest()[:32]
         return self.dir / f"{digest}.json"
 
-    def get(self, key: str) -> Any | None:
+    def _expired(self, path: str | Path, now: float) -> bool:
+        """True when the file at ``path`` was written more than a TTL ago.
+
+        Judged by the file's own modification time, which is when ``put``
+        published it. A file replaced by a fresh write a moment ago is
+        therefore never deleted on the strength of the old content."""
+        if not self.ttl:
+            return False
+        return now - os.stat(path, follow_symlinks=False).st_mtime > self.ttl
+
+    def _sweep(self) -> None:
+        """Delete expired entries and abandoned temp files, at most once per
+        interval. Other files in the folder are left alone."""
+        now = time.time()
+        with self._sweep_lock:
+            if now < self._next_sweep:
+                return
+            self._next_sweep = now + _DISK_SWEEP_INTERVAL_SECONDS
         try:
-            with open(self._path(key), encoding="utf-8") as fh:
+            entries = list(os.scandir(self.dir))
+        except OSError:
+            return  # no folder yet: nothing was ever cached
+        for entry in entries:
+            try:
+                if not entry.is_file(follow_symlinks=False):
+                    continue
+                if entry.name.endswith(".json"):
+                    stale = self._expired(entry.path, now)
+                elif entry.name.endswith(".tmp"):
+                    age = now - entry.stat(follow_symlinks=False).st_mtime
+                    stale = age > _DISK_STALE_TMP_SECONDS
+                else:
+                    stale = False
+                if stale:
+                    os.unlink(entry.path)
+            except OSError:
+                continue
+
+    def get(self, key: str) -> Any | None:
+        self._sweep()
+        path = self._path(key)
+        try:
+            with open(path, encoding="utf-8") as fh:
                 env = json.load(fh)
         except (OSError, ValueError):
             return None
-        if self.ttl and time.time() - float(env.get("saved_at", 0)) > self.ttl:
+        now = time.time()
+        if self.ttl and now - float(env.get("saved_at", 0)) > self.ttl:
+            try:
+                if self._expired(path, now):
+                    os.unlink(path)
+            except OSError:
+                pass
             return None
         return env.get("payload")
 
     def put(self, key: str, payload: Any) -> None:
+        self._sweep()
         try:
             self.dir.mkdir(parents=True, exist_ok=True)
             path = self._path(key)

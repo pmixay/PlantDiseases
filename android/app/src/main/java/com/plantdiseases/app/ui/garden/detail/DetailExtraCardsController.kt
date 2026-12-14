@@ -32,6 +32,7 @@ import com.plantdiseases.app.ui.garden.PlantDetailActivity
 import com.plantdiseases.app.ui.garden.PlantHealthUi
 import com.plantdiseases.app.ui.garden.ReminderScheduleSheet
 import com.plantdiseases.app.util.Haptics
+import com.plantdiseases.app.util.Hemisphere
 import com.plantdiseases.app.util.ImageUtils
 import com.plantdiseases.app.util.ImageUtils.formatRelativeDate
 import com.plantdiseases.app.util.LocaleHelper
@@ -125,6 +126,7 @@ class DetailExtraCardsController(
                 species = speciesHint,
                 light = "bright_indirect",
                 locale = if (isRu) "ru" else "en",
+                season = Hemisphere.carePlanSeason(activity),
             )
             val result = assistant.fetchCarePlan(request)
             result.onSuccess { plan ->

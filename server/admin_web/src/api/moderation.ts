@@ -11,6 +11,7 @@ import type {
   QueueReply,
   RolesReply,
   SanctionKind,
+  SharedScansReply,
   SpacesReply,
 } from "./types";
 
@@ -107,3 +108,18 @@ export interface RoleChangeBody {
 
 export const changeRole = (body: RoleChangeBody) =>
   api<unknown>("/community/admin/roles", { method: "POST", body });
+
+// Shared community scans: recent ones, those older app versions reported, take-down.
+export const sharedScans = (before: number | null, publicId: string) =>
+  api<SharedScansReply>("/community/admin/scans", {
+    query: { limit: 24, before, public_id: publicId.trim() || null },
+  });
+
+export const reportedScans = () => api<SharedScansReply>("/community/admin/scans/reports", { query: { limit: 50 } });
+
+export const removeScan = (publicId: string, reason: string) =>
+  api<unknown>(`/community/admin/scans/${id(publicId)}/remove`, { method: "POST", body: { reason } });
+
+/** Keep the scan: close one of its pending reports. */
+export const dismissScanReport = (reportId: number) =>
+  api<unknown>(`/community/admin/scans/reports/${reportId}/resolve`, { method: "POST", body: { action: "dismiss" } });

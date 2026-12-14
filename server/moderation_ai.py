@@ -414,7 +414,7 @@ def _bump(conn: sqlite3.Connection, day: str, column: str) -> None:
     if column not in {"judgments", "errors", "dismissed"}:
         raise ValueError(column)
     conn.execute(
-        f"INSERT INTO forum_ai_usage (day, {column}) VALUES (?, 1) "  # nosec B608
+        f"INSERT INTO forum_ai_usage (day, {column}) VALUES (?, 1) "
         f"ON CONFLICT(day) DO UPDATE SET {column} = {column} + 1",
         (day,),
     )

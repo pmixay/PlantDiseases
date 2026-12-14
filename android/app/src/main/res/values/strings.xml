@@ -1366,13 +1366,6 @@
 <string name="pro_status_active_until">PRO is active until %1$s</string>
 <string name="pro_status_checking">Checking your plan…</string>
 <string name="pro_status_unavailable">Plan status is temporarily unavailable</string>
-<string name="pro_benefits_title">Included with PRO</string>
-<string name="pro_benefit_lunar">Full lunar calendar</string>
-<string name="pro_benefit_lunar_body">Browse the month, personalized tasks and favourable days for each plant.</string>
-<string name="pro_benefit_models">More cloud analysis</string>
-<string name="pro_benefit_models_body">Higher fair-use limits as server features become available. Offline Aqua stays free.</string>
-<string name="pro_benefit_care">More AI care guidance</string>
-<string name="pro_benefit_care_body">Higher daily limits for Plant Doctor questions and AI-polished care plans.</string>
 <string name="pro_choose_plan">Choose your plan</string>
 <string name="pro_monthly">Monthly</string>
 <string name="pro_yearly">Yearly</string>
@@ -1382,7 +1375,6 @@
 <string name="pro_refresh">Refresh plan status</string>
 <string name="pro_manage_subscription">Manage subscription in RuStore</string>
 <string name="pro_manage_unavailable">Couldn\'t open RuStore subscription management. Open RuStore → Profile → Subscriptions.</string>
-<string name="pro_sign_in">Sign in to continue</string>
 <string name="pro_sign_in_required">Sign in to your PlantDiseases account before subscribing, so your plan can be restored safely.</string>
 <string name="pro_verification_unavailable">Secure purchase verification is unavailable right now. Try again later; no local switch can bypass it.</string>
 <string name="pro_purchase_failed">Could not check the payment. Try again later.</string>
@@ -1398,7 +1390,6 @@
 <string name="pro_lunar_locked_body">Today stays visible. Plus and Pro add the month grid, tailored tasks and upcoming favourable days.</string>
 <string name="pro_unlock">See plans</string>
 <string name="pro_profile_body">Full lunar planning and more room for cloud-powered plant care.</string>
-<string name="pro_profile_manage">See plans</string>
 <string name="plan_plus_title">Plus</string>
 <string name="plan_plus_tagline">For everyday plant care</string>
 <string name="plan_plus_benefit_lunar">Full lunar calendar for every plant</string>

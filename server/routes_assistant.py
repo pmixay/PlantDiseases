@@ -51,7 +51,8 @@ class CarePlanRequest(BaseModel):
     light: str = Field(default="bright_indirect", max_length=32)
     locale: str = Field(default="en", max_length=8)
     # Optional season override; ``None`` auto-detects from today's date
-    # (northern-hemisphere default). Accepted values: ``"growing"``
+    # (the date-based default is northern; the app sends the season for
+    # a southern-hemisphere device). Accepted values: ``"growing"``
     # or ``"dormant"``.
     season: str | None = Field(default=None, max_length=16)
     # What the plan is for. ``scan``: adapted to a diagnosis (the scan result

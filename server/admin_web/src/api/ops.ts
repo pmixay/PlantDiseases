@@ -70,17 +70,3 @@ async function planChange(path: string, body: PlanGrantBody | PlanRevokeBody): P
 export const grantPlan = (body: PlanGrantBody) => planChange("/admin/subscriptions/grant", body);
 
 export const revokePlan = (body: PlanRevokeBody) => planChange("/admin/subscriptions/revoke", body);
-
-interface ScanReport {
-  report_id: number;
-  public_id: string;
-  reason: string;
-  disease: string | null;
-  created_at: number;
-}
-
-export const scanReports = () => api<{ items: ScanReport[] }>("/admin/shared-scans/reports");
-export const removeScan = (public_id: string) =>
-  api("/admin/shared-scans/remove", { method: "POST", body: { public_id } });
-export const resolveScan = (report_id: number, action: "dismiss" | "remove_content") =>
-  api("/admin/shared-scans/resolve", { method: "POST", body: { report_id, action } });

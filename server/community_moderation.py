@@ -25,11 +25,12 @@ import time
 from collections.abc import Callable
 
 try:
-    from . import community, community_forum
+    from . import community, community_forum, community_safety
     from .config import get_str
 except ImportError:
     import community
     import community_forum
+    import community_safety
     from config import get_str
 
 ForumError = community_forum.ForumError
@@ -558,6 +559,80 @@ def reopen_ai_dismissed(
     return {"action_id": public_id, "reopened": int(reopened)}
 
 
+def _scan_audit(moderator_actor_id: str, reason: str | None, timestamp: int):
+    """The audit hook for a scan decision, run inside its transaction. Scans
+    are anonymous, so the entry names no member: the scan's public id and the
+    staff reason go in the note."""
+
+    def record(conn: sqlite3.Connection, event: dict) -> None:
+        parts = [f"scan {event['public_id']}"]
+        if event["report_id"] is not None:
+            parts.append(f"report {event['report_id']}")
+        if event["action"] == "remove_scan" and event["reports_closed"]:
+            parts.append(f"{event['reports_closed']} pending reports closed")
+        if reason:
+            parts.append(reason)
+        _log(
+            conn,
+            moderator=moderator_actor_id,
+            action=event["action"],
+            target_type="scan",
+            note=_note("; ".join(parts)),
+            now=timestamp,
+        )
+
+    return record
+
+
+def _scan_reason(reason: str | None, *, required: bool) -> str | None:
+    text = community_forum.clean_text(reason, limit=200, multiline=False)
+    if required and len(text) < 3:
+        raise ForumError("reason_required")
+    return text or None
+
+
+def take_down_scan(
+    *, moderator_actor_id: str, public_id: str, reason: str, now: int | None = None
+) -> dict:
+    """Remove a shared scan (row, views, thumbnail), close its pending reports
+    and write the audit entry in the same transaction."""
+    init_db()
+    clean = _scan_reason(reason, required=True)
+    removed = community_safety.remove_scan(
+        public_id,
+        now=now,
+        audit=_scan_audit(moderator_actor_id, clean, _now(now)),
+    )
+    if not removed:
+        raise ForumError("scan_not_found", 404)
+    return {"ok": True, "public_id": public_id.strip()}
+
+
+def resolve_scan_report(
+    *,
+    moderator_actor_id: str,
+    report_id: int,
+    action: str,
+    reason: str | None,
+    now: int | None = None,
+) -> dict:
+    """Close one pending scan report: ``dismiss`` keeps the scan,
+    ``remove_content`` takes it down (needs a reason)."""
+    init_db()
+    if action not in {"dismiss", "remove_content"}:
+        raise ForumError("invalid_action")
+    clean = _scan_reason(reason, required=action == "remove_content")
+    resolved = community_safety.moderate_content_report(
+        report_id,
+        action,
+        now=now,
+        audit=_scan_audit(moderator_actor_id, clean, _now(now)),
+    )
+    if not resolved:
+        raise ForumError("report_not_found", 404)
+    return {"ok": True, "report_id": int(report_id), "action": action}
+
+
 def verify_answer(
     *, expert_actor_id: str, answer_id: str, verified: bool, now: int | None = None
 ) -> dict:
@@ -882,7 +957,7 @@ def _ai_views(
         rows = conn.execute(
             "SELECT r.ai_state, r.ai_reason_code, r.ai_confidence, r.ai_summary, "
             "r.ai_used_images, r.ai_judged_at, r.ai_overridden FROM forum_reports r "
-            f"WHERE r.post_id = ? AND r.answer_id = ? AND {state_sql} "  # nosec B608
+            f"WHERE r.post_id = ? AND r.answer_id = ? AND {state_sql} "
             "AND r.ai_state IS NOT NULL ORDER BY COALESCE(r.ai_judged_at, 0) DESC, r.id DESC",
             (post_internal, answer_internal, *params),
         ).fetchall()
@@ -928,7 +1003,7 @@ def _report_items(
         "MAX(r.ai_dismissed_at) "
         "FROM forum_reports r JOIN forum_posts p ON p.id = r.post_id "
         "LEFT JOIN forum_answers a ON a.id = r.answer_id AND r.answer_id != 0 "
-        f"WHERE {state_sql} AND p.state != 'deleted' AND {space_sql} "  # nosec B608
+        f"WHERE {state_sql} AND p.state != 'deleted' AND {space_sql} "
         "GROUP BY r.post_id, r.answer_id "
         + ("ORDER BY MAX(r.ai_dismissed_at) DESC " if dismissed
            else "ORDER BY COUNT(*) DESC, MIN(r.created_at) ")
@@ -1001,11 +1076,11 @@ def queue(
             rows = conn.execute(
                 "SELECT 'post', p.public_id, p.public_id, p.title || char(10) || p.body, p.space, "
                 "p.nickname, p.author_token, p.state_changed_at FROM forum_posts p "
-                f"WHERE p.state = 'hidden' AND {space_sql} "  # nosec B608
+                f"WHERE p.state = 'hidden' AND {space_sql} "
                 "UNION ALL SELECT 'answer', a.public_id, p.public_id, a.body, p.space, a.nickname, "
                 "a.author_token, a.state_changed_at FROM forum_answers a "
                 "JOIN forum_posts p ON p.id = a.post_id "
-                f"WHERE a.state = 'hidden' AND {space_sql} "  # nosec B608
+                f"WHERE a.state = 'hidden' AND {space_sql} "
                 "ORDER BY 8 LIMIT ?",
                 (*space_params, *space_params, bounded),
             ).fetchall()
@@ -1150,7 +1225,7 @@ def notices_for(actor_id: str, *, limit: int = 50) -> dict:
             "p.public_id, p.title, ap.state, m.moderator_actor_id IS NULL "
             "FROM forum_mod_actions m LEFT JOIN forum_posts p ON p.id = m.post_id "
             "LEFT JOIN forum_appeals ap ON ap.action_id = m.id "
-            f"WHERE m.target_actor_id = ? AND m.action IN ({placeholders}) "  # nosec B608
+            f"WHERE m.target_actor_id = ? AND m.action IN ({placeholders}) "
             "ORDER BY m.created_at DESC LIMIT ?",
             (actor_id, *_NOTICE_ACTIONS, max(1, min(int(limit), 100))),
         ).fetchall()

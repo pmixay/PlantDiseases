@@ -551,3 +551,53 @@
 .geo-map .geo-unknown {
   margin-top: 0;
 }
+
+/* ── shared scans ──────────────────────────────────────────────────────── */
+
+.scan-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 340px), 1fr));
+  gap: 16px;
+}
+
+.scan-card {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.scan-body {
+  display: flex;
+  gap: 14px;
+  align-items: flex-start;
+}
+
+.scan-thumb {
+  flex: none;
+  width: 112px;
+  height: 112px;
+  object-fit: cover;
+  border-radius: 12px;
+  background: var(--surface-2);
+  border: 1px solid var(--line);
+}
+
+.scan-thumb-empty {
+  display: grid;
+  place-items: center;
+  font-size: 12px;
+  font-weight: 700;
+}
+
+.scan-facts {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.scan-id {
+  font-size: 12px;
+  font-weight: 700;
+}
