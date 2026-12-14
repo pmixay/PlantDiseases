@@ -26,12 +26,12 @@
     "approved_at_utc": "2026-11-28T17:20:34Z"
   },
   "push_provider": {
-    "status": "pending_approval",
+    "status": "approved",
     "provider": "Google (Firebase Cloud Messaging)",
     "country": "United States",
     "policy_marker_id": "push-provider",
     "disclosure_en": "<b>Push notifications through Firebase Cloud Messaging (Google, United States).</b> To wake the app, our server sends Google the push token and a short signal: the message type and the pseudonymous community identifier of the account it is for. No post, answer, nickname or other text is sent; the app then loads the new activity from our own server. To create the token and deliver messages, the Firebase library in the app and Google services on the phone exchange technical data with Google, such as a Firebase installation identifier, the app identifier and your IP address. Google processes all of this under its own terms and privacy policy. A token is created only as described under Push notifications above. With the switch off, our server sends nothing to your phone.",
     "disclosure_ru": "<b>Push-уведомления через Firebase Cloud Messaging (Google, США).</b> Чтобы разбудить приложение, наш сервер передаёт Google push-токен и короткий сигнал: тип сообщения и псевдонимный идентификатор участника сообщества, которому он адресован. Посты, ответы, никнеймы и другой текст не передаются; новую активность приложение затем загружает с нашего сервера. Чтобы создать токен и доставлять сообщения, библиотека Firebase в приложении и сервисы Google на телефоне обмениваются с Google техническими данными, такими как идентификатор установки Firebase, идентификатор приложения и ваш IP-адрес. Google обрабатывает всё это по своим условиям и политике конфиденциальности. Токен создаётся только в случаях, описанных выше в пункте «Push-уведомления». Если переключатель выключен, наш сервер ничего не отправляет на ваш телефон.",
-    "approved_at_utc": null
+    "approved_at_utc": "2026-12-14T20:10:03Z"
   }
 }

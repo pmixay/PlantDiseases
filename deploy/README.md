@@ -250,8 +250,8 @@ holds no Firebase credential and only reports which actors have new activity.
 To turn it on:
 
 1. Publish the current `privacy.html` (§7): it names Firebase Cloud Messaging,
-   and that must be public before the first wake-up. Record the approval in
-   `release-policy-gates.json` (`push_provider`).
+   and that must be public before the first wake-up. The owner's approval of
+   that text is recorded in `release-policy-gates.json` (`push_provider`).
 2. Firebase console, the project whose values the APK is built with (§10.2):
    Project settings, Service accounts, Generate new private key. Save the JSON
    as `/etc/pd-account-prod/push-secrets/fcm-service-account.json`, mode 0400,

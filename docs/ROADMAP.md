@@ -167,10 +167,10 @@ When 2.7.5's successor ships, refresh the README status section and
       a contentless FCM wake-up (`type` and the community actor, nothing else); the
       phone then runs its usual answer check, which stays as the fallback
       (`deploy/README.md` §5.3). The compose file has push on by default, and
-      nothing is sent until the host has the key file. Left: (1) approve the push
-      disclosure in both privacy policies (`push_provider` in
-      `deploy/release-policy-gates.json` is `pending_approval`; set `approved`
-      with the time) and publish `privacy.html`; (2) on the host, after the move
+      nothing is sent until the host has the key file. The push disclosure in both
+      privacy policies is approved (owner, 2026-12-14; `push_provider` in
+      `deploy/release-policy-gates.json`). Left: (1) publish the current
+      `privacy.html` on the site; (2) on the host, after the move
       to the Docker stack (P0): the Firebase service-account key file and an
       `up -d`, which also runs migration `0017`; (3) ship an app build with the
       receiver: 1.9 has none, and the account service registers only builds that
