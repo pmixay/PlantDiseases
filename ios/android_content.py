@@ -75,7 +75,60 @@ def cards():
     return cards
 
 
+REPO = Path(__file__).resolve().parents[1]
+
+
+def plans():
+    # The plans screen: prices from the one catalogue the account service charges from,
+    # daily limits from its default quota policy, the guest allowance from the app API and
+    # whether checkout is open from Android's ProUi. Nothing of it is written in Swift.
+    catalog = {}
+    for line in (REPO / "account-server/app/billing/subscription_catalog.properties").read_text(
+        encoding="utf-8"
+    ).splitlines():
+        line = line.strip()
+        if line and not line.startswith("#"):
+            key, value = line.split("=", 1)
+            catalog[key.strip()] = value.strip()
+    prices = {
+        plan: dict(month=int(catalog[plan + ".month"]), year=int(catalog[plan + ".year"]))
+        for plan in ("plus", "pro")
+    }
+    tree = ast.parse(
+        (REPO / "account-server/app/services/entitlements.py").read_text(encoding="utf-8")
+    )
+    values = {}
+    for node in tree.body:
+        target = getattr(node, "target", None) or (getattr(node, "targets", None) or [None])[0]
+        name = getattr(target, "id", None)
+        if name in ("FEATURE_ORDER", "DEFAULT_FREE_LIMITS", "DEFAULT_PLUS_LIMITS",
+                    "DEFAULT_PRO_LIMITS"):
+            values[name] = ast.literal_eval(node.value)
+    features = list(values["FEATURE_ORDER"])
+    limits = {
+        plan: dict(values[f"DEFAULT_{plan.upper()}_LIMITS"]) for plan in ("free", "plus", "pro")
+    }
+    for plan, table in limits.items():
+        if set(table) != set(features):
+            raise ValueError("Review the quota policy of plan " + plan)
+    server = (REPO / "server/main.py").read_text(encoding="utf-8")
+    block = re.search(r"_GUEST_FEATURE_LIMITS = \{(.*?)\n\}", server, re.S)
+    guest = {
+        feature: int(default)
+        for feature, default in re.findall(r'"(\w+)": max\(0, config\.get_int\("\w+", (\d+)\)\)',
+                                           block[1] if block else "")
+    }
+    if set(guest) != set(features):
+        raise ValueError("Review the guest allowance in server/main.py")
+    pro_ui = (APP / "billing/ProUi.kt").read_text(encoding="utf-8")
+    payments = re.search(r"PAYMENTS_OPEN = (true|false)", pro_ui)
+    if not payments or int(catalog.get("free", "0")) != 0:
+        raise ValueError("Review ProUi.PAYMENTS_OPEN and the price catalogue")
+    return dict(currency=catalog["currency"], prices=prices, limits=limits, guest=guest,
+                features=features, paymentsOpen=payments[1] == "true")
+
+
 if __name__ == "__main__":
     questions, labels = questionnaire()
-    content = dict(questions=questions, labels=labels, cards=cards())
+    content = dict(questions=questions, labels=labels, cards=cards(), plans=plans())
     print(json.dumps(content, ensure_ascii=False, indent=2))
