@@ -32,7 +32,7 @@ and [VK ID's official SDK user-info request](https://github.com/VKCOM/vkid-web-s
 The second sign-in method next to Yandex ID. It is on only when
 `EMAIL_PASSWORD_AUTH_ENABLED=true` **and** the mail settings are complete.
 Otherwise every email route answers `503 email_auth_unavailable`; the service
-still starts and Yandex is unaffected. Production settings: `DEPLOYMENT.md` §4.
+still starts and Yandex is unaffected. Production settings: `deploy/README.md` §5.4.
 
 | Flow | Routes |
 |---|---|
@@ -56,8 +56,8 @@ still starts and Yandex is unaffected. Production settings: `DEPLOYMENT.md` §4.
   tracked in PostgreSQL (`email_send_events`) so counters survive restarts.
   Rows store only keyed HMAC-SHA256 fingerprints of the IP address and email
   address with a timestamp, and records older than 24 hours are deleted
-  automatically. Defaults (all configurable via `EMAIL_CODE_*` env vars, see
-  `DEPLOYMENT.md` §4): 3 per 15 minutes and 5 per 24 hours per address
+  automatically. Defaults (all configurable via `EMAIL_CODE_*` env vars, set in
+  `deploy/compose.yml`): 3 per 15 minutes and 5 per 24 hours per address
   (`name+tag@domain` counts as `name@domain`), 10 per hour and 30 per 24 hours
   per IP, and 200 per 24 hours across all users combined (reaching the global
   cap returns `429 rate_limited` and logs a warning without addresses or IPs).

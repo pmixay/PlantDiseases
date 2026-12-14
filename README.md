@@ -136,34 +136,36 @@ Full list, rationale and the "settled — do not retry" table: [`docs/ROADMAP.md
 
 ### Server
 
-```bash
-cd server
-./start.sh            # Windows: start.bat
-```
-
-Creates a virtualenv, installs the inference requirements and serves FastAPI on
-`0.0.0.0:8000` (`--port N` or `PORT` to change; `start.bat` takes `--port` only).
-
-Model weights are **not committed**. Extract one complete notebook-produced archive into a
-fresh `server/models/` and preflight it without loading any graph:
+Both services run only in Docker. The local stack needs no model weights and no
+real sign-in provider (mock sign-in, a weight-free pipeline, synthetic data):
 
 ```bash
-python tools/verify_bundle.py models/
+cd deploy/local
+cp env.example .env
+docker compose up -d --build     # app API on 127.0.0.1:18000, account API on 127.0.0.1:18001
 ```
 
-The full contract is [`DEPLOYMENT.md`](DEPLOYMENT.md) §2. Tests need no weights:
-`pip install -r requirements-dev.txt && pytest tests -q -n auto`.
+Model weights are **not committed**. The real model runs in the production stack
+([`deploy/README.md`](deploy/README.md)) from one complete notebook-produced bundle,
+which is preflighted without loading any graph:
+
+```bash
+cd server && python tools/verify_bundle.py /path/to/bundle
+```
+
+Tests need no weights and no Docker:
+`cd server && pip install -r requirements-dev.txt && pytest tests -q -n auto`.
 
 ### Android
 
 Open `android/` in current Android Studio (AGP 9.1, Gradle 9.5, JDK 17, `compileSdk` 37,
-`minSdk` 31). A fresh checkout's debug and local release builds enable real Yandex OAuth
-and use the live beta application/account URLs under `/plantdisease-test/`; no endpoint
-arguments are required. Local mock development explicitly sets `ACCOUNT_REAL_OAUTH=false`,
-`APP_API_BASE_URL` and `ACCOUNT_API_BASE_URL`.
+`minSdk` 31). Every build enables real Yandex OAuth and targets the production server
+(the URLs are fixed in `app/build.gradle.kts`); no endpoint arguments are required. A
+build for the local stack sets `ACCOUNT_REAL_OAUTH=false`, `APP_API_BASE_URL` and
+`ACCOUNT_API_BASE_URL` ([`deploy/README.md`](deploy/README.md) §9).
 
-Release signing, FCM push, and TLS are covered in
-[`DEPLOYMENT.md`](DEPLOYMENT.md).
+Release signing, FCM push and TLS are covered in
+[`deploy/README.md`](deploy/README.md).
 Production loads the optional species-ID integration from
 `PLANTNET_API_KEY_FILE`, and points the AI features at an OpenAI-compatible
 backend with `LLM_BASE_URL` (plus `LLM_API_KEY_FILE`); without them, the server
@@ -232,8 +234,8 @@ authoritative list.
 | `GET`  | `/api/community/avatars/{author_token}` | A member's public profile photo (404 when none); authors in the feed and threads carry `avatar_version`, sent back as `?v=` to cache-bust |
 | `GET`  | `/api/community/helpers/{author_token}` · `/api/community/me/achievements` | Level, achievements and helper stats (own view adds the achievement discount) |
 | `*`    | `/api/community/admin/…` · `/api/community/moderation/…` | Staff tools (queue with optional AI pre-moderation verdicts, remove/restore, lock, sanctions, appeals, roles, audit, shared-scan take-down and legacy scan reports under `/scans`) and members' notices and appeals |
-| `GET`  | `/admin/` | Desktop staff panel (moderation, plus status, errors, limits and training data for admins) over the staff routes; Yandex ID sign-in in the browser (`DEPLOYMENT.md` §5.1) |
-| `GET`  | `/api/admin/status` · `/api/admin/errors/…` | Admin-only operations: service status and client error reports (not public; `DEPLOYMENT.md` §7) |
+| `GET`  | `/admin/` | Desktop staff panel (moderation, plus status, errors, limits and training data for admins) over the staff routes; Yandex ID sign-in in the browser (`deploy/README.md` §8.2) |
+| `GET`  | `/api/admin/status` · `/api/admin/errors/…` | Admin-only operations: service status and client error reports (not public) |
 | `GET`  | `/api/admin/usage` · `scans` · `diseases` · `geo` · `community` | Admin-only anonymous usage statistics from daily totals (not public; `server/routes_admin_usage.py`) |
 
 Response shapes and validation rules are documented inline in
@@ -264,11 +266,11 @@ plantdiseases/
 │   ├── diseases_data.py    Bilingual disease database
 │   ├── train_notebook.ipynb End-to-end training recipe
 │   └── models/             MODEL_CARD.md + .gitkeep (weights provisioned out of band)
-├── deploy/                 Compose, nginx and operator scripts for the account stack
+├── deploy/                 The production Docker stack (both services), its guide, nginx
+│                           files, the deletion alert and the local mock stack
 ├── docs/                   ROADMAP · MODEL_HISTORY · DATASET_LABELING_PLAN · assets/
 ├── .github/workflows/      ci.yml — push-only CI (ruff + pytest for server and account
 │                           service; ktlint + detekt + unit tests + CI-only APK builds)
-├── DEPLOYMENT.md           Production deployment guide
 ├── CLAUDE.md               Working notes for agents in this repo
 └── README.md               You are here
 ```
@@ -279,7 +281,7 @@ plantdiseases/
 
 | Doc | What's in it |
 |---|---|
-| [`DEPLOYMENT.md`](DEPLOYMENT.md) | Model bundle, production config, nginx + TLS, systemd, monitoring, Android signing and FCM |
+| [`deploy/README.md`](deploy/README.md) | The Docker stack, its one configuration, model bundle, integrations, nginx + TLS, operations, Android signing and FCM |
 | [`docs/ROADMAP.md`](docs/ROADMAP.md) | Live status and open work |
 | [`docs/MODEL_HISTORY.md`](docs/MODEL_HISTORY.md) | Every archived training run with its metrics, and how to compare releases fairly |
 | [`server/models/MODEL_CARD.md`](server/models/MODEL_CARD.md) | Version-agnostic pipeline, calibration and limitations contract |

@@ -69,11 +69,14 @@ cd server && python tools/verify_bundle.py models/     # same checks as boot
 | `ClassifierLoadError` on head width | `classes.json` from another run |
 | serving-contract mismatch | a pipeline constant changed since the bundle was built |
 | frontier reports `available:false` | `FRONTIER_ENABLED` unset or `models/frontier/` failed to load; gamma keeps serving by design |
-| `/api/aqua/manifest` says `available:false` | `static/aqua/aqua_classifier.tflite` or its `classes.json` missing or invalid |
+| `/api/aqua/manifest` says `available:false` | `aqua_classifier.tflite` or its `classes.json` missing or invalid in `AQUA_STATIC_DIR` (production: the bundle's `aqua/` folder) |
 
-Deploy: extract the tar into `MODELS_DIR` (default `server/models/`), frontier into
-`FRONTIER_MODELS_DIR` (default `models/frontier/`), the `aqua/` folder into
-`server/static/aqua/`. Restart: config and bundles are read once.
+Deploy: both services run only in Docker (`deploy/README.md`). Extract the tar into a
+fresh directory on the host, point `PROD_MODELS_DIR` at it and recreate the app
+container: the bundle is mounted read-only at `/app/models` and its `aqua/` folder is
+served as it is (`AQUA_STATIC_DIR: /app/models/aqua`). Frontier is off in production
+(`FRONTIER_ENABLED: "false"`; its bundle would go to `FRONTIER_MODELS_DIR`). Config and
+bundles are read once at start.
 
 ## Export (§5 and §6)
 

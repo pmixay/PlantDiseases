@@ -40,17 +40,32 @@ def _signup(account_url: str, provider: str, suffix: str) -> tuple[str, str]:
         ),
         200,
     )
+    completion_id = str(uuid.uuid4())
     complete = _require(
         requests.post(
             f"{account_url}/v1/auth/signup/complete",
             json={
                 "pending_signup_token": exchange["pending_signup_token"],
+                "completion_id": completion_id,
                 "nickname": f"BetaFern{suffix[:8]}",
                 "installation_id": installation_id,
             },
             timeout=5,
         ),
         201,
+    )
+    # The session works only once the client confirms it stored the tokens.
+    _require(
+        requests.post(
+            f"{account_url}/v1/auth/signup/confirm",
+            json={
+                "pending_signup_token": exchange["pending_signup_token"],
+                "completion_id": completion_id,
+                "installation_id": installation_id,
+            },
+            timeout=5,
+        ),
+        204,
     )
     return complete["access_token"], provider_token
 
@@ -81,14 +96,21 @@ def run(*, account_url: str, app_url: str, image_path: Path) -> None:
     )
     scan_id = analysis["scan_id"]
     disease = analysis["class_name"]
+    feed_before = _require(
+        requests.get(
+            f"{app_url}/api/community/nearby",
+            params={"country": "GB", "scope": "country"},
+            timeout=5,
+        ),
+        200,
+    )
+    known_ids = {item["scan_id"] for item in feed_before["items"]}
     _require(
         requests.post(
             f"{app_url}/api/community/scan",
             headers=owner_headers,
             data={
                 "scan_id": scan_id,
-                "user_pseudo_id": "spoofed-legacy-owner",
-                "nickname": "Spoofed Nickname",
                 "country": "GB",
                 "region": "London",
                 "disease": disease,
@@ -106,9 +128,12 @@ def run(*, account_url: str, app_url: str, image_path: Path) -> None:
         ),
         200,
     )
-    public_id = public_feed["items"][0]["scan_id"]
-    if public_feed["items"][0]["nickname"] != f"BetaFern{owner_suffix[:8]}":
-        raise RuntimeError("community authorship did not come from signed claims")
+    new_ids = [
+        item["scan_id"] for item in public_feed["items"] if item["scan_id"] not in known_ids
+    ]
+    if len(new_ids) != 1:
+        raise RuntimeError("the shared scan is missing from the public feed")
+    public_id = new_ids[0]
 
     guest_write = requests.post(
         f"{app_url}/api/community/view",
@@ -118,23 +143,24 @@ def run(*, account_url: str, app_url: str, image_path: Path) -> None:
     if guest_write.status_code != 401:
         raise RuntimeError("guest community mutation did not fail closed")
 
-    _require(
-        requests.put(
-            f"{account_url}/v1/push/device",
-            headers=owner_headers,
-            json={
-                "fcm_token": f"synthetic-fcm-{uuid.uuid4().hex}",
-                "platform": "android",
-            },
-            timeout=5,
-        ),
-        200,
+    # The local stack has no Firebase key, so push registration stays off.
+    push = requests.put(
+        f"{account_url}/v1/push/device",
+        headers=owner_headers,
+        json={
+            "fcm_token": f"synthetic-fcm-{uuid.uuid4().hex}",
+            "platform": "android",
+            "wakeups": True,
+        },
+        timeout=5,
     )
+    if push.status_code != 503:
+        raise RuntimeError("push registration is not off without a Firebase key")
     viewed = _require(
         requests.post(
             f"{app_url}/api/community/view",
             headers=viewer_headers,
-            json={"scan_id": public_id, "user_pseudo_id": "spoofed-owner"},
+            json={"scan_id": public_id},
             timeout=5,
         ),
         200,

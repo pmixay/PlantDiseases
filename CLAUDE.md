@@ -11,7 +11,7 @@ Guidance for Claude Code (claude.ai/code) when working in this repository.
 | `account-server/` | Python, FastAPI, SQLAlchemy/Alembic, PostgreSQL | Separate account service: sign-in, sessions, deletion, daily quotas (Plus/Pro entitlements exist; payment is not open yet). |
 | `android/` | Kotlin, Gradle, Material 3 | Phone client (CameraX, Room, Ktor + kotlinx.serialization, Hilt). |
 | `docs/` | Markdown, SVG | Roadmap, model ledger, labeling plan. `docs/assets/*.svg` come from `docs/assets/generate_assets.py` — edit that, not the SVGs. |
-| `deploy/` | compose, nginx, scripts | Account stack: `account-beta-test/` (staging), `production-vds/` (production). |
+| `deploy/` | compose, nginx, scripts | The production Docker stack for both services (`compose.yml`), its guide (`README.md`), and `local/`, the mock stack for one machine. |
 | `.claude/skills/` | Markdown, Python | The project's ML skill (see "ML work"). |
 
 **Naming:** **PlantDiseases** is the whole project (app, repo, server, docs).
@@ -25,9 +25,9 @@ digest tag.
 `ui/legal/PrivacyPolicyParser` and rendered as native views by `PrivacyPolicyActivity`, no
 WebView) is the canonical data-disclosure surface: it must work offline and describe the
 build the reader is running. Keep its `h1`/`h2`/`p`/`li` + `data-ru`/`data-en` structure. The hosted copy is root
-`privacy.html`; its structured markers (contact, deleted-actor disclosure) must match
-`deploy/account-beta-test/release-policy-gates.json` (checked by
-`server/tests/account/test_deployment_handoff.py`) — change them together.
+`privacy.html`; its structured markers (contact, deleted-actor disclosure, mail and push
+providers) are recorded with the owner's approvals in `deploy/release-policy-gates.json`.
+No test compares the two any more: change them together by hand.
 
 **Community rules:** `android/app/src/main/assets/community_rules.html` (same structure, shown by
 `PrivacyPolicyActivity.communityRulesIntent`, the book button in the Community header). Creating an
@@ -37,8 +37,8 @@ account accepts them (the versioned disclosure in `ui/account/AccountSignInSuppo
 
 ## Where documentation lives
 
-`README.md` (overview, class table, API table, model tiers) · `DEPLOYMENT.md`
-(production config, proxy/service setup, Android signing + FCM) · `docs/ROADMAP.md`
+`README.md` (overview, class table, API table, model tiers) · `deploy/README.md`
+(the Docker stack, its one configuration, nginx, operations, Android signing + FCM) · `docs/ROADMAP.md`
 (open work only: next steps, model/data track, architecture and doc debt) · `docs/MODEL_HISTORY.md` (per-bundle run
 ledger + cross-release comparison rules) · `docs/DATASET_LABELING_PLAN.md` ·
 `docs/YOOKASSA_MIGRATION.md` + `docs/YOOKASSA_DEPLOYMENT.md` (checkout ledger: how it works,
@@ -69,7 +69,6 @@ ruff check .
 mypy --config-file server/pyproject.toml   # type check; run from the REPO ROOT, not server/ (config in pyproject.toml)
 pytest tests -q -n auto                        # full suite in parallel (pytest-xdist); no model weights needed
 pytest tests/test_endpoints.py::test_name -q   # single test
-./start.sh                                     # venv + uvicorn; refuses to start without a bundle
 ```
 - `tests/conftest.py` swaps a `FakePipeline` into `main` and `pipeline` before the
   lifespan runs, redirects all DBs and `AI_CACHE_DIR` to tmp dirs, neutralises the rate
@@ -125,11 +124,11 @@ cd server && pytest tests/account -q          # account tests; also part of the 
 ```bash
 ./gradlew ktlintCheck detekt testDebugUnitTest
 ./gradlew testDebugUnitTest --tests "com.plantdiseases.app.util.CareScheduleTest"   # single test
-./gradlew :app:assembleDebug -PAPP_API_BASE_URL=http://10.0.2.2:8000/ -PACCOUNT_API_BASE_URL=http://10.0.2.2:18001/ -PACCOUNT_REAL_OAUTH=false   # local app + mock-account stack
+./gradlew :app:assembleDebug -PAPP_API_BASE_URL=http://10.0.2.2:18000/ -PACCOUNT_API_BASE_URL=http://10.0.2.2:18001/ -PACCOUNT_REAL_OAUTH=false   # app for the local mock stack (deploy/local)
 ```
 - `assembleRelease` is CI-only for agents. The CI android job signs the release and
   APK with the permanent key from repository secrets, checks the certificate
-  and uploads the APK unzipped as the `app-release.apk` artifact (`DEPLOYMENT.md` §8).
+  and uploads the APK unzipped as the `app-release.apk` artifact (`deploy/README.md` §10).
 - Every build targets the production server (URLs fixed in `app/build.gradle.kts`);
   there is no staging variant. Only a local mock-stack build overrides them, as above.
   `connectedDebugAndroidTest` needs a device and CI never runs it.
@@ -137,7 +136,7 @@ cd server && pytest tests/account -q          # account tests; also part of the 
   over `src/androidTest/`.
 
 ### CI (`.github/workflows/ci.yml`)
-- Push-only on `main`, `account-beta-test`, `claude/**`, `work/**`, `codex/**`, `model-*`, `ccr-*`;
+- Push-only on `main`, `claude/**`, `work/**`, `codex/**`, `model-*`, `ccr-*`;
   deliberately no `pull_request` trigger (rationale in the workflow header). A branch
   matching none of these gets no CI.
 - A `paths-filter` job gates the **android** and **server** (server + account) jobs. It gates
@@ -264,11 +263,20 @@ detail screen only.
   `classes.json`, `temperature.json`, `conformal.json` are required; `ood.embedding: null`
   is the MaxLogit-only path, a declared embedding requires its bank. A class list that
   mismatches the ONNX head width raises `ClassifierLoadError` — no pad/truncate shim.
-  Preflight: `python tools/verify_bundle.py models/`. The Aqua TFLite model and
-  disease-guide photos are provisioned out of band in `server/static/`.
-- **Config precedence** (`config.py`): `server/config.json` (gitignored; copy from
-  `config.example.json`; `PLANTDISEASES_CONFIG` overrides the path) **>** same-named env
-  var **>** default. A blank value in `config.json` counts as unset (env var wins), but a
+  Preflight: `python tools/verify_bundle.py models/`. Disease-guide photos are committed
+  in `server/static/guide/`. The Aqua TFLite model is never committed: it is served from
+  `AQUA_STATIC_DIR`, in production the bundle's own `aqua/` folder.
+- **Both services run only in Docker.** `deploy/compose.yml` is the one production
+  configuration: settings in its `environment:` blocks, host values (names, ports, image
+  tags, directories, passwords) in one env file on the host, keys as owner-only files. There
+  is no systemd unit, start script or second config file. A setting production needs goes
+  into that compose file; an integration defaults to on there and turns on when its key
+  file exists (`${VAR-default}`, so a blank value in the env file switches it off). The
+  images are `server/Dockerfile` and `account-server/Dockerfile`; CI does not build them.
+- **Config precedence** (`config.py`): an optional `server/config.json` (gitignored;
+  `PLANTDISEASES_CONFIG` overrides the path) **>** same-named env
+  var **>** default. Production has no `config.json`: a container is configured only by
+  the `environment:` block of `deploy/compose.yml`. A blank value in `config.json` counts as unset (env var wins), but a
   **blank env var wins as an empty string** — except via `get_bool`, which treats blank or
   unrecognised values as unset and warns. Nested JSON sections flatten to UPPERCASE keys
   without the section name (`api_keys` stays a dict). Read once at import: restart to apply.

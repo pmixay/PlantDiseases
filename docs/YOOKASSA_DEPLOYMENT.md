@@ -1,6 +1,6 @@
 # Внедрение и откат перехода на ЮKassa
 
-Серверную часть публикует команда после согласования. Инструкция относится к deployment на базе кода коллег с ревизией `0015_plan_grants`. При полном внедрении мигратор `prod-account-migrate` применяет `0016_yookassa_orders` и следующую за ней `0017_push_notification_jobs` (очередь push-сигналов, с оплатой не связана; возврат к 0015 удаляет и её), затем обновляются `prod-account-api` и `prod-app-api`. Второй образ содержит существующую административную панель и проверку её ответа с новым источником. Android выпускается отдельно. Действующий nginx уже передаёт `/id/` в account API, PostgreSQL продолжает обслуживать прежний кластер. [Производственная схема](../deploy/production-vds/README.md) · [Compose](../deploy/production-vds/compose.production.yml)
+Серверную часть публикует команда после согласования. Инструкция относится к deployment на базе кода коллег с ревизией `0015_plan_grants`. При полном внедрении мигратор `prod-account-migrate` применяет `0016_yookassa_orders` и следующую за ней `0017_push_notification_jobs` (очередь push-сигналов, с оплатой не связана; возврат к 0015 удаляет и её), затем обновляются `prod-account-api` и `prod-app-api`. Второй образ содержит существующую административную панель и проверку её ответа с новым источником. Android выпускается отдельно. Действующий nginx уже передаёт `/id/` в account API, PostgreSQL продолжает обслуживать прежний кластер. Оба сервиса работают только в Docker, одним стеком: [руководство](../deploy/README.md) · [Compose](../deploy/compose.yml)
 
 
 ## Перед применением
@@ -19,15 +19,13 @@ umask 077
 : "${APPROVED_SHA:?указать согласованный полный SHA}"
 : "${PREVIOUS_ACCOUNT_IMAGE:?указать текущий образ account API}"
 : "${PREVIOUS_APP_IMAGE:?указать текущий образ app API}"
-export RELEASE="/opt/pd-account-prod/releases/$APPROVED_SHA"
+export RELEASE=/opt/pd-account-prod/repo
 test "$(git -C "$RELEASE" rev-parse HEAD)" = "$APPROVED_SHA"
 
 compose=(
   docker compose
-  --project-directory "$RELEASE/deploy/account-beta-test"
   --env-file /etc/pd-account-prod/account-prod.env
-  -f /opt/pd-account-prod/deploy/compose.production.yml
-  -f /opt/pd-account-prod/deploy/compose.operator.yml
+  -f "$RELEASE/deploy/compose.yml"
 )
 "${compose[@]}" config --services
 "${compose[@]}" ps prod-postgres prod-account-api prod-app-api
@@ -43,12 +41,12 @@ test "$revision" = 0015_plan_grants
 
 export PROD_ACCOUNT_IMAGE="pdis-account-api:prod-$APPROVED_SHA"
 export PROD_APP_IMAGE="pdis-app-api:prod-$APPROVED_SHA"
-"${compose[@]}" -f /opt/pd-account-prod/deploy/compose.build.yml build prod-account-api prod-app-api
+"${compose[@]}" -f "$RELEASE/deploy/compose.build.yml" build prod-account-api prod-app-api
 "${compose[@]}" run --rm --no-deps prod-account-migrate
 "${compose[@]}" up -d --wait --wait-timeout 120 --no-build --no-deps --force-recreate prod-account-api
 curl -fsS http://127.0.0.1:18201/ready
 "${compose[@]}" up -d --wait --wait-timeout 120 --no-build --no-deps --force-recreate prod-app-api
-curl -fsS https://pdis.arbuz.lol/health >/dev/null
+curl -fsS https://pdis.arbuz.lol/api/health >/dev/null
 curl -fsS https://pdis.arbuz.lol/id/.well-known/jwks.json >/dev/null
 "${compose[@]}" exec -T prod-account-api python -m alembic current
 ```
@@ -63,7 +61,7 @@ curl -fsS https://pdis.arbuz.lol/id/.well-known/jwks.json >/dev/null
 PROD_ACCOUNT_IMAGE="$PREVIOUS_ACCOUNT_IMAGE" PROD_APP_IMAGE="$PREVIOUS_APP_IMAGE" \
   "${compose[@]}" up -d --wait --wait-timeout 120 --no-build --no-deps --force-recreate prod-account-api prod-app-api
 curl -fsS http://127.0.0.1:18201/ready
-curl -fsS https://pdis.arbuz.lol/health >/dev/null
+curl -fsS https://pdis.arbuz.lol/api/health >/dev/null
 ```
 
 Если требуется вернуть ровно 0015, сначала сохранить и сверить новые таблицы. Команду на удаляющую часть выполняет новый мигратор после согласования. Старый мигратор не знает идентификатора 0016. После downgrade проверить права, вход, квоты и историю выдач.

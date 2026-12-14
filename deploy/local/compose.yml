@@ -171,6 +171,7 @@ services:
       TRAINING_DB_PATH: /data/training/training-beta.db
       TRAINING_IMAGE_DIR: /data/training-images
       TELEMETRY_DB_PATH: /data/telemetry/telemetry-beta.db
+      USAGE_METRICS_DB_PATH: /data/telemetry/usage-metrics-beta.db
       PLANT_PHOTO_CACHE_DIR: /data/app-cache/plant-photos
       AI_CACHE_DIR: /data/app-cache/ai
       PLANTNET_API_KEY: ""
@@ -191,7 +192,6 @@ services:
     volumes:
       - beta_models:/app/models:ro
       - beta_internal_token:/run/internal-token:ro
-      - beta_app_data:/app/data
       - beta_community:/data/community
       - beta_thumbnails:/data/community-thumbs
       - beta_training:/data/training
@@ -237,8 +237,6 @@ volumes:
     name: ${BETA_VOLUME_PREFIX:-plantdisease_account_beta_test}_internal_token
   beta_models:
     name: ${BETA_VOLUME_PREFIX:-plantdisease_account_beta_test}_models
-  beta_app_data:
-    name: ${BETA_VOLUME_PREFIX:-plantdisease_account_beta_test}_app_data
   beta_community:
     name: ${BETA_VOLUME_PREFIX:-plantdisease_account_beta_test}_community
   beta_thumbnails:

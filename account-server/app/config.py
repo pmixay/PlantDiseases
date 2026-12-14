@@ -47,7 +47,7 @@ _ENTITLEMENT_FEATURES = (
     "ai_doctor",
     "care_plan",
 )
-# The production limits (deploy/production-vds/compose.production.yml). Free stays
+# The production limits (deploy/compose.yml). Free stays
 # above the guest allowance in server/main.py so signing in never costs a user.
 _DEFAULT_FREE_DAILY_LIMITS = (15, 5, 30, 15, 30)
 _DEFAULT_PRO_DAILY_LIMITS = (60, 20, 120, 60, 120)
@@ -111,7 +111,7 @@ def _daily_limits(
     """Parse one exact, operator-versioned feature-limit map.
 
     The compact ``feature=value`` form is intentionally easier to audit in
-    Compose and systemd environments than a JSON blob.  Requiring every
+    a Compose environment than a JSON blob.  Requiring every
     feature prevents a typo from silently falling back to a different
     commercial policy for just one endpoint.
     """

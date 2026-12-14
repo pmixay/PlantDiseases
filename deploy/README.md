@@ -1,526 +1,385 @@
-# Deployment Guide
+# Deployment guide
 
-Operator runbook for the PlantDiseases FastAPI server, plus the
-Android release build. Architecture and API surface live in
-[`README.md`](README.md); model status lives in
-[`docs/ROADMAP.md`](docs/ROADMAP.md).
+How PlantDiseases runs in production, how to install, update and operate it,
+and how the Android release is built. Architecture and the API table are in
+[`README.md`](../README.md); open work is in [`docs/ROADMAP.md`](../docs/ROADMAP.md).
 
----
+**Both services run only in Docker.** The app API and the account API are two
+containers of one Compose stack. There is no systemd unit, virtualenv or start
+script for either service, and CI never deploys.
 
-## 0. Overview & topology
+## 1. What runs where
 
-- One plain Python process: `uvicorn main:app` over a virtualenv on a host.
-  **Nothing is containerised** and no deployment asset is checked in — the
-  nginx and systemd snippets below are templates to copy onto the host, not
-  files in this repo. CI never deploys.
-- TLS terminates in nginx; uvicorn binds loopback and speaks plain HTTP.
-- State (SQLite stores, image dirs, LLM cache, logs) is on local disk and must
-  be pointed outside the code tree — see §3.2 *Storage paths* and §5.
-- The Android client's server URL is **compiled into the APK**; there is no
-  in-app override. Build against a deployment with
-  `./gradlew :app:assembleRelease -PAPI_BASE_URL=https://your.host/` (a
-  trailing `/` is appended if missing). Default is `https://pdis.arbuz.lol/`.
-
-## 1. Prerequisites
-
-- **Python 3.14.** That is what CI runs (`.github/workflows/ci.yml`) and the
-  only version tested. `server/start.sh` requires ≥ 3.10 (the syntax floor),
-  so it will still launch on an untested interpreter — pin the venv to 3.14
-  explicitly.
-- `pip install -r server/requirements.txt`. Serving is ONNX Runtime only; no
-  `torch` import exists anywhere in `server/`, so torch is **not** a runtime
-  dependency.
-- CPU-only is fine for the `gamma` (DINOv2 ViT-S/14) default. A GPU host is
-  only worth it for `frontier_enabled=true` (ViT-B/14).
-- The model bundle (§2) must be on disk before first boot.
-
-## 2. Model bundle (`server/models/`)
-
-Model artefacts are **never committed and never auto-downloaded**. Training,
-calibration, conversion, and bundle export exist only in
-[`server/train_notebook.ipynb`](server/train_notebook.ipynb). Extract one whole
-notebook-produced archive into a **fresh** `server/models/` directory, preserving
-nested paths. Never assemble a deployment from loose files or different runs.
-There is no demo or filename fallback in the API startup path.
-
-| Manifest-bound artefact | Status | Enforcement |
-|---|---|---|
-| `bundle_manifest.json` | **required** | Canonical bundle identity, run/data lineage, exact classifier choice, serving contract, sizes, and SHA-256 digests are verified before any graph loads. Legacy unbound bundles cannot start the API. |
-| `detector.onnx` | **required** | Must be the checksummed detector role. A `.pt` is never loaded at serve time. |
-| exactly one selected `classifier_int8.onnx` **or** `classifier.onnx` | **required** | The manifest selects it with `fallback_allowed=false`; an unbound sibling is rejected. A broken selected graph cannot silently fall back to another graph. |
-| `classes.json`, `temperature.json`, `conformal.json` | **required** | Taxonomy, preprocessing, model identity, calibration source, and conformal fit must agree with the selected graph and manifest. Missing/malformed files abort startup. |
-| `data_manifest.json`, `run_manifest.json` | **required** | Dataset digest/count and run/version/mode/family identity must match the sealed manifest. |
-| `ood_embedding.npz` | conditional | Required exactly when `classes.json` declares an embedding bank; a declared-invalid or unbound bank aborts startup. The served OOD overlay remains off unless a matching full-pipeline gate is declared. |
-| `aqua/*` | required for `combined` | TFLite classifier, Aqua classes, and retained ONNX student must all be bound together. Publish the TFLite + Aqua classes additionally to `server/static/aqua/`; their endpoint validates both file digests and the combined bundle identity. |
-| `analysis/*` | informational | Run logs/cards/metrics may travel in the archive but cannot influence serving. |
-
-`server/static/guide/` contains disease example photos and is not a model
-artefact. A `frontier` deployment uses the same complete bundle contract under
-`frontier_models_dir`; when it is invalid, gamma remains available and frontier
-is reported unavailable.
-
-Validate a bundle before shipping it:
-
-```bash
-python server/tools/verify_bundle.py server/models/
+```
+phone / browser
+      | HTTPS
+nginx on the host (TLS, /privacy.html)
+      |- /      -> 127.0.0.1:18200 -> prod-app-api      (scans, community, /admin/)
+      '- /id/   -> 127.0.0.1:18201 -> prod-account-api  (sign-in, sessions, quotas, push)
+                                          |
+                                    prod-postgres (private network, no host port)
 ```
 
-The verifier checks bytes and metadata only; it does not load or run a model.
+| Container | Image | Runs as | State |
+|---|---|---|---|
+| `prod-app-api` | built from `server/` | uid 10001 | one host directory mounted at `/data`; model bundle mounted read-only |
+| `prod-account-api` | built from `account-server/` | uid 10002 | PostgreSQL |
+| `prod-postgres` | pinned `postgres` image | image default | volume `<prefix>_postgres` |
+| `prod-account-role-provision`, `prod-account-migrate` | one-shot, on every `up` | | database roles, schema migration, grants |
+| `prod-keys-provision` | one-shot, only by name | | signing key, encryption key, internal token |
 
-## 3. Configuration
+Both API containers have a read-only root, no capabilities and bounded memory.
+On the host itself there is only nginx and the deletion alert timer (§8.4).
 
-### 3.1 Precedence and gotchas
+## 2. The one configuration
+
+There is exactly one production configuration, in three parts:
+
+| Part | Where | Holds |
+|---|---|---|
+| **Settings** | [`compose.yml`](compose.yml), committed, used unchanged from the checkout on the host | every setting of both services |
+| **Host values** | one env file on the host, `/etc/pd-account-prod/account-prod.env` (mode 0600, root). Template: [`production.env.example`](production.env.example) | host name, ports, network, image tags, directories, database passwords, Yandex client id, mail settings |
+| **Keys** | owner-only files in secret directories on the host | API keys, the mail password, the Firebase key |
+
+Rules that keep it one configuration:
+
+- A setting is changed by editing `compose.yml`, committing, pulling on the
+  host and running `up -d`. Nothing is edited on the host except the env file.
+- The app API reads no `config.json` in a container: the image contains none.
+  (The loader in `server/config.py` still accepts one, for running the code
+  outside Docker during development.)
+- A setting that `compose.yml` does not name runs at its code default. To
+  change one, add it to the `environment:` block of the service (the name is the
+  UPPERCASE name in the code, `grep -n 'config.get' server/*.py` lists them).
+- Keys never go into the env file or `compose.yml`. A key is a file with mode
+  0400 owned by the container's user; a missing or group-readable file switches
+  that integration off without stopping the service.
+
+All commands below use this shorthand (plain `docker compose`, no wrapper):
 
 ```bash
-cp server/config.example.json server/config.json   # gitignored
-$EDITOR server/config.json
+dc() { docker compose --env-file /etc/pd-account-prod/account-prod.env \
+       -f /opt/pd-account-prod/repo/deploy/compose.yml "$@"; }
 ```
 
-- **Order: `server/config.json` → same-named environment variable → code
-  default.** The file wins over the environment.
-- A **blank string in the file** counts as unset, so an env var can still win.
-  A **blank environment variable does not** — `get_str` returns `""`, not the
-  default.
-- JSON section names (`server`, `models`, `limits`, `ai`, `plantnet`,
-  `security`) are decorative: nesting is flattened to flat UPPERCASE
-  leaf keys. The one exception is `api_keys`, which survives as a dict.
-- Config is read **once at import**. There is no hot reload — restart to apply.
-- `PLANTDISEASES_CONFIG=/path/to/config.json` relocates the file. It is
-  env-only.
-- `config.example.json` is a starting point, **not a reference**: around 50 keys the
-  server reads are absent from it (notably `rate_limit_burst`,
-  `telemetry_enabled`, the community quotas and every storage path). It also
-  ships values that differ from the code defaults — `rate_limit_rps: 1.0`
-  (code: `2.0`) and `plantnet_timeout: 8.0` (code: `10.0`). If you copied the
-  example, those are what you are running.
+### Files in this directory
 
-### 3.2 Keys
-
-Defaults below are the **code** defaults.
-
-**Bind & proxy**
-
-| Key | Default | Notes |
-|---|---|---|
-| `host` / `port` | `0.0.0.0` / `8000` | Read **only** by `python main.py`. The systemd `ExecStart` and `start.sh` pass uvicorn flags instead. |
-| `forwarded_allow_ips` | `127.0.0.1` | uvicorn `--forwarded-allow-ips`. `start.sh` reads it from the *environment* only. |
-| `trusted_proxies` | `[]` | IPs/CIDRs whose `X-Forwarded-For` is honoured. See §6.1 — the right value is often not `127.0.0.1`. |
-| `cors_origins` | `["http://localhost:3000","http://127.0.0.1:3000"]` | `["*"]` logs a production warning. Methods are fixed to `GET, POST`; headers to `Content-Type, Accept`. |
-| `structured_logs` | `false` | JSON log lines instead of text. |
-
-**Limits & concurrency**
-
-| Key | Default | Notes |
-|---|---|---|
-| `max_file_size` | `10485760` (10 MB) | Image field of a multipart upload. |
-| `max_request_bytes` | `max_file_size + 2 MB` | Whole body, every route and content type. Rejected with 413. |
-| `max_image_dimension` | `4096` | Per side, on top of Pillow's decompression-bomb guard. |
-| `min_image_dimension` | `48` | Below this → 400. An 8×8 noise image otherwise passes the blur gate and gets a confident verdict. |
-| `inference_timeout` | `30.0` | Seconds before `/api/analyze` returns 504. |
-| `analyze_cache_ttl_seconds` / `analyze_cache_max_entries` | `86400` / `512` | In-memory exact-bytes response dedup. |
-| `infer_workers` | `1` | Inference thread pool. With `onnx_intra_op_threads=0` one scan already uses every core; raise only if you also pin intra-op low. |
-| `infer_max_inflight` / `infer_max_inflight_per_ip` | `4 × infer_workers` / `2` | Admission control on `/api/analyze` + `/api/identify`: a request claims a slot before its upload is copied into memory or decoded (FastAPI has already spooled the multipart body to disk by then), holds it through inference only — never while waiting on PlantNet — and one that finds the server (or its own IP, an IPv6 /64) full gets 503 + `Retry-After: infer_busy_retry_after_seconds` (`3`). Bounds RAM to roughly that many in-memory uploads + decoded images. `0` disables a cap. If you set it in `config.json`, scale it with `infer_workers` yourself. |
-| `net_workers` | `16` | Separate pool for LLM backend / PlantNet / Wikipedia waits, so 20 s LLM calls don't queue DB writes behind them. |
-| `onnx_intra_op_threads` | `0` | `0` = all physical cores — the biggest CPU-latency lever. Pin lower on a shared host. |
-| `plant_photo_max_side` / `plant_photo_quality` / `popular_bundle_ttl_seconds` / `popular_placeholder_ttl_seconds` | `1000` / `80` / `1800` / `300` | Photo proxy re-encode and popular-plants bundle cache. |
-
-**Security, auth & quotas**
-
-| Key | Default | Notes |
-|---|---|---|
-| `require_api_key` | `false` | When true, every non-exempt route needs `X-API-Key:` or `Authorization: Bearer …`. An unknown key is 401 either way. |
-| `api_keys` | `{}` | `{"<key>": {"rate_limit_rps": …, "burst": …, "quota_daily": …}}`. Missing sub-fields inherit the global rate/burst; `quota_daily: 0` = unlimited. Accepted as a dict or a JSON string. |
-| `rate_limit_rps` / `rate_limit_burst` | `2.0` / `20.0` | Per-identity token bucket (`ip:<addr>` or `key:<key>`); over-limit = 429 + `Retry-After`. One user scan fans out into ~8 requests, hence the burst of 20. |
-| `violation_threshold` / `violation_window` / `ban_duration` | `40` / `60.0` / `300.0` | Sustained over-limit requests earn a temporary 403 ban. |
-| `feedback_ip_pepper` | *(empty → generated)* | Peppers the SHA-256 of a client IP before storage. Blank mints a random one persisted as `.ip_hash_pepper` beside the feedback DB — **set it explicitly** to control rotation, share one across replicas, or if the state dir is read-only. Changing it resets the 24 h per-IP write quotas once. |
-| `community_author_key_pepper` / `community_cursor_secret` | `community-author-storage-v2` / falls back to `feedback_ip_pepper` then `community-cursor-v1` | Set both explicitly in production. |
-| `feedback_daily_quota`, `community_daily_quota` | `200`, `50` | Per hashed IP, per day. |
-| `analyze_daily_quota`, `identify_daily_quota` | `300`, `150` | Per IP (IPv6 by /64), per UTC day, in memory (a restart forgets them), taken only once a request is admitted. Past it: 429. Every per-IP allowance below counts the same way; carrier NAT puts many users behind one IPv4, which is why the defaults sit far above one user's day. |
-| `plantnet_daily_quota_per_ip` | `100` | PlantNet calls per IP per UTC day, shared by the analyze fan-out and `/api/identify`, so one client cannot drain the 500-a-day free tier. Past it a scan still gets its diagnosis, with `species.source: "quota"`. |
-| `chat_daily_quota` | `100` | AI Plant Doctor turns per IP per UTC day, across sessions (the per-session caps reset with each client-chosen `session_id`). Past it: `available:false`, `reason: "daily_quota"`, with a bilingual `fallback`. |
-| `care_plan_daily_quota` | `200` | LLM-polished care plans per IP per UTC day; past it the rules-based plan is served. |
-| `species_ai_daily_quota` | `400` | `/api/species-diseases` + `/api/species-profile` together, per IP per UTC day; past it `available:false`, `reason: "daily_quota"`. |
-| `community_author_daily_quota` | `10` | New Community identities (`/api/community/authors/adopt` with an unseen key) per IP per UTC day. Re-adopting a known key is free. |
-| `telemetry_enabled` / `telemetry_daily_cap_per_ip` | `true` / `200` | Consented, minimized client error reports (`server/telemetry.py`: enums, app version and day; no IP or IP hash is stored, the per-IP cap is counted in memory). Off, the route answers `recorded: false` and drops the report. The production compose sets it on; the staging composes keep it off. |
-| `scan_recording_enabled` | `true` | **On by default** — persists downscaled user scan images for the labeling loop. Disclosed by the app's consent screen and bundled privacy policy; turn it off if your deployment does not make that disclosure. |
-| `scan_retention_days` / `scan_max_images` / `scan_common_keep_rate` / `scan_daily_cap_per_class` | `90` / `20000` / `0.1` / `50` | Bounds on that corpus. |
-| `labeling_trust_conformal` / `labeling_conf_high` | `true` / `0.85` | Auto-accept thresholds for collected scans. |
-| `feedback_retention_days`, `community_retention_days`, `telemetry_retention_days`, `prune_interval_seconds`, `issued_scan_id_ttl_days` | `180`, `90`, `30`, `86400`, `30` | Daily prune task drops rows past the retention age. |
-
-**Storage paths** — defaults all land *inside* `server/`, which is wrong under
-the hardened unit in §5. Point every one of these at the state directory.
-
-| Key | Default |
+| File | Purpose |
 |---|---|
-| `log_dir` | `logs` (rotating, 5 MB × 5 backups) |
-| `training_db_path` / `training_image_dir` | `server/training.db` / `server/training_images` (consented, de-identified crops) |
-| `community_db_path` / `community_thumb_dir` | `server/community.db` / `server/community_thumbs` |
-| `telemetry_db_path` | `server/telemetry.db` |
-| `usage_metrics_db_path` | `server/usage_metrics.db` (anonymous daily usage totals) |
-| `plant_photo_cache_dir` | `server/plant_photo_cache` |
-| `ai_cache_dir` | `server/ai_cache` |
+| `compose.yml` | The production stack and its settings. |
+| `compose.build.yml` | Build overlay: builds both images from the checkout. |
+| `production.env.example` | Template of the host env file. |
+| `provision_keys.py` | Used by `prod-keys-provision`: writes the three key files once, never overwrites. |
+| `postgres-init/10-account-roles.sh` | Database roles (`account_migrator`, `account_runtime`, `account_backup`); runs on every `up`. |
+| `converge-runtime-grants.py` | Table grants for the runtime role; runs after each migration. |
+| `nginx/` | `/id/` routing and its rate-limit zone, the privacy page location, `switch.sh` and `rollback.sh` (§7). |
+| `alerts/` | Stuck account deletion alert (§8.4). |
+| `local/` | Mock stack for development on one machine (§9). |
+| `release-policy-gates.json` | The owner's approvals of the privacy disclosures (contact, deleted-actor retention, mail and push providers). A record only: no test or service reads it. Change it together with `privacy.html`. |
 
-**Models & families**
+## 3. Installing on a new host
 
-| Key | Default | Notes |
+Needs: Docker Engine with the Compose plugin, nginx, a TLS certificate for the
+public host, about 6 GB of free memory (the app container is capped at 4 GB)
+and outbound HTTPS. The `gamma` model runs on CPU.
+
+1. **Checkout.** One checkout is the only copy of the deploy files:
+
+   ```bash
+   git clone https://github.com/pmixay/plantdiseases /opt/pd-account-prod/repo
+   ```
+
+2. **Env file.** Copy `production.env.example` to
+   `/etc/pd-account-prod/account-prod.env` (mode 0600, root) and fill it in:
+   the public host, four database passwords (`openssl rand -hex 32` each), the
+   Yandex client id and the two image names (step 5).
+
+3. **Directories.**
+
+   ```bash
+   install -d -m 0755 /etc/pd-account-prod/rustore-secrets      # must exist, may stay empty
+   install -d -m 0755 /etc/pd-account-prod/app-secrets /etc/pd-account-prod/push-secrets \
+                      /etc/pd-account-prod/mail-secrets
+   install -d -o 10001 -g 10001 -m 0750 /var/lib/plantdiseases  # PROD_APP_DATA_DIR
+   ```
+
+4. **Model bundle.** Extract one complete notebook archive into a fresh
+   `PROD_MODELS_DIR` (default `/opt/pd-account-prod/models`), keeping its
+   nested paths. Details in §4.
+
+5. **Build the images** from the checkout and name them after the commit. Put
+   the two names in the env file first (`PROD_ACCOUNT_IMAGE`, `PROD_APP_IMAGE`,
+   for example `pdis-app-api:prod-$(git rev-parse --short=12 HEAD)`), then:
+
+   ```bash
+   dc -f /opt/pd-account-prod/repo/deploy/compose.build.yml build prod-account-api prod-app-api
+   ```
+
+6. **Keys of the account service** (once per host; it refuses to overwrite):
+
+   ```bash
+   dc --profile provision-keys run --rm prod-keys-provision
+   ```
+
+7. **Check the bundle and start.**
+
+   ```bash
+   dc run --rm --no-deps prod-app-api python tools/verify_bundle.py /app/models
+   dc up -d
+   dc ps            # both APIs "healthy"; the two one-shot services "exited (0)"
+   ```
+
+8. **nginx** (§7): create the site file, then `nginx/switch.sh <public host>`.
+
+9. **First admin.** Sign in once in the app, then give that nickname the admin
+   role (§8.3). Everything else is done from the staff panel.
+
+10. **Integrations** (§5): put the key files in place. Each one starts working
+    after `dc up -d` once its file exists.
+
+## 4. Model bundle
+
+Model artefacts are never committed and never downloaded by the server.
+Training, calibration and export happen only in
+[`server/train_notebook.ipynb`](../server/train_notebook.ipynb). The server
+starts only from one complete notebook bundle: `bundle_manifest.json` binds
+every file by path, size and SHA-256, and a missing file, changed bytes, files
+from two runs or a class list that does not match the classifier stop the
+container at boot. There is no demo or fallback model.
+
+- `PROD_MODELS_DIR` on the host is mounted read-only at `/app/models`.
+- A `combined` bundle carries the on-device model in `aqua/`
+  (`aqua_classifier.tflite`, `classes.json`). The app API serves it from there
+  (`AQUA_STATIC_DIR: /app/models/aqua`) at `/api/aqua/manifest` and
+  `/api/aqua/model`; nothing is copied anywhere else.
+- Disease guide photos are part of the image (`server/static/guide/`).
+- `frontier` is off (`FRONTIER_ENABLED: "false"`): it needs its own bundle and
+  a GPU host. Requests for it answer HTTP 200 with `available:false`.
+
+To replace the model: extract the new archive into a new directory, point
+`PROD_MODELS_DIR` at it, run the verifier from step 7 and `dc up -d`. Keep the
+previous directory until the new one has served real scans.
+
+## 5. Integrations
+
+Every integration is **on by default** and degrades to "not configured"
+without its key. None of them can stop a container from starting.
+
+| Integration | Turns on when | Switch off on purpose |
 |---|---|---|
-| `models_dir` | `models` | A complete manifest-bound gamma/combined bundle (§2). |
-| `frontier_enabled` | `false` | Off because it expects a GPU host. When off (or its bundle fails to load), `/api/analyze?family=frontier` returns HTTP 200 with `available:false` and `/api/capabilities` greys it out. |
-| `frontier_models_dir` | `models/frontier` | A complete manifest-bound frontier bundle, including its own bound detector bytes. |
-| `guide_static_dir` | `server/static/guide` | Served by `GET /api/guide/photo/{key}`, disk-cached by the client. |
-| `aqua_static_dir` | `server/static/aqua` | `aqua_classifier.tflite` + `classes.json`, served by `/api/aqua/manifest` and `/api/aqua/model`. Provisioned out of band. |
+| AI features: Plant Doctor, species content, care-plan polish, AI first look at forum reports | `app-secrets/llm.key` exists and the gateway answers | `PROD_LLM_BASE_URL=` (blank) in the env file |
+| AI first look at forum reports (alone) | with the AI features | `MODERATION_AI_ENABLED: "false"` in `compose.yml` |
+| Species identification (PlantNet) | `app-secrets/plantnet.key` exists | `PROD_PLANTNET_KEY_FILE=` (blank) |
+| Push wake-ups (FCM) | `push-secrets/fcm-service-account.json` exists | `FCM_SERVICE_ACCOUNT_FILE=` (blank) |
+| Country totals (GeoLite2) | `<data dir>/geoip/GeoLite2-City.mmdb` exists | `PROD_GEOIP_DB_PATH=` (blank) |
+| Consented scan photos for retraining | always (`TRAINING_CAPTURE_ENABLED: "true"`) | set it to `"false"` in `compose.yml` |
+| Consented error reports | always (`TELEMETRY_ENABLED: "true"`) | set it to `"false"` in `compose.yml` |
+| Email sign-in | the switch and all mail settings are in the env file (§5.4) | `EMAIL_PASSWORD_AUTH_ENABLED=false` |
 
-**AI integrations** (all optional — see §4)
+A line that is absent or commented out in the env file keeps the default. An
+uncommented blank value switches the integration off.
 
-| Key | Default | Notes |
-|---|---|---|
-| `plantnet_api_key` / `plantnet_project` | *(empty)* / `all` | Direct key is local/test only. |
-| `plantnet_api_key_file` | *(empty)* | Absolute, owner-only file holding the production key. |
-| `plantnet_timeout` / `plantnet_attempts` | `10.0` / `2` | One bounded retry on a transient network fault; 401/429 are terminal. |
-| `plantnet_cache_size` / `plantnet_cache_ttl_seconds` | `256` / `604800` (7 d) | |
-| `llm_base_url` | *(empty)* | OpenAI-compatible Chat Completions base, e.g. a codex-lb gateway `http://<host>:2455/v1` or `https://api.openai.com/v1`. Blank turns every AI feature off. |
-| `llm_api_key` | *(empty)* | Optional Bearer key. Direct value is local/test only. |
-| `llm_api_key_file` | *(empty)* | Absolute, owner-only file holding the production key (codex-lb: an `sk-clb-...` key). |
-| `llm_model` | `gpt-5.6-luna` | A model id the backend serves (codex-lb: `GET /v1/models`). Content surfaces expect structured outputs + reasoning-effort support; a model without them still works (schema dropped after one rejected request). |
-| `llm_total_timeout` | `30.0` | Per-call ceiling, retries included. |
-| `llm_token_limit_field` | `max_completion_tokens` | Field that carries the output cap: `max_completion_tokens`, `max_tokens` (older compatible servers) or `omit`. |
-| `llm_reasoning_effort` + the per-caller `species_profile_` / `species_diseases_` / `care_plan_polish_reasoning_effort` | `medium` + `high` / `medium` / `medium` | `max`/`xhigh`/`high`/`medium`/`low`/`none`, or `omit` to send no field. A stale `minimal` maps to `low`. |
-| `chat_max_tokens` / `species_profile_max_tokens` / `species_diseases_max_tokens` / `care_plan_polish_max_tokens` | `2048` / `4096` / `4096` / `3072` | Raising an effort means raising the matching cap: the hidden reasoning trace bills against it, and a truncated answer is rejected outright and degrades to the deterministic path. |
-| `llm_prompt_caching` / `llm_prompt_cache_key` / `prompt_cache_min_prefix_tokens` | `true` / `plantvision-v1` / `1024` | See §4. |
-| `chat_session_turn_cap` / `chat_session_token_cap` / `chat_session_ttl_sec` | `20` / `32000` / `3600` | Reasoning tokens draw down the token cap, which is why it is 32000 — lower values end a conversation before the turn cap does. |
-| `chat_session_max_messages` / `chat_history_keep_last` / `chat_session_max_sessions` | `60` / `12` / `10000` | |
-| `species_profile_cache_size` / `_ttl_seconds` | `256` / `2592000` (30 d) | `species_diseases_*` and `care_plan_*` take the same size with a `604800` (7 d) TTL. |
-| `moderation_ai_enabled` / `moderation_ai_model` | `true` / blank | AI pre-moderation of community reports (§5.1). Runs wherever `llm_base_url` is set, through the same backend as the AI Doctor, and is off without it. A blank model uses `llm_model`; an override must be listed by the backend (codex-lb: `GET /v1/models`). A model without image input is asked about the text only, and photo reports then stay with moderators. |
-| `moderation_ai_dismiss_confidence` / `moderation_ai_max_reports_for_autodismiss` | `0.9` / `4` | A report closes on its own only for a `no_violation` verdict at or above the confidence, reported by at most this many members. |
-| `moderation_ai_max_images` / `moderation_ai_image_max_side` | `4` / `1024` | Photos per judgment, sent as metadata-free JPEG shrunk to this longer side. |
-| `moderation_ai_timeout` / `moderation_ai_daily_cap` | `60.0` / `500` | Per-judgment ceiling (retries included) and answered judgments per UTC day (failed calls do not count); past the cap reports go to moderators unjudged. |
+Key files of the app API live in `/etc/pd-account-prod/app-secrets`
+(uid 10001), those of the account API in `push-secrets` and `mail-secrets`
+(uid 10002). Create one like this, then restart the service that reads it (a
+key file needs only a restart; a changed env file or `compose.yml` needs
+`dc up -d`):
 
-**Push**
+```bash
+install -m 0600 /dev/null /etc/pd-account-prod/app-secrets/llm.key
+# write the key into the file with an editor, then:
+chown 10001:10001 /etc/pd-account-prod/app-secrets/llm.key
+chmod 0400 /etc/pd-account-prod/app-secrets/llm.key
+dc restart prod-app-api
+```
 
-The app API has no push setting and holds no Firebase credential. It reports
-community activity to the account service over the internal route it already
-uses (`ACCOUNT_INTERNAL_BASE_URL`, `INTERNAL_SERVICE_TOKEN_FILE`); the account
-service owns the device tokens and the sender (§8.2).
+### 5.1 AI features: the LLM gateway (codex-lb)
 
-## 4. Optional integrations
+The app API speaks the OpenAI Chat Completions API to one backend. In
+production that is a [codex-lb](https://github.com/Soju06/codex-lb) gateway on
+the same host. The default address is `http://<PROD_EDGE_GATEWAY>:2455/v1`,
+the address under which a container reaches the host.
 
-None of these block boot. Missing credentials produce an `available:false`
-payload and a specific "not configured" UX in the app.
+- **codex-lb must listen on the edge gateway address** (`172.31.250.1` by
+  default), not only on `127.0.0.1`: a container cannot reach the host's
+  loopback. Keep port 2455 closed to the outside in the host firewall.
+- **API-key auth must be on** in the codex-lb dashboard. With it off codex-lb
+  refuses every client that is not local, and a container is not local. Create
+  a key there and save it as `app-secrets/llm.key`.
+- Model ids are `LLM_MODEL` (all AI features), `CHAT_MODEL_PLUS` and
+  `CHAT_MODEL_PRO` (Plant Doctor for paying members). Each must be an id the
+  gateway lists at `GET /v1/models`. A refused member model falls back to
+  `LLM_MODEL` for that turn.
+- A gateway on another machine: set `PROD_LLM_BASE_URL` in the env file.
 
-**Secrets: direct value vs file.** `llm_api_key` and
-`plantnet_api_key` are accepted directly only when `ENVIRONMENT` is `test` or
-`development`. Anywhere else the direct value is refused and the integration
-fails closed; provision an absolute, owner-only file and point
-`LLM_API_KEY_FILE` / `PLANTNET_API_KEY_FILE` at it. Setting both the
-direct and file forms, a symlink, a group/world-readable file, or an
-empty/oversized one disables the integration without logging the value or the
-path.
+Without a working backend `/api/care-plan` still returns a complete rule-based
+plan, and chat and the species AI sections answer `available:false`.
 
-**Species info and photos.** `/api/species-info` reads Wikipedia, then
-Wikidata, Commons and iNaturalist; no key is needed. Wikimedia sorts clients by
-User-Agent: one that names a contact gets the normal allowance, an anonymous
-one a small fraction of it, and that shows up as species photos that don't
-load (the proxy answers 404 while Wikimedia answers 429). The server therefore
-always names a contact in the species-info lookups and the photo proxy
-(`/api/plant-photo`): `species_info_contact` (a URL or e-mail; prefer an e-mail
-someone reads) when set, otherwise the deployment's own public address taken
-from `ACCOUNT_ISSUER`. When Wikimedia still answers 429, the server stops
-calling that service for the `Retry-After` time (doubled on each repeat, 15
-minutes at most) instead of retrying into the limit, keeps serving the last
-complete answer for each species from `<ai_cache_dir>/species_info/` (kept
-across restarts, so a deploy does not re-ask for everything at once), fetches
-the missed photos in the background once the limit lifts, and answers a
-`/api/plant-photo` miss with `Cache-Control: no-store` and `Retry-After` so the
-app does not cache the gap. The staff panel's Limits page shows which identity
-is in use and whether a Wikimedia service is being throttled right now.
+**AI first look at forum reports.** Every reported post or answer is judged
+once in a background worker by the same backend. Sent: the reported title and
+text, up to four of its photos and the report categories. Never sent: account
+or actor ids, nicknames, emails, addresses or who reported. A clear
+`no_violation` closes the reports like a moderator's "keep" and is logged as an
+automatic action; everything else stays in the queue with the verdict
+attached. The AI never removes, hides or sanctions. Moderators review its
+closes in the staff panel and can reopen them.
 
-**PlantNet — species identification.** Key from
-<https://my.plantnet.org/account/doc> (free tier 500 IDs/day) → `plantnet_api_key`
-(or its `_FILE` form) → restart. Verify: `/api/identify` returns
-`available: true`; without a key, `{"available": false, "source": "no_api_key"}`.
-PlantNet spend is additionally bounded by the account service's shared budget
-(`PLANTNET_BUDGET_ENABLED` and its version/attempt/exposure ceilings): every
-real request, retries included, needs a fresh atomic reservation, and an
-unavailable or disabled authority fails closed before any vendor call —
-surfacing as a `budget_unavailable` / `budget_exhausted` source.
+Answers are cached on disk under `/data/ai_cache` (7 days, species profiles 30
+days) and expired entries are deleted, so a prompt or model change can take
+that long to show.
 
-**LLM backend — plant doctor, species content, care-plan polish.** Any server
-that speaks the OpenAI Chat Completions API: in production a
-[codex-lb](https://github.com/Soju06/codex-lb) gateway, which pools ChatGPT
-accounts behind `http://<host>:2455/v1`. Set `llm_base_url` and, for codex-lb,
-an API key: codex-lb's key auth is off by default, and with it off it refuses
-every non-local client, so a containerised app needs one. Turn on API-key auth
-in the codex-lb dashboard, create a key (`sk-clb-...`), put it in an owner-only
-file → `llm_api_key_file` → restart. Without a base URL `/api/care-plan` still
-returns a complete deterministic plan; only the `summary_md` polish is skipped,
-and the chat and species AI sections answer `available:false`.
+### 5.2 Species identification (PlantNet)
 
-- *What goes on the wire.* Standard fields only: `model`, `messages`, the token
-  cap (`llm_token_limit_field`), `reasoning_effort`, `response_format`
-  (`json_schema`, strict) and `prompt_cache_key`. codex-lb refuses a field it
-  cannot honour rather than dropping it; if it rejects one, set
-  `llm_token_limit_field: omit`, `llm_reasoning_effort: omit` or
-  `llm_prompt_caching: false`. A rejected schema is retried without it
-  automatically. A codex-lb key can restrict reasoning levels (403
-  `reasoning_effort_not_allowed`): allow `medium` and `high`, which the
-  defaults use.
-- *Prompt caching.* On by default, and worth leaving on: the shared
-  `_HOUSE_PREAMBLE` every request leads with is what clears the provider's
-  1024-token cacheable-prefix minimum. Keep `llm_prompt_cache_key`
-  **identical across replicas that share the preamble**; disable with
-  `llm_prompt_caching: false`. Verify via `prompt_cache.hit_ratio` (§7).
-- *Retired keys.* `openrouter_*` settings are no longer read; the server logs a
-  warning at startup while any of them is still set.
-- *Answer caching.* AI answers are cached in `ai_cache_dir` (7 days; 30 for
-  species profiles) and again on the device (7 days), so a prompt or model
-  change can appear to do nothing until the TTL expires. Bump the cache
-  generation (the `_DiskCache(...)` name in `species_ai.py` or
-  `care_plan.py`) to reach users sooner; orphaned generation
-  dirs under the cache dir are safe to `rm -rf`.
+Key from <https://my.plantnet.org/account/doc>, saved as
+`app-secrets/plantnet.key`. Spending is bounded by the account service's
+shared daily budget (`PLANTNET_DAILY_ATTEMPT_LIMIT: "500"` in `compose.yml`,
+the free tier): raise it together with `PLANTNET_DAILY_COST_LIMIT_MICROS` for
+a paid plan. Species info and photos (Wikipedia, Wikidata, Commons,
+iNaturalist) need no key; `PROD_SPECIES_INFO_CONTACT` names a contact to
+Wikimedia, and a blank value uses the public address of the deployment.
 
-**Email sign-in — account service.** Email and password is the second sign-in
-method next to Yandex ID (flows: `account-server/README.md`). These are
-**environment variables of the account service**, not `config.json` keys. Email
-sign-in is on only with the switch and all five mail settings; anything missing
-or invalid leaves the routes at `503 email_auth_unavailable`, with a startup
-warning that names the setting, never its value.
+### 5.3 Push wake-ups (FCM)
+
+A community answer reaches a phone two ways. The app checks for news itself
+every half hour, which needs nothing. With FCM the account service also sends
+a wake-up at once. The wake-up carries a type and the pseudonymous community
+actor, never post, answer or nickname text. The account service is the only
+holder of device tokens (stored encrypted) and the only sender; the app API
+holds no Firebase credential and only reports which actors have new activity.
+
+To turn it on:
+
+1. Publish the current `privacy.html` (§7): it names Firebase Cloud Messaging,
+   and that must be public before the first wake-up. Record the approval in
+   `release-policy-gates.json` (`push_provider`).
+2. Firebase console, the project whose values the APK is built with (§10.2):
+   Project settings, Service accounts, Generate new private key. Save the JSON
+   as `/etc/pd-account-prod/push-secrets/fcm-service-account.json`, mode 0400,
+   owner uid 10002, and delete the downloaded copy.
+3. `dc restart prod-account-api`.
+4. Check: `curl -s http://127.0.0.1:18201/ready` says
+   `"push_delivery": "configured"` (`unavailable`: the file is missing or
+   rejected; `disabled`: switched off). The staff panel's status page shows
+   registered devices and waiting wake-ups; a reason such as
+   `fcm_sender_mismatch` means the key belongs to another Firebase project
+   than the APK.
+
+Only app builds that send `wakeups: true` are registered, so a build released
+before the receiver existed is never stored or woken. Without the key file
+registration answers 503 and the half-hourly check carries on.
+
+### 5.4 Email sign-in (SMTP)
+
+Email and password is the second sign-in method next to Yandex ID. Set in the
+env file:
 
 | Variable | Notes |
 |---|---|
-| `EMAIL_PASSWORD_AUTH_ENABLED` | `true` to offer email sign-in. Default `false`. |
-| `SMTP_HOST` | Mail server name; its TLS certificate must be valid for it. |
-| `SMTP_PORT` | `465` uses TLS from the start. Any other port (usually `587`) must offer STARTTLS, or nothing is sent. |
-| `SMTP_USER` | Login name. |
-| `SMTP_FROM` | Sender, such as `PlantDiseases <no-reply@example.com>`. |
-| `SMTP_PASSWORD_FILE` | Absolute path of an owner-only file (no group or other bits) readable by the service user. There is no direct-value form. |
-| `EMAIL_CODE_IP_HOURLY_LIMIT` | Maximum email-code sends per IP per hour across sign-up, password reset and add-email. Default `10`. |
-| `EMAIL_CODE_IP_DAILY_LIMIT` | Maximum email-code sends per IP per 24 hours. Default `30`. |
-| `EMAIL_CODE_ADDRESS_15M_LIMIT` | Maximum email-code sends per address per 15 minutes (`name+tag@domain` counts as `name@domain`). Default `3`. |
-| `EMAIL_CODE_ADDRESS_DAILY_LIMIT` | Maximum email-code sends per address per 24 hours (`name+tag@domain` counts as `name@domain`). Default `5`. |
-| `EMAIL_CODE_GLOBAL_DAILY_LIMIT` | Maximum email-code sends across all users combined per 24 hours. Default `200`; hitting it returns `429 rate_limited` and logs a warning with no addresses or IPs. |
+| `EMAIL_PASSWORD_AUTH_ENABLED` | `true` to offer it. |
+| `SMTP_HOST`, `SMTP_PORT` | Port `465` uses TLS from the start; any other port must offer STARTTLS. |
+| `SMTP_USER`, `SMTP_FROM` | Login and sender, such as `PlantDiseases <no-reply@example.com>`. |
+| `SMTP_PASSWORD_FILE` | `/run/mail-secrets/smtp-password`: the file `mail-secrets/smtp-password` on the host, mode 0400, owner uid 10002. |
 
-Send-limit counters are stored in PostgreSQL (`email_send_events`) as keyed
-HMAC-SHA256 fingerprints with timestamps so restarts do not reset them, and rows
-older than 24 hours are deleted automatically. Production sends through Yandex
-Mail (owner's decision, 2026-11-28), and both privacy policies name it. A
-different provider needs both policies and `release-policy-gates.json` changed
-first. With your own sender domain, set up SPF, DKIM and DMARC so codes are not
-filed as spam. Passwords must be 8 to 128 characters and not in the local list
-of 10,000 common passwords. The VDS steps are in `deploy/production-vds/README.md`.
+Anything missing leaves the email routes at `503 email_auth_unavailable` with
+a startup line naming the setting; Yandex sign-in is unaffected. `/ready`
+reports `mail_delivery`. Production sends through Yandex Mail
+(`smtp.yandex.ru`, port 465, an app password in the file), and both privacy
+policies name it: another provider needs the policies changed first. The
+mailbox can keep a copy of each sent code with the member's address; account
+deletion does not reach those, so delete them when a member asks. Send limits
+per address, per IP and in total are the `EMAIL_CODE_*` values in
+`compose.yml`.
 
-### 4.1 GeoLite2 database (usage geo totals)
+### 5.5 Country totals (GeoLite2)
 
-The anonymous usage totals (`server/usage_metrics.py`) count a country and
-first-level region per daily report and scan. `server/geoip.py` looks the
-client IP up in memory in an offline MaxMind **GeoLite2-City** file and drops
-it: the IP and any hash of it are never written to disk or logs, and no IP is
-sent to MaxMind or anyone else. The file is provisioned out of band like the
-Aqua model and never committed. `GEOIP_DB_PATH` unset: geo totals are
-`unknown` and the status page shows `geoip` disabled; set but missing or
-unreadable: `unknown` and `degraded`. The server reopens the file within a
-minute of it being replaced, so an update needs no restart.
-
-1. Create a free MaxMind account, accept the GeoLite2 EULA and generate a
-   license key.
-2. Download with the helper (offline tool, never imported by the server). The
-   account id and key come from the environment only, never `config.json`, and
-   are never printed; it keeps only `GeoLite2-City.mmdb` from the archive,
-   checks that it opens as a GeoLite2-City database and replaces the target
-   atomically:
-
-   ```bash
-   sudo install -d -o plantd -g plantd /var/lib/plantdiseases/geoip
-   sudo -u plantd env MAXMIND_ACCOUNT_ID=123456 MAXMIND_LICENSE_KEY=... \
-       /opt/plantdiseases/.venv/bin/python /opt/plantdiseases/server/tools/fetch_geoip.py \
-       /var/lib/plantdiseases/geoip/GeoLite2-City.mmdb
-   ```
-
-   MaxMind's `geoipupdate` (`EditionIDs GeoLite2-City`,
-   `DatabaseDirectory /var/lib/plantdiseases/geoip`) works too.
-3. Refresh at least weekly (MaxMind publishes updates every week; the EULA
-   requires replacing the file with each update): a systemd timer or cron job running the same
-   command, with the key in an owner-only `EnvironmentFile=`. The helper and
-   `geoipupdate` overwrite in place, so no old copy is left behind; delete any
-   other copy (a backup, a manual download) within 30 days, as the EULA asks.
-4. Attribution: the EULA requires "This product includes GeoLite2 data
-   created by MaxMind, available from https://www.maxmind.com". The privacy
-   policies carry it and `GET /api/admin/geo` returns it as `attribution` for
-   the panel's Geo page.
-
-## 5. Running in production
-
-`server/start.sh` is a **first-run convenience only**: it always binds
-`0.0.0.0` and honours only a `PORT` env var. Use the unit below for anything
-long-lived.
-
-The API speaks plain HTTP and TLS terminates in nginx (§6), so uvicorn binds
-loopback. `0.0.0.0` is only correct when the TLS terminator is on another host
-— and then the host firewall is what protects the port, so verify that it does.
-
-```ini
-# /etc/systemd/system/plantdiseases.service
-[Unit]
-Description=PlantDiseases FastAPI server
-After=network-online.target
-Wants=network-online.target
-
-[Service]
-Type=simple
-User=plantd
-Group=plantd
-WorkingDirectory=/opt/plantdiseases/server
-Environment=CORS_ORIGINS=https://plantdiseases.example.com
-Environment=TRUSTED_PROXIES=127.0.0.1
-Environment=FORWARDED_ALLOW_IPS=127.0.0.1
-Environment=LOG_DIR=/var/lib/plantdiseases/logs
-Environment=AI_CACHE_DIR=/var/lib/plantdiseases/ai_cache
-Environment=TRAINING_DB_PATH=/var/lib/plantdiseases/training.db
-Environment=TRAINING_IMAGE_DIR=/var/lib/plantdiseases/training_images
-Environment=COMMUNITY_DB_PATH=/var/lib/plantdiseases/community.db
-Environment=COMMUNITY_THUMB_DIR=/var/lib/plantdiseases/community_thumbs
-Environment=TELEMETRY_DB_PATH=/var/lib/plantdiseases/telemetry.db
-Environment=USAGE_METRICS_DB_PATH=/var/lib/plantdiseases/usage_metrics.db
-Environment=GEOIP_DB_PATH=/var/lib/plantdiseases/geoip/GeoLite2-City.mmdb
-Environment=PLANT_PHOTO_CACHE_DIR=/var/lib/plantdiseases/plant_photo_cache
-ExecStart=/opt/plantdiseases/.venv/bin/uvicorn main:app \
-          --host 127.0.0.1 --port 8000 \
-          --forwarded-allow-ips 127.0.0.1 --proxy-headers \
-          --limit-concurrency 64 --timeout-keep-alive 5 --no-access-log
-Restart=on-failure
-RestartSec=3
-NoNewPrivileges=yes
-PrivateTmp=yes
-ProtectSystem=strict
-ProtectHome=yes
-StateDirectory=plantdiseases
-MemoryMax=4G
-
-[Install]
-WantedBy=multi-user.target
-```
-
-Two things this unit is doing that are easy to get wrong:
-
-- **Mutable state must live outside the code tree.** Under `ProtectSystem=strict`
-  the whole tree is read-only, and every storage-path default lands in
-  `server/`. `StateDirectory=plantdiseases` auto-creates `/var/lib/plantdiseases`
-  writable for the service user; point every SQLite store, image dir, `LOG_DIR`
-  **and** `AI_CACHE_DIR` there. Miss `AI_CACHE_DIR` and the LLM cache silently
-  never persists, re-paying a 10–20 s LLM call on every cold worker.
-- **Size `MemoryMax` with headroom**, not tightly: a kill plus
-  `Restart=on-failure` is a restart loop paying the cold model load every cycle.
-  Raise it for `frontier_enabled=true` (ViT-B/14 weights plus its own arena) or
-  `infer_workers > 1`.
-
-`--limit-concurrency 64` caps simultaneously-accepted connections — past that
-uvicorn answers 503 instead of queueing unboundedly. `--no-access-log` drops
-uvicorn's own request line: the app already logs every request (method, path
-template, status, duration; never the client IP), and uvicorn's line would
-record query strings, where older app builds put the install's pseudo-id.
+The anonymous usage totals count a country and region per daily report and
+scan. The client address is looked up in memory in an offline MaxMind
+GeoLite2-City file and dropped: it is never stored, logged or sent anywhere.
+Without the file the totals say `unknown`.
 
 ```bash
-sudo useradd --system --home /opt/plantdiseases plantd
-sudo -u plantd python3.14 -m venv /opt/plantdiseases/.venv
-sudo -u plantd /opt/plantdiseases/.venv/bin/pip install -r /opt/plantdiseases/server/requirements.txt
-sudo systemctl daemon-reload
-sudo systemctl enable --now plantdiseases
-journalctl -u plantdiseases -f
+install -d -o 10001 -g 10001 /var/lib/plantdiseases/geoip
+export MAXMIND_ACCOUNT_ID=... MAXMIND_LICENSE_KEY=...      # from an owner-only file
+dc run --rm --no-deps -e MAXMIND_ACCOUNT_ID -e MAXMIND_LICENSE_KEY prod-app-api \
+    python tools/fetch_geoip.py /data/geoip/GeoLite2-City.mmdb
 ```
 
-### 5.1 Community moderation
+The server reopens the file within a minute of it being replaced, so no
+restart is needed. Run the same command weekly from cron or a systemd timer:
+MaxMind's licence asks for each update to be installed and for old copies to
+be deleted within 30 days. The required attribution is in the privacy
+policies and on the panel's Geo page.
 
-Moderation happens only in the staff panel (`/admin/`): the report queue,
-roles, the audit log and image bans (`routes_moderation.py`). There is no
-separate command-line tool.
+### 5.6 Consented data: scan photos and error reports
 
-**AI pre-moderation of reports.** Whenever an LLM backend is set
-(`llm_base_url`, the same codex-lb connection the AI Doctor uses;
-`moderation_ai_enabled` is on by default and turns it off), every reported
-forum post or answer is judged once by `llm_model` (or the
-`moderation_ai_model` override, an id the backend's `GET /v1/models` lists)
-in a background worker, never on the report
-request. Sent: the reported title and text (for an answer, also its thread
-title), up to `moderation_ai_max_images` of its photos and the report
-categories with counts. Never sent: account or actor ids, nicknames, author
-tokens, emails, IP addresses or who reported. A clear `no_violation`
-(confidence at least `moderation_ai_dismiss_confidence`, at most
-`moderation_ai_max_reports_for_autodismiss` distinct reporters, no staff action
-on the target yet, content still visible) closes the reports like a moderator's
-"keep", logged as an automatic action with reason `ai_prejudge`. Everything
-else (and content the report threshold already hid) stays in the queue with
-the verdict attached. The AI never removes, hides or sanctions. Off, failing
-(three attempts) or past `moderation_ai_daily_cap`: reports go to moderators
-and nothing closes. Global moderators review AI closes in the `ai_dismissed`
-queue (`GET /api/community/admin/queue?kind=ai_dismissed`, last 30 days) and
-reopen with `POST /api/community/admin/reports/reopen`. The admin status page
-shows a `moderation_ai` component, the limits page a `moderation_ai_daily` cap.
-The verdict is stored with the report rows and deleted with them.
+Both need the member's opt-in in the app; without it nothing is stored.
 
-**Staff panel on a computer: `/admin/`.** The app API serves a desktop panel
-("PD panel": built bundle in `server/admin_panel/`, React source in
-`server/admin_web/`, served by `server/routes_admin_panel.py`) for everything
-the `/api/community/admin/...` routes offer: the report, hidden, appeal,
-frozen-discount and label-review queues, post and answer actions, sanctions,
-profile-photo takedown, image bans, training exclusion, the audit log and
-roles. Admins also get the operations pages over `/api/admin/...`: service
-status, app error reports, limits and training data. It is a client of the
-existing routes only, so the same role checks apply; a staff role is still
-granted with `manage_roles.py` (admin) or from the panel's Roles page (expert,
-moderator). The bundle is committed, so a deploy needs no Node: the image
-copies `admin_panel/` as it is.
+- **Scan photos for retraining** (`training.db`, `training_images/`):
+  detector crops only, no account, device or address data. Healthy results are
+  subsampled (1 in 10), each class is capped per day, unreviewed samples are
+  deleted after 90 days and the store is capped at 20000 images.
+- **Error reports** (`telemetry.db`): enums, app version and day only, kept 30
+  days.
 
-Staff sign in with Yandex ID in the browser. To turn it on, once:
+The numbers are the code defaults (`TRAINING_*`, `TELEMETRY_*`); the privacy
+policy states them, so change both together.
 
-1. In the Yandex OAuth console, open the app the Android client already uses
-   and add a **Web services** platform with the redirect URL
-   `https://<your host>/admin/`. Same app: the account service accepts only
-   tokens issued to it.
-2. Set `admin_panel_yandex_client_id` (env `ADMIN_PANEL_YANDEX_CLIENT_ID`) to
-   that app's client id and restart the API. Until then `/admin/` loads and
-   says it is not set up.
+## 6. Updating and going back
 
-The browser reaches the account service at `/id/` on the same host (set
-`admin_panel_account_base_path` if the proxy uses another prefix; it has to
-stay on the panel's own origin). Staff stay signed in on that browser: the
-account service keeps the refresh token in an `HttpOnly`, `Secure`,
-`SameSite=Strict` cookie (`__Secure-pd-refresh`) scoped to its three
-browser-session routes (`/v1/auth/web/yandex/exchange`, `/refresh` and
-`/logout`; the cookie path is the issuer's path plus `/v1/auth/web`, so
-`/id/v1/auth/web` here). The page never sees that token and holds only the
-15-minute access token; no other request carries a cookie. The sign-in ends
-after 30 days without a visit, after 180 days at most, on Sign out, or when
-the session is revoked. It needs HTTPS and `ACCOUNT_ISSUER` set to the public
-`https://<host>/id` address, and the app API and the account service are
-deployed together: a panel newer than the account service cannot sign in.
+```bash
+cd /opt/pd-account-prod/repo && git pull
+# set the new image names in the env file, then:
+dc -f deploy/compose.build.yml build prod-account-api prod-app-api
+dc run --rm --no-deps prod-app-api python tools/verify_bundle.py /app/models
+dc up -d
+dc ps
+```
 
-## 6. Reverse proxy & TLS (nginx + Let's Encrypt)
+`up -d` runs the role script, the migration and the grants before the account
+API starts, and the app API starts only after the account API is healthy.
+Deploy both images from the same commit: the staff panel and the phone app
+expect the two services to match.
+
+**Going back.** Put the previous image names in the env file and `dc up -d`.
+The previous images stay on the host until `docker image prune`. A database
+migration is not undone by this: an older account image refuses a newer
+schema. Before going back across a migration, run the downgrade with the
+**new** image (`dc run --rm prod-account-migrate python -m alembic downgrade
+<previous revision>`); the revision list is `account-server/migrations/`.
+There is no database backup job (owner's decision), so a downgrade that drops
+a table loses its rows.
+
+## 7. nginx, TLS and the client address
+
+nginx on the host terminates TLS and is the only public listener. The site
+file is the host's own and is not in the repository:
 
 ```nginx
 # /etc/nginx/sites-available/plantdiseases.conf
 server {
     listen 80;
-    server_name plantdiseases.example.com;
+    server_name plants.example.com;
     return 301 https://$host$request_uri;
 }
 
-# Access log without the install's pseudo-id (a bearer value). App builds that
-# predate the X-User-Pseudo-Id header send it as `?user_pseudo_id=`; $uri
-# drops the query.
+# Log $uri, not $request: query strings stay out of the access log.
 log_format plantdiseases '$remote_addr [$time_local] "$request_method $uri" '
                          '$status $body_bytes_sent $request_time';
 
 server {
     listen 443 ssl http2;
-    server_name plantdiseases.example.com;
+    server_name plants.example.com;
     access_log /var/log/nginx/plantdiseases.access.log plantdiseases;
+    # ssl_certificate lines: certbot --nginx -d plants.example.com
 
-    client_max_body_size 15m;          # must exceed max_request_bytes
-    proxy_read_timeout   60s;          # must exceed inference_timeout
+    client_max_body_size 15m;     # above the 12 MB request cap
+    proxy_read_timeout   60s;     # above the 30 s inference timeout
+
+    include /etc/nginx/snippets/pd-privacy.conf;
 
     location / {
-        proxy_pass         http://127.0.0.1:8000;
+        proxy_pass         http://127.0.0.1:18200;
         proxy_set_header   Host              $host;
-        proxy_set_header   X-Real-IP         $remote_addr;
         proxy_set_header   X-Forwarded-For   $proxy_add_x_forwarded_for;
         proxy_set_header   X-Forwarded-Proto $scheme;
     }
@@ -528,286 +387,214 @@ server {
 ```
 
 ```bash
-sudo certbot --nginx -d plantdiseases.example.com
-sudo systemctl enable --now certbot.timer
+install -D -m 0644 deploy/nginx/pd-privacy.conf /etc/nginx/snippets/pd-privacy.conf
+install -D -m 0644 privacy.html /var/www/pdis/privacy.html      # again whenever it changes
+deploy/nginx/switch.sh plants.example.com
 ```
 
-### 6.1 Getting the client IP right
+`switch.sh` installs the `/id/` snippet and its rate-limit zone, points
+`location /` at the app container, clears the internal token header, reloads
+nginx and tests through it: health, a real scan, `/id/ready`, the key set, and
+that both internal route trees answer 404 from outside. If a test fails it
+puts the saved configuration back. `rollback.sh` does the same by hand. It is
+safe to run again after any nginx change.
 
-`X-Forwarded-For` decides the identity every abuse control keys on — the
-rate-limit bucket and the hashed `client_ip_hash` behind each 24 h write quota.
-Get it wrong and you throttle either nobody or everybody.
+**Client address.** Every abuse control (rate limit, daily allowances, the
+in-memory country lookup) keys on the client address, taken from
+`X-Forwarded-For`. The header is trusted only from `PROD_TRUSTED_PROXIES`,
+which must be the address the containers see nginx under: the edge gateway
+(`172.31.250.1`). The app walks the header right to left and skips trusted
+hops, so a value the client sent itself never wins. If that setting is wrong,
+every visitor shares one bucket and gets 429. Check after a change: the Rate
+limiter row of the staff panel's status page shows its number of buckets (one
+per client), and that number must grow with real traffic. With a CDN in front, add its ranges with
+`set_real_ip_from` and `real_ip_header` in nginx. The client address is never
+written to the application log.
 
-`$proxy_add_x_forwarded_for` **appends** the peer nginx sees to whatever the
-client sent, so the app receives `<whatever the client claimed>, <real peer>`
-and walks it **right to left**, skipping entries in `trusted_proxies` and
-taking the first that is not — leftmost entries are attacker-supplied and must
-never win. `trusted_proxies` must match the **peer address**: with nginx on the
-same host that is `127.0.0.1`, but put any other hop in front (a proxy on a
-second machine, a NAT) and a literal `127.0.0.1` never matches, the header is
-ignored, and every client collapses into one bucket.
+## 8. Operating
 
-With a CDN in front of nginx the header arrives as `<real client>, <CF edge>`,
-so the app stops at the edge IP and every visitor through one PoP shares a
-bucket and a daily quota — mass 429s. Fix it in nginx so the real client is
-what gets appended:
+### 8.1 Health and logs
 
-```nginx
-    # Cloudflare: https://www.cloudflare.com/ips/ — keep this list current
-    set_real_ip_from 173.245.48.0/20;   # (…all CF ranges…)
-    real_ip_header   CF-Connecting-IP;
-```
-
-Verify rather than assume — every request logs the resolved address:
+| Check | Meaning |
+|---|---|
+| `GET /api/health` | 200 once the models are loaded; 503 `Pipeline not ready` before. |
+| `GET /api/capabilities` | Model families and their availability. |
+| `GET /api/aqua/manifest` | `available:false` when the bundle has no on-device model. |
+| `GET /id/ready` | Account API: database, providers, `push_delivery`, `mail_delivery`. |
 
 ```bash
-journalctl -u plantdiseases | grep -o 'IP=[^ ]*' | sort | uniq -c | sort -rn | head
+dc ps
+dc logs -f --tail 100 prod-app-api
+dc logs -f --tail 100 prod-account-api
 ```
 
-A healthy spread of addresses is right. One address for every request means the
-header is not being honoured.
+The app API also writes a rotating file log to `/data/logs` (on the host:
+`/var/lib/plantdiseases/logs`). Each request is logged as method, route
+template, status and duration. Neither API serves `/docs` or `/openapi.json`
+in production; the contracts are the committed `server/openapi.json` and
+`account-server/openapi.json`. There is no metrics endpoint: the staff panel's
+status and limits pages are the operations view.
 
-## 7. Monitoring & health
+### 8.2 Staff panel (`/admin/`)
 
-| Endpoint | Purpose |
-|---|---|
-| `GET /api/health` | Liveness. **503 `Pipeline not ready` until the models finish loading**; then 200 with `status`, `version`, `num_classes`, `uptime_seconds`. Also the container `HEALTHCHECK`. |
-| `GET /api/capabilities` | Families + availability, model/version metadata, `int8_shipped`. |
+The panel is part of the app image: a built bundle in `server/admin_panel/`,
+committed, copied into the image as it is (no Node at deploy; CI rebuilds it
+and fails when the committed bundle differs from the source in
+`server/admin_web/`). It is a client of the staff routes, so the server's role
+checks apply to everything it shows.
 
-Rate-limiter exemptions are `/api/health`, `/api/capabilities`, and GET/HEAD on
-`/api/guide/*`, `/api/community/thumb/*`, `/api/aqua/manifest`.
+Staff sign in with Yandex ID in the browser. To turn that on, once: in the
+Yandex OAuth console open the app the phone already uses and add a **Web
+services** platform with the redirect URL `https://<public host>/admin/`. The
+client id is the `YANDEX_CLIENT_ID` of the env file; `compose.yml` passes it
+to the panel. Until the platform is added `/admin/` loads and the sign-in
+fails at Yandex.
 
-There is no metrics or Prometheus endpoint, and no `/docs`, `/redoc` or
-`/openapi.json`: the API contract is the committed `server/openapi.json`.
+The browser reaches the account API at `/id/` on the same host. Staff stay
+signed in on that browser through an `HttpOnly`, `Secure`, `SameSite=Strict`
+cookie scoped to `/id/v1/auth/web`; the page itself holds only the 15-minute
+access token. The sign-in ends after 30 days without a visit, after 180 days
+at most, on Sign out, or when the session is revoked. It needs HTTPS.
 
-Staff operations endpoints live under `/api/admin/` and are **not public**:
-each needs an account access token whose holder has the `admin` community role
-(401 without a token, 403 `admin_required` for other roles, 503
-`roles_unavailable` when the account service cannot be asked), and answers
-`Cache-Control: no-store`. They feed the operations side of the `/admin/`
-panel (§5.1). `training`, `limits` and `subscriptions` read the account
-service's internal `GET /v1/internal/ops/summary` (service token, 3 s timeout,
-cached 30 s); without it their account sections report unavailable:
+Moderation (reports, hidden content, appeals, shared scans, sanctions, image
+bans, the audit log, roles) and, for admins, operations (status, error
+reports, limits, training data, usage, plan grants) all live there. There is
+no command-line moderation tool.
 
-| Endpoint | Purpose |
-|---|---|
-| `GET /api/admin/status` | Per-component `up` / `degraded` / `down` / `disabled` for models, integrations, accounts, SQLite stores and disk, and runtime (admission, rate limiter, telemetry, training capture, prune loop). In-process state only, plus the account service's `GET /ready` (cached 20 s) and a read-only `PRAGMA quick_check` per store (cached 10 min). The LLM backend reports its live mode (serving, limits running low, no account with limits left, not answering, refusing calls) from the last chat replies (codex-lb's `error.code`, such as `no_accounts` or `usage_limit_reached`) and codex-lb's `GET /v1/usage` for the same key (cached 30 s; account-pool remaining share, numbers only). It never calls PlantNet or the entitlement service, never runs a completion, and shows no keys, URLs or addresses. |
-| `GET /api/admin/errors/summary` · `groups` · `reports` · `filters` | The de-identified client error telemetry (`days` 1-30, filters by stage, kind, family, app version, Android API bucket, fatal). |
-| `GET /api/admin/training` | Aggregate counts from the de-identified training store (`days` 1-90, default 30): totals by source, review and export status, per-day captures (zero-filled), class, model family and version, blur and severity breakdowns, feedback outcomes and correction pairs, live receipt states, plus the capture settings. Counts only: no sample, image, receipt or correction text. |
-| `GET /api/admin/limits` | Every limit, quota, budget and cap as one list (`key`, `kind`, `window`, `limit`, `used`, `remaining`, `state`, `source`, `details`): the PlantNet budget and per-plan feature quotas with today's aggregate use from the account service, the LLM backend's live mode plus codex-lb's 5 h and weekly account-pool windows (from the cached `GET /v1/usage`: the pool share, else its aggregate upstream windows, else the `x-codex-*` headers of the last chat reply; `x-ratelimit-*` headers when another backend sends them), the API key's own limits and lifetime totals, and the reason when codex-lb gives no figure (`/v1/usage` needs a valid API key even while key auth is off; a key or the dashboard can hide the pool sections), Wikimedia's identity and throttle state for the species lookups and the photo proxy, the per-IP daily quotas, rate limiter and bans, inference admission, write caps, guest allowances and chat-session caps. Per-client counters report only how many clients are tracked. |
-| `GET /api/admin/subscriptions` | Subscription counts by state and plan and new ones per day, from the account service (`available: false` when it is not configured or not reachable). Staff only; nothing user-facing. |
-| `GET /api/admin/subscriptions/grants`, `GET .../member`, `POST .../grant`, `POST .../revoke` | Staff plan grants: an admin gives a member (by `author_token` or `nickname`) Plus or Pro for `days` (1-730) or until `expires_at`, with a required `note`; a new grant replaces the open one (change or extend), `revoke` ends it. Kept in the account service's `plan_grants` table through `/v1/internal/plan-grants/*` (service token; the account service checks the admin role again), apart from RuStore purchases, which verification, callbacks and the reconcile job never mix with. Quotas and the app's plan take the stronger of a purchase and a grant; a grant ends at `expires_at` with no job. Each change is written to the moderation audit (`grant_plan` / `revoke_plan`). Answers carry author tokens, never actor ids. Without the account service: reads say `available: false`, writes `available: false, ok: false`; unreachable, writes are 503 `account_service_unavailable`. |
-| `GET /api/admin/usage` · `scans` · `diseases` · `geo` · `community` | The anonymous usage totals (`server/routes_admin_usage.py`; `days` 1-465, default 30, oldest day first, zero-filled): daily active devices, versions, frequency, installs and active accounts; server and on-device scans, outcomes, families, latency and identify outcomes; diagnosed classes; countries and regions (any cell under 5 hidden, with the GeoLite2 attribution); community activity. Read from `usage_metrics.db`, which holds daily totals only: no request row, IP, IP hash or identifier. Account and community figures are snapshotted by the nightly prune pass (active accounts, signups and deletions from the account service's ops summary, counts only). |
+### 8.3 Staff roles
 
-Watch the logs instead (§5): every request is logged with its status and
-duration, and a rejected care-plan polish logs `Care-plan polish rejected by
-the dosage guard` (users still get the deterministic summary, so nothing else
-shows it).
-
-`/api/capabilities` always reports `aqua: available:true` — it describes the
-on-device tier, not server state. To check whether the TFLite model is actually
-hosted, curl `/api/aqua/manifest`, which returns `available:false` when
-`aqua_static_dir` is unprovisioned.
-
-## 8. Android release: signing & FCM
-
-The Android CI job (`.github/workflows/ci.yml`) runs lint and unit tests, then
-builds the release APK, signs it with the permanent key from
-repository secrets and uploads it (§8.3). Every build targets the production
-server; there is no staging variant. The public Yandex native client ID is
-pinned in `app/build.gradle.kts`; no Yandex client secret is used. VK stays
-independently disabled unless both of its extractable mobile configuration
-values are supplied.
-
-### 8.1 Release signing
-
-Do **not** generate a key until the certificate that signed PlantDiseases 1.8
-has been identified. If 1.8 was distributed, 1.9 must use that same signing
-identity to update it.
-The keystore lives on the owner's machine (and an offline backup) and in four
-repository secrets — `RELEASE_KEYSTORE_BASE64` (the keystore file,
-base64-encoded), `RELEASE_STORE_PASSWORD`, `RELEASE_KEY_ALIAS`,
-`RELEASE_KEY_PASSWORD` — and never in Git. The permanent certificate SHA-256 is
-`ef9563c5db397924c1f81239b9ed5fa1e9b233f034ce10eb75f16efd36a26367`; it must be the
-fingerprint registered with Yandex for `com.plantdiseases.app`, and CI fails
-any build whose APKs carry a different one.
-
-The endpoints are fixed in `app/build.gradle.kts`: app `https://pdis.arbuz.lol/`
-and account `https://pdis.arbuz.lol/id/`. Only a local mock-stack build
-overrides them (`-PAPP_API_BASE_URL=… -PACCOUNT_API_BASE_URL=…
--PACCOUNT_REAL_OAUTH=false`). Email sign-in is enabled by default for
-production and ordinary builds because the production account service serves it;
-pass `-PEMAIL_PASSWORD_AUTH_ENABLED=false` (or set `EMAIL_PASSWORD_AUTH_ENABLED=false`
-in the environment) to build without email sign-in. Recovery builds keep all
-account flows off. PRO is not offered (a distant-future idea, hidden in the app by
-`ProUi.ENABLED = false`): the RuStore Console app and product IDs are not supplied. Optional VK values are supplied only after VK
-registration; each ID/value pair must be complete or absent.
-
-To sign on the owner's machine instead, put `RELEASE_STORE_FILE` and the three
-values above in `~/.gradle/gradle.properties`, outside the repository.
-
-### 8.2 Notifications and Firebase Cloud Messaging (FCM)
-
-Community answers reach a phone two ways. Every half hour the app checks for
-new activity itself (WorkManager); that works without Google services and
-without any configuration. With FCM configured, the server also sends a
-wake-up as soon as someone answers, so the same check runs at once.
-
-The wake-up is a data message that carries `type: forum_activity` and the
-pseudonymous community actor it is for, nothing else: no post, answer, nickname
-or text goes through Google. The phone fetches the activity from our own server
-and builds the notification itself, so the hourly limit, the Profile switch and
-"already seen in the app" apply to both ways alike.
-
-How it flows: the app API reports "these actors have new activity" to the
-account service (`POST /v1/internal/push/notify`, service token) → the account
-service queues one job per account that has a registered device
-(`push_notification_jobs`, events for one account fold into one job) → its
-maintenance loop sends through the FCM HTTP v1 API, retries with back-off for
-up to a day, and disables a device only when FCM answers `UNREGISTERED`. Device
-tokens are stored encrypted (`push_devices`) and never logged.
-
-Only app builds that have the receiver register a device: they send
-`wakeups: true` with the token, and the account service answers anything else
-with the `503 push_unavailable` it gave before push existed. So 1.9, which
-would ignore the wake-up and whose bundled privacy policy does not describe a
-stored token, keeps polling and nothing of it is stored.
-
-Three things must be in place; without any one of them push stays off and the
-half-hourly check carries on.
-
-- **Android client config**: `FCM_APP_ID`, `FCM_API_KEY`, `FCM_PROJECT_ID`,
-  `FCM_SENDER_ID` (from `google-services.json`: `mobilesdk_app_id`,
-  `api_key[0].current_key`, `project_id`, `project_number`), passed to the CI
-  Gradle step from the repository secrets of the same names. These are
-  **public**, shipped inside every APK, so per Google they are *not* secrets.
-  Harden them by **restricting the Android API key** in Google Cloud Console
-  (Application restrictions: Android apps + your package/SHA-1; API
-  restrictions: Firebase/FCM). Unset → the app
-  builds fine and push stays dormant (`PushManager.isConfigured()` is false).
-- **Server send credential**: a Firebase **service-account key** (Firebase
-  console → Project settings → Service accounts → Generate new private key) for
-  the same Firebase project. It is an environment variable of the **account
-  service**, not a `config.json` key:
-
-  | Variable | Notes |
-  |---|---|
-  | `FCM_SERVICE_ACCOUNT_FILE` | Absolute path of the key JSON: an owner-only file (no group or other bits) readable by the service user. There is no direct-value form. Blank → push is off. |
-
-  A missing or rejected file leaves push off with a startup warning
-  (`Push delivery is off: FCM_SERVICE_ACCOUNT_FILE rejected (...)`) that names
-  the reason, never the key. The service needs outbound HTTPS to
-  `oauth2.googleapis.com` and `fcm.googleapis.com`. The VDS steps are in
-  `deploy/production-vds/README.md`.
-- **The disclosure**: both privacy policies name Firebase Cloud Messaging
-  (`push-provider` marker, `release-policy-gates.json`). Publish the hosted
-  copy before switching delivery on.
-
-**Checking it.** `/ready` on the account service reports `push_delivery`:
-`configured`, `disabled` (no key set) or `unavailable` (key set but rejected).
-The staff panel's status page shows the same row with registered devices and
-queued wake-ups, and turns it `degraded` while wake-ups wait after a failed
-send; the reason code (`fcm_auth_failed`, `fcm_permission_denied`,
-`fcm_sender_mismatch`, ...) is in the row's details. A sender mismatch means
-the key belongs to a different Firebase project than the one the APK was built
-for.
-
-**Switching it off.** Clear `FCM_SERVICE_ACCOUNT_FILE` and restart the account
-API: registration answers `503 push_unavailable` again, queued jobs are left to
-expire, and the app keeps its half-hourly check. A member's own switch (Profile
-→ Answers to my posts) removes their device from delivery.
-
-### 8.3 The signed CI build
-
-Every push to a CI branch that touches Android runs:
+An admin is created only on the host; admins then grant expert and moderator
+roles from the panel.
 
 ```bash
-./gradlew ktlintCheck detekt \
-  testDebugUnitTest --tests '*DefaultBuildIdentityTest' \
-  testReleaseUnitTest \
-  testRecoveryProductionUnitTest --tests '*RecoveryBuildIdentityTest' \
-  assembleRelease \
-  --build-cache --configuration-cache --stacktrace --warning-mode all
+dc exec prod-account-api python manage_roles.py list
+dc exec prod-account-api python manage_roles.py grant --nickname Fern --role admin
+dc exec prod-account-api python manage_roles.py revoke --nickname Fern --role admin
 ```
 
-The shared unit-test suite runs once, on the release variant; debug and recovery
-run only their own build-identity test.
+### 8.4 Stuck account deletion alert
 
-with the signing secrets from §8.1 as environment of that one step. The job then
-runs `apksigner verify --print-certs` on the APK, fails unless the certificate
-is the permanent one, prints its SHA-256 and uploads it as the
-`app-release.apk` artifact (the bare APK, not a zip; kept 7 days). The identity unit tests pin package,
-versionCode and the production endpoints. To ship, take the artifact from the
-green run of the exact commit and keep its SHA-256 with the release record.
+A deleted member's public content is removed by a queued job before the
+private rows are erased. A job that keeps failing leaves that content public,
+so a timer checks both queues every 15 minutes and messages Telegram (counts
+and error codes only).
 
-Any branch in the workflow's trigger list builds with the key, so anyone who
-can push to one can run code that reads it. Keep the list to branches the
-owner controls.
+```bash
+install -m 0755 deploy/alerts/pd-deletion-check.sh /usr/local/sbin/pd-deletion-check
+install -m 0644 deploy/alerts/pd-deletion-check.service deploy/alerts/pd-deletion-check.timer \
+    /etc/systemd/system/
+install -d -m 0700 /etc/pd-alerts
+# /etc/pd-alerts/telegram.env, mode 0600: TELEGRAM_BOT_TOKEN=... and TELEGRAM_CHAT_ID=...
+systemctl daemon-reload && systemctl enable --now pd-deletion-check.timer
+/usr/local/sbin/pd-deletion-check       # prints "ok: no stuck deletion jobs"
+```
 
-CI no longer builds or uploads the recovery APK. For an account-service rollback,
-`recoveryProduction` (built outside CI) is the same package and certificate at versionCode 20 with
-the account UI disabled, bound to the production endpoints so the encrypted
-vault and queued revocations stay with their service. Archive it with each
-versionCode 19 build that is distributed; after a recovery build is published
-the next normal release must use versionCode 21 or higher.
+A host that keeps the checkout or the env file elsewhere sets `PD_COMPOSE_FILE`
+and `PD_ENV_FILE` in `telegram.env`.
 
-Before a real-provider release the committed privacy policy must carry the
-approved private contact and deleted-actor retention disclosure. The structured
-markers in `privacy.html` must match `deploy/account-beta-test/release-policy-gates.json`
-(schema 3: exact visible `mailto:` or HTTPS contact, matching English/Russian
-tombstone and account-email-provider disclosures, an HTTPS decision reference
-and a UTC approval timestamp);
-`server/tests/account/test_deployment_handoff.py` checks that consistency in the
-server CI job.
+### 8.5 Data and backups
 
-### 8.4 RuStore in-app updates
+| What | Where |
+|---|---|
+| App state: community, training samples, error reports, usage totals, caches, logs | `PROD_APP_DATA_DIR` (`/var/lib/plantdiseases`) |
+| Accounts | volume `<prefix>_postgres` |
+| Signing key, encryption key | volume `<prefix>_account_keys` |
+| Internal service token | volume `<prefix>_internal_token` |
 
-Nothing to configure at build or deploy time. To ship an update, publish an APK
-with a higher `versionCode` to the [RuStore Console](https://console.rustore.ru),
-signed with the same release key. The flow can only be exercised on a device
-where the app was installed *from* RuStore, not from a sideloaded build.
+There is no backup job (owner's decision). Losing the account keys volume
+signs every member out and makes the stored encrypted values (email
+addresses, device tokens) unreadable. `docker compose down -v` deletes the
+three volumes: never run it on the production stack.
 
-## 9. Go-live checklist
+## 9. Local mock stack
 
-- [ ] TLS enforced — HTTP redirects to HTTPS, HSTS on at the proxy.
-- [ ] `cors_origins` pinned to the real front-end origin(s); **no `*`**.
-- [ ] `trusted_proxies` set to the real peer address(es) and **verified** with
-      the `journalctl … grep IP=` one-liner in §6.1.
-- [ ] Rate limits tuned (`rate_limit_rps`, `rate_limit_burst`); if you copied
-      `config.example.json` you are on `1.0`, not the code default.
-- [ ] `feedback_ip_pepper` and `community_author_key_pepper` set explicitly.
-- [ ] nginx `client_max_body_size` > `max_request_bytes`; `proxy_read_timeout`
-      > `inference_timeout`.
-- [ ] A single complete model bundle is present and passes `server/tools/verify_bundle.py` (§2).
-- [ ] All storage paths point into the state directory; it is backed up.
-- [ ] `scan_recording_enabled` matches what your privacy policy discloses.
-- [ ] Service runs as a non-root user; you know which commit is deployed.
-- [ ] Logs rotating (`log_dir`) and shipped off-box.
-- [ ] `GET /api/health` returns 200 with `status: "ok"` **through nginx, from
-      another machine** (a loopback curl cannot tell you the bind was right).
-- [ ] `GET /api/capabilities`: `gamma` true, `frontier` matches
-      `frontier_enabled`. With frontier off,
-      `curl -F image=@leaf.jpg ".../api/analyze?family=frontier"` returns HTTP
-      200 with `available:false`.
-- [ ] End-to-end: `curl -F "image=@leaf.jpg" https://…/api/analyze` returns a
-      bilingual diagnosis (HTTP 200).
-- [ ] The shipped APK is the `app-release.apk` artifact of a green CI run (§8.3).
-      Release builds are HTTPS-only — `res/xml/network_security_config.xml` permits no
-      cleartext; the `10.0.2.2`/`localhost` exemption lives only in
-      `src/debug/`.
+For development on one machine: PostgreSQL, mock sign-in providers and a
+weight-free pipeline. Synthetic data only, never a production fallback.
 
-## 10. Troubleshooting
+```bash
+cd deploy/local
+cp env.example .env
+docker compose up -d --build
+python check_integration.py --account-url http://127.0.0.1:18001 \
+    --app-url http://127.0.0.1:18000 --image ../../server/static/guide/healthy.png
+docker compose down -v
+```
+
+`check_integration.py` (needs `requests`) signs two mock members up, shares a
+scan, checks that a guest write is refused, deletes the account and checks
+that its content is gone. An app build for this stack:
+
+```bash
+cd android && ./gradlew :app:assembleDebug -PAPP_API_BASE_URL=http://10.0.2.2:18000/ \
+    -PACCOUNT_API_BASE_URL=http://10.0.2.2:18001/ -PACCOUNT_REAL_OAUTH=false
+```
+
+## 10. Android release
+
+Every build targets the production server: the endpoints are fixed in
+`android/app/build.gradle.kts` and there is no in-app override or staging
+variant. Only a local mock-stack build overrides them (§9).
+
+### 10.1 Signing
+
+The release keystore lives on the owner's machine, in an offline backup and in
+four repository secrets (`RELEASE_KEYSTORE_BASE64`, `RELEASE_STORE_PASSWORD`,
+`RELEASE_KEY_ALIAS`, `RELEASE_KEY_PASSWORD`), never in Git. The permanent
+certificate SHA-256 is
+`ef9563c5db397924c1f81239b9ed5fa1e9b233f034ce10eb75f16efd36a26367`: it is the
+fingerprint registered with Yandex for `com.plantdiseases.app`, and CI fails a
+build whose APK carries another one. To sign on the owner's machine instead,
+put `RELEASE_STORE_FILE` and the three values in `~/.gradle/gradle.properties`.
+
+### 10.2 FCM client values
+
+`FCM_APP_ID`, `FCM_API_KEY`, `FCM_PROJECT_ID`, `FCM_SENDER_ID` (from the
+Firebase project's `google-services.json`: `mobilesdk_app_id`,
+`api_key[0].current_key`, `project_id`, `project_number`) are passed to the CI
+Gradle step from repository secrets of the same names. They ship inside every
+APK and are not secret: restrict the Android API key in Google Cloud Console
+to the package and signing certificate. Without them the app builds and push
+stays dormant. The server-side key is §5.3 and must belong to the same
+Firebase project.
+
+### 10.3 The signed CI build
+
+Every push to a CI branch that touches Android runs lint, the unit tests and
+`assembleRelease`, signs with the permanent key, verifies the certificate with
+`apksigner` and uploads the bare APK as the `app-release.apk` artifact (kept 7
+days). To ship, take the artifact of the green run of the exact commit and
+keep its SHA-256 with the release record. Every branch in the workflow's
+trigger list builds with the key, so keep that list to branches the owner
+controls.
+
+CI does not build the recovery APK. `recoveryProduction` (built outside CI) is
+the same package and certificate one versionCode above the release, with the
+account UI off, bound to the production endpoints, for an account-service
+outage. After a recovery build is published the next normal release must use
+a higher versionCode than it.
+
+Email sign-in is compiled in by default; `-PEMAIL_PASSWORD_AUTH_ENABLED=false`
+builds without it. Paid plans are shown but checkout is closed in the app, and
+no RuStore Console app or product ids are supplied.
+
+### 10.4 RuStore updates
+
+Publish an APK with a higher `versionCode`, signed with the same key, in the
+[RuStore Console](https://console.rustore.ru). The in-app update flow works
+only on a device where the app was installed from RuStore.
+
+## 11. Troubleshooting
 
 | Symptom | Cause | Fix |
 |---|---|---|
-| Process exits at boot, `BundleLoadError` | Missing manifest/file, mixed runs, changed bytes, unbound classifier sibling, or a serving-contract mismatch | Re-extract one complete notebook archive into a fresh models directory; run the verifier in §2. Never repair or synthesize a production manifest after training. |
-| Process exits at boot, `DetectorLoadError` | The manifest-verified `detector.onnx` cannot be opened or violates its tensor contract | Produce a new notebook bundle; a `.pt` detector is never accepted by serving. |
-| Process exits at boot, `ClassifierLoadError` naming a class count | Bound `classes.json -> class_names` length differs from the selected ONNX head width | Produce a corrected notebook bundle. There is no pad/truncate or default-taxonomy migration shim in strict startup. |
-| `/api/health` 503 `Pipeline not ready` | Models still loading, or the lifespan never completed | Wait out the cold load; if it persists, check the journal for the load error |
-| Every client shares one rate-limit bucket; mass 429/403 | `trusted_proxies` does not contain the actual peer address, or a CDN sits in front | §6.1 — verify with the `IP=` log walk, add `real_ip_header` for a CDN |
-| Species/care-plan screens are slow for everyone, every time | `AI_CACHE_DIR` unwritable under `ProtectSystem=strict` — writes are best-effort and swallowed | Point `AI_CACHE_DIR` into `StateDirectory`; the server logs a warning at startup when the probe write fails |
-| A prompt/model change has no visible effect | Server-side (7–30 d) and on-device (7 d) answer caches | Bump the cache generation (the `_DiskCache(...)` name in `species_ai.py` or `care_plan.py`); `rm -rf` the stale dir under `ai_cache_dir` |
-| `prompt_cache.hit_ratio` flat at 0.0 | Shared prefix changed or fell under `prompt_cache_min_prefix_tokens` | Check `shared_prefix_tokens_est`; build system prompts through `ai_services._system_prompt()` |
-| Release APK installs but Play/RuStore rejects it | Built without `RELEASE_STORE_FILE` → debug key fallback | Supply the four `RELEASE_*` props; CI fails this case when `RELEASE_KEYSTORE_BASE64` is set |
-| The on-device model never downloads and `aqua` scans fall back to the server, yet `/api/capabilities` reports `aqua: available:true` | `capabilities` describes the on-device tier, not provisioning | Check `/api/aqua/manifest` — `available:false` means `aqua_static_dir` is unprovisioned |
-| Restart loop after a memory kill | `MemoryMax` too tight; each cycle re-pays the cold model load | Raise `MemoryMax`, especially with `frontier_enabled=true` or `infer_workers > 1` |
+| App container restarts, log shows `BundleLoadError`, `DetectorLoadError` or `ClassifierLoadError` | Missing file, changed bytes, mixed runs or a class list that does not match the classifier | Extract one complete notebook archive into a fresh directory and run the verifier (§3, step 7). Never repair a manifest by hand. |
+| `/api/health` stays 503 | Models still loading, or the load failed | `dc logs prod-app-api` |
+| App container restarts, log shows a permission error under `/data` | The state directory is not owned by uid 10001 | `chown -R 10001:10001 /var/lib/plantdiseases` |
+| `Secret file is unavailable or unsafe; disabling integration` | Key file missing, not mode 0400, or owned by another uid | §5 |
+| Chat answers `available:false` although `llm.key` exists | The gateway is not reachable from the container, or its key auth is off | §5.1. From the container: `dc exec prod-app-api python -c "import urllib.request,os; urllib.request.urlopen(os.environ['LLM_BASE_URL'].rstrip('/')+'/models', timeout=5)"`. `HTTP Error 401` means the gateway is reachable and wants the key; a timeout or `Connection refused` means it is not listening on the edge gateway address. |
+| `Push delivery is off: FCM_SERVICE_ACCOUNT_FILE rejected` | Key file missing or unsafe | §5.3 |
+| Everyone gets 429 at once | `PROD_TRUSTED_PROXIES` is not the address the containers see nginx under | §7 |
+| A prompt or model change shows no effect | Server-side answer cache (7 to 30 days) and the app's own (7 days) | Delete the matching directory under `<data dir>/ai_cache` |
+| The on-device model never downloads | The bundle has no `aqua/` files | `curl /api/aqua/manifest`; deploy a `combined` bundle |
+| App container killed and restarted under load | Memory cap reached | Raise `PROD_APP_MEMORY` in the env file |
+| `switch.sh` says the site file has an unexpected shape | It expects exactly one loopback `proxy_pass` and one `location /` in the site file | Edit the site by hand as in §7 |

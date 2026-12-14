@@ -2,7 +2,7 @@
 
 **Open work only, in priority order.** Finished work lives in git history; every model
 run, with its numbers, lives in `MODEL_HISTORY.md`. Companions: `DATASET_LABELING_PLAN.md`
-(data loop, v9 protocol), `../DEPLOYMENT.md` (deploy, Android signing/FCM),
+(data loop, v9 protocol), `../deploy/README.md` (deploy, Android signing/FCM),
 `../server/models/MODEL_CARD.md` (version-agnostic pipeline overview).
 
 ★ = needs a human decision or a human-only task. Tiers are in priority order, and so
@@ -20,23 +20,63 @@ open); data and human-task items are as last recorded. Line counts are approxima
 | **App** | 1.9 / versionCode 19 on RuStore since 2026-11-22, and it stays the current version for now (no release planned). Later app work waits on the branch for the next release. Free, Plus and Pro are shown, payment stays off (`ProUi.PAYMENTS_OPEN = false`). |
 | **Server** | `main`'s app API and account service have the second-opinion system retired and scan likes, author profiles and scan report/block removed, and following spaces added. For 1.9, which still calls those routes, the reads answer empty (`routes_legacy_app.py`, outside the schema) so its opinion poll stops retrying; the retired writes and profiles answer 404, which 1.9 shows as a failed action. |
 | **Model** | 2.7.5 deployed (dataset v8). Weak spot: scorch read as healthy. A statistical tie with 2.7.2 on the shared holdout. |
-| **Accounts backend** | Live on the production VDS under `/id/`; real Yandex flow and deletion verified; privacy policy served at `/privacy.html`; a Telegram alert watches for stuck deletions. No backup job (owner's decision). |
+| **Accounts backend** | Live on the production VDS under `/id/`; real Yandex flow and deletion verified; email sign-in live (owner, 2026-12-14); privacy policy served at `/privacy.html`; a Telegram alert watches for stuck deletions. No backup job (owner's decision). |
 | **Data** | Supplement v9 is published (Kaggle revision of the same handle, 2026-12-07): 3,910 rows after `filter_supplement`, 214 early-scorch and 118 houseplant `leaf_spot` families agreed by agent review, 77 v8 brown-tip negatives relabelled to scorch, leaf boxes on 419 rows. No model has trained on it yet. Locked test set T and OOD benchmark v3 are specified, not started. |
-| **Code / CI** | `main` is at #190. Work since 2026-11-24 is on `claude/likikikpa` (PR #191, open): OpenRouter replaced by an OpenAI-compatible backend (codex-lb), consented error reports enabled in production, the dataset round tool (`server/tools/dataset_round.py`), the in-app Community Rules accepted at sign-in, a prompt-cache check on the staff panel's Status page, the Plus plan and the panel's Subscriptions page, the YooKassa order ledger (merged 2026-12-14, switched off), push delivery through FCM (2026-12-14, off until the host has the key), Android UI polish. Compatibility code for app and server versions before 1.8 was removed on 2026-12-14: the app's database migrations start at schema 5 and the community store upgrades from the 1.8-era server's shape. The server job gates on ruff, mypy (every server module) and pytest; every app response is checked against the app's own models (`tests/app_contract.py`). |
+| **Code / CI** | `main` is at #190. Work since 2026-11-24 is on `claude/likikikpa` (PR #191, open): OpenRouter replaced by an OpenAI-compatible backend (codex-lb), consented error reports enabled in production, the dataset round tool (`server/tools/dataset_round.py`), the in-app Community Rules accepted at sign-in, a prompt-cache check on the staff panel's Status page, the Plus plan and the panel's Subscriptions page, the YooKassa order ledger (merged 2026-12-14, switched off), push delivery through FCM (2026-12-14, off until the host has the key), shared-scan moderation in the staff panel, season defaults that follow the phone's hemisphere, Android UI polish. Deployment is one Docker stack for both services (`deploy/compose.yml`, the only production configuration; the systemd unit, start scripts and `config.example.json` are gone); the host has not moved to it yet (P0). Compatibility code for app and server versions before 1.8 was removed on 2026-12-14: the app's database migrations start at schema 5 and the community store upgrades from the 1.8-era server's shape. The server job gates on ruff, mypy (every server module) and pytest; every app response is checked against the app's own models (`tests/app_contract.py`). |
 
 ---
 
 ## P0 — Production
 
-- [ ] **PR #191's app API: check the prompt cache.** The code is live (`35da1c5`,
-      `plantdiseases.service`; `deploy/production-vds/README.md`). On 2026-11-28
-      codex-lb required a key and served `gpt-5.6-luna`, doctor output and
-      care-plan polishes were counted, and a test error report was stored and then
-      removed. The cache hit ratio then stayed 0.0 (16 requests before the
-      13:47 UTC restart, 4 after it). Left: deploy this branch and read the staff
-      panel's Status page, "Prompt cache" (Integrations): it totals every
-      completion's cached prompt tokens per feature over 7 days and turns
-      degraded after 5 cacheable requests (prompt of 1024+ tokens) with no hit.
+- [ ] ★ **Move the production host to the Docker-only stack.** The repository has
+      one production configuration (`deploy/compose.yml`, guide `deploy/README.md`)
+      and no systemd unit or start script. As last recorded (2026-11-28) the host
+      still ran the app API as `plantdiseases.service` from `/opt/plantdiseases`
+      with `/etc/plantdiseases/config.json`, and the account stack from its own
+      copies under `/opt/pd-account-prod/deploy/`. The stack was built and run from
+      the checkout in a sandbox on 2026-12-14 with a stand-in model, LLM gateway
+      and Firebase key; nothing has been done on the host. One-time steps:
+      1. Clone the repository to `/opt/pd-account-prod/repo`. Compare
+         `/etc/pd-account-prod/account-prod.env` with
+         `deploy/production.env.example`: keep `PROD_PROJECT` and
+         `PROD_VOLUME_PREFIX` (they name the existing database and key volumes),
+         add the app API lines (`PROD_APP_IMAGE`, `PROD_APP_API_PORT`,
+         `PROD_MODELS_DIR`, `PROD_APP_DATA_DIR=/var/lib/plantdiseases`) and delete
+         any blank `FCM_SERVICE_ACCOUNT_FILE=`, `PROD_LLM_BASE_URL=`,
+         `PROD_PLANTNET_KEY_FILE=` or `PROD_GEOIP_DB_PATH=` line: a blank value now
+         means "switched off".
+      2. Go through `/etc/plantdiseases/config.json` once. A value that differs
+         from `deploy/compose.yml` and should stay goes into `compose.yml` in a
+         commit. Not checked against the host: rate limit 25 per second with burst
+         40, the three LLM model ids, the 4 GB memory cap. Move the two key files
+         to `/etc/pd-account-prod/app-secrets/llm.key` and `plantnet.key` (mode
+         0400, owner uid 10001).
+      3. Make codex-lb listen on the edge gateway address (`172.31.250.1:2455`)
+         with API-key auth on, and keep the port closed from outside: a container
+         cannot reach the host's `127.0.0.1`.
+      4. Point `PROD_MODELS_DIR` at the deployed bundle. The on-device model is
+         served from the bundle's `aqua/` directory, no longer from
+         `server/static/aqua`.
+      5. Build both images, then `systemctl disable --now plantdiseases`,
+         `chown -R 10001:10001 /var/lib/plantdiseases`, `up -d` and
+         `deploy/nginx/switch.sh pdis.arbuz.lol`. The state directory is used as it
+         is, nothing is copied; the site answers 502 between the stop and the
+         switch (about a minute).
+      6. Check `/api/health`, a scan, `/api/aqua/manifest`, `/id/ready` and the
+         staff panel's status page (LLM backend, push, GeoIP).
+      7. Going back before the cleanup: `deploy/nginx/rollback.sh`, stop
+         `prod-app-api`, `chown -R plantd:plantd /var/lib/plantdiseases`, start the
+         unit. After a quiet week remove the unit file, `/opt/plantdiseases`,
+         `/etc/plantdiseases`, the `plantd` user and the old copies under
+         `/opt/pd-account-prod/deploy/`, and reinstall the deletion alert
+         (`deploy/README.md` §8.4: it now reads the app queue inside the container).
+- [ ] **Check the prompt cache after that deploy.** On 2026-11-28 codex-lb required
+      a key and served `gpt-5.6-luna`, doctor output and care-plan polishes were
+      counted, and the cache hit ratio stayed 0.0 (16 requests before the 13:47 UTC
+      restart, 4 after it). Read the staff panel's Status page, "Prompt cache"
+      (Integrations): it totals every completion's cached prompt tokens per feature
+      over 7 days and turns degraded after 5 cacheable requests (prompt of 1024+
+      tokens) with no hit.
 
 ---
 
@@ -118,43 +158,25 @@ When 2.7.5's successor ships, refresh the README status section and
 
 ## P4 — Product
 
-- [ ] ★ **Ship email/password sign-in (the next auth item).** The account service
-      has it: Yandex Mail, migration `0012`, mailed codes, password reset, encrypted
-      addresses, adding email to a Yandex account or Yandex to an email account, and
-      the 8-character minimum plus 10,000 common passwords check
-      (`account-server/README.md`). Both privacy policies name Yandex Mail and carry
-      the approved deletion wording (2026-11-28). The Android screens are implemented
-      and production builds enable email sign-in by default (can still be disabled
-      with `EMAIL_PASSWORD_AUTH_ENABLED=false`). Left: (1) confirm the host:
-      `deploy/production-vds/README.md` still says the SMTP rollout was not done
-      there, while this item used to say it was live; do its five steps if not, or
-      correct that README (its step 4 also names revision `0015_plan_grants`, the
-      head is `0017_push_notification_jobs`); (2) ship the release APK with email
-      sign-in enabled.
 - [ ] ★ **Switch push delivery on (answers arrive at once, not at the next
       half-hourly check).** The code is on `claude/likikikpa`: the app API reports
       new answers to the account service, which queues a job per account and sends
       a contentless FCM wake-up (`type` and the community actor, nothing else); the
       phone then runs its usual answer check, which stays as the fallback
-      (`DEPLOYMENT.md` §8.2). Nothing is sent until the host has the key. Left:
-      (1) approve the push disclosure in both privacy policies (`push_provider` in
-      `release-policy-gates.json` is `pending_approval`; set `approved` with the
-      time) and publish `privacy.html`; (2) the host steps in
-      `deploy/production-vds/README.md`, "Push notifications (FCM)": the Firebase
-      service-account key file, migration `0017`, both services; (3) ship an app
-      build with the receiver: 1.9 has none, and the account service registers
-      only builds that say they handle the wake-up, so 1.9 keeps polling and none
-      of its tokens are stored; (4) check one real delivery on a phone, and one
-      dead token:
+      (`deploy/README.md` §5.3). The compose file has push on by default, and
+      nothing is sent until the host has the key file. Left: (1) approve the push
+      disclosure in both privacy policies (`push_provider` in
+      `deploy/release-policy-gates.json` is `pending_approval`; set `approved`
+      with the time) and publish `privacy.html`; (2) on the host, after the move
+      to the Docker stack (P0): the Firebase service-account key file and an
+      `up -d`, which also runs migration `0017`; (3) ship an app build with the
+      receiver: 1.9 has none, and the account service registers only builds that
+      say they handle the wake-up, so 1.9 keeps polling and none of its tokens are
+      stored; (4) check one real delivery on a phone, and one dead token:
       the sender reads FCM's `UNREGISTERED` from the error body's `details`, a
       shape written from the SDK's behaviour and not yet seen live (a wrong guess
       shows as `fcm_not_found` on the status page and leaves the device
       registered, it never removes a live one).
-- [ ] **Staff panel: take down a shared scan.** The command-line moderation tool is
-      gone (moderation lives only in the panel), and with it the only way to remove a
-      scan from the community map or resolve the scan reports older app versions
-      filed. `community_safety.remove_scan` / `moderate_content_report` /
-      `pending_content_reports` still exist; they need an admin route and a panel page.
 - [ ] ★ **Check `util/PlantHealth.kt` thresholds against real scan histories.**
       `PlantHealth` turns a plant's scans into the one status the plant header, the
       health card and the room list show. Each scan scores 0 to 100: a healthy
@@ -230,9 +252,9 @@ Each item is its own PR; don't fold one into another.
 - ★ **VK ID sign-in.** Blocked on an owner with a confirmed Gosuslugi account.
   Merged and switched off; it also needs VK registration.
 - **Ship Aqua's OOD floor** with the first `combined` notebook run after the next app
-  release is planned: §5 writes it into the Aqua sidecar (`ood`); copy that
-  `classes.json` with the model into `server/static/aqua/`. Only apps after 1.9 read
-  it, and the v9 ablation runs are `gamma`-only.
+  release is planned: §5 writes it into the Aqua sidecar (`ood`), and the server
+  serves the on-device model straight from the deployed bundle's `aqua/`
+  directory. Only apps after 1.9 read it, and the v9 ablation runs are `gamma`-only.
 - **Delete `routes_legacy_app.py`** (with `tests/test_legacy_app_routes.py` and
   `tests/fixtures/app_1_9_models.kt`) once few installs still run 1.9, i.e. after the
   next app release: it answers 1.9's retired-feature reads with empty shapes.

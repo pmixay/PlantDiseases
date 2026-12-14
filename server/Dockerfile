@@ -37,7 +37,10 @@ ENV PYTHONUNBUFFERED=1 \
     # ViT forward is using the cores. With INFER_WORKERS=1 (one inference
     # at a time) that single scan gets the whole CPU.
     OMP_NUM_THREADS=1 \
-    MKL_NUM_THREADS=1
+    MKL_NUM_THREADS=1 \
+    # The ONNX Runtime wheel ships a usage-telemetry client. This keeps it
+    # off: the service reports nothing to third parties about its runs.
+    ORT_DISABLE_TELEMETRY=1
 
 WORKDIR /app
 
@@ -60,8 +63,10 @@ COPY static ./static
 # The model bundle and all state come from mounts: production binds one host
 # directory at /data, the local stack mounts a volume per store under /data.
 # The directories exist here, owned by the service user, so those volumes
-# start out writable and the image can also run with nothing mounted.
-RUN mkdir -p /app/logs /app/models /app/data \
+# start out writable and the image can also run with nothing mounted. No
+# VOLUME is declared: every mount is named in the compose files, so a
+# container leaves no anonymous volume behind.
+RUN mkdir -p /app/logs /app/models \
         /data/community /data/community-thumbs /data/training \
         /data/training-images /data/telemetry \
         /data/app-cache /data/logs /run/internal-token && \
@@ -69,8 +74,6 @@ RUN mkdir -p /app/logs /app/models /app/data \
     chown -R plantd:plantd /app /data && \
     chown 10002:10002 /run/internal-token && \
     chmod 0750 /run/internal-token
-
-VOLUME ["/app/models", "/app/data"]
 
 USER plantd
 
