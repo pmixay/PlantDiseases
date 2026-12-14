@@ -153,9 +153,8 @@ the hardened unit in §5. Point every one of these at the state directory.
 | Key | Default |
 |---|---|
 | `log_dir` | `logs` (rotating, 5 MB × 5 backups) |
-| `feedback_db_path` / `feedback_img_dir` | `server/feedback.db` / `server/feedback_images` |
+| `training_db_path` / `training_image_dir` | `server/training.db` / `server/training_images` (consented, de-identified crops) |
 | `community_db_path` / `community_thumb_dir` | `server/community.db` / `server/community_thumbs` |
-| `labeling_db_path` / `labeling_img_dir` | `server/labeling.db` / `server/labeling_images` |
 | `telemetry_db_path` | `server/telemetry.db` |
 | `usage_metrics_db_path` | `server/usage_metrics.db` (anonymous daily usage totals) |
 | `plant_photo_cache_dir` | `server/plant_photo_cache` |
@@ -363,12 +362,10 @@ Environment=TRUSTED_PROXIES=127.0.0.1
 Environment=FORWARDED_ALLOW_IPS=127.0.0.1
 Environment=LOG_DIR=/var/lib/plantdiseases/logs
 Environment=AI_CACHE_DIR=/var/lib/plantdiseases/ai_cache
-Environment=FEEDBACK_DB_PATH=/var/lib/plantdiseases/feedback.db
-Environment=FEEDBACK_IMG_DIR=/var/lib/plantdiseases/feedback_images
+Environment=TRAINING_DB_PATH=/var/lib/plantdiseases/training.db
+Environment=TRAINING_IMAGE_DIR=/var/lib/plantdiseases/training_images
 Environment=COMMUNITY_DB_PATH=/var/lib/plantdiseases/community.db
 Environment=COMMUNITY_THUMB_DIR=/var/lib/plantdiseases/community_thumbs
-Environment=LABELING_DB_PATH=/var/lib/plantdiseases/labeling.db
-Environment=LABELING_IMG_DIR=/var/lib/plantdiseases/labeling_images
 Environment=TELEMETRY_DB_PATH=/var/lib/plantdiseases/telemetry.db
 Environment=USAGE_METRICS_DB_PATH=/var/lib/plantdiseases/usage_metrics.db
 Environment=GEOIP_DB_PATH=/var/lib/plantdiseases/geoip/GeoLite2-City.mmdb

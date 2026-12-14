@@ -29,7 +29,7 @@ version-agnostic and carries no run-specific numbers by design.
   → per-creator cap → vision-agent judge      user feedback → correction (weak label)
        │ manifest.csv (verified_by=agent_vision)       │
        ▼                                               ▼
-  Kaggle supplement  ◄──── fold judged ──────  tools/export_data.py (offline pull)
+  Kaggle supplement  ◄──── fold judged ──────  tools/export_training_bundle.py (offline pull)
        │ pulled by train_notebook.ipynb → model bundle
 ```
 
@@ -1460,8 +1460,9 @@ the safety asymmetry. Recorded so it is not re-proposed.
 **Safety asymmetry (the priority).** The harm is a *confident wrong diagnosis* — calling
 a healthy plant diseased, or diagnosing a non-plant/blur. Prefer precision + "I'm not
 sure" over recall; a false disease alarm is worse UX than a missed mild disease. Keep +
-tune the runtime guards (`pipeline.py`: blur gate, OOD AND-gate, conformal sets,
-weak-healthy reroute, low-confidence demotion). Judge a version by false-disease-fire
+tune the runtime guards (`pipeline.py`: blur gate, OOD AND-gate, conformal sets, the
+`uncertain_healthy` and `low_confidence` warnings; postprocessing warns and never
+swaps the class). Judge a version by false-disease-fire
 rate on healthy/boundary inputs ↓, healthy P/R high, conformal coverage ≥ target,
 OOD/blur still reject junk.
 
@@ -1494,14 +1495,21 @@ sweep on fold-in (pHash ≤ 6; provenance `agent_vision` > `model+user` > `model
 
 ## Production signal loop (server, no review)
 
-Recorded post-response (consent-gated, anonymized: JPEG q88, EXIF/GPS stripped, ≤1024 px;
-only linkage `scan_id`):
-- **Scans:** every `/api/analyze` except `not_a_plant`/blur; uncertain (`pending`) + all
-  disease always kept, confident healthy sampled at 0.1; `pending` expires 90 days.
-- **Feedback:** negative → re-opens `pending` under `user_feedback` at the corrected
-  class; positive → promotes to `auto_yes`.
-- **Export:** `tools/export_data.py` → one `tar.gz` of `labeling.db`/`feedback.db`/
-  `community.db` (read-only); maintainer judges offline + folds in.
+Recorded post-response by `server/training_store.py` (`training.db`), off unless
+`TRAINING_CAPTURE_ENABLED`, and only with the user's consent. A stored sample is a
+detector-backed leaf crop, re-encoded with no metadata, at most 1024 px; the store has
+no account, device, IP, filename or free-text column.
+- **Scans:** every `/api/analyze` that did not abstain; a sample is `auto_yes` when its
+  conformal set is exactly the predicted class, else `pending`. Confident non-disease
+  results are sampled at `TRAINING_HEALTHY_KEEP_RATE` (0.1), with a per-class daily cap
+  and a retention window (`TRAINING_RETENTION_DAYS`, 90).
+- **Feedback:** a 30-day receipt links a feedback tap to its sample; the corrected class
+  is stored beside the model's verdict as a hint.
+- **Export:** `tools/export_training_bundle.py --output-dir DIR` writes one
+  privacy-checked archive of the training store and consented forum photos (read-only);
+  the maintainer judges offline and folds in. `tools/analyse_training_data.py` is the
+  read-only inventory. The sections above that still name `labeling.db`, `feedback.db`,
+  `tools/export_data.py` or `tools/analyse_feedback.py` predate this store.
 
 ## Risks
 

@@ -14,7 +14,11 @@ checks in ``test_data_invariants.py`` cannot:
   in the EXIF-rotated frame a browser labelling tool shows;
 * the pooled PlantDoc -> YOLO build writes byte-identical files, and draws the
   identical seeded train/val split, as the serial loop it replaced, and decodes
-  only rows that carry a box.
+  only rows that carry a box;
+* a PlantDoc photo whose classifier crops sit in a split that is scored through
+  the detector goes to detector val, and nothing else about the draw moves;
+* the notebook's own generated detector folder is never picked up as a
+  user-supplied dataset on the next run.
 """
 
 from __future__ import annotations
@@ -410,8 +414,16 @@ def _detector_ns(tmp_path: Path, ds) -> dict:
     sys.modules["datasets"] = types.SimpleNamespace(Image=_HFImage)
     s3 = _cell("def build_yolo_detection_dataset_from_plantdoc(")
     ns["DETECTOR_DATA_ROOT"] = tmp_path / "data_v2" / "detector"
+    ns["DETECTOR_HELDOUT_ROOTS"] = tuple(
+        tmp_path / "data_v2" / "val" / name for name in ("realworld", "temperature_cal", "holdout"))
     ns["_hf_load_with_retry"] = lambda name: ds
     ns["iter_images"] = lambda root: (p for p in sorted(Path(root).rglob("*.jpg")))
+
+    def read_sidecar(p: Path):
+        side = Path(p).with_suffix(".json")
+        return json.loads(side.read_text()) if side.exists() else None
+
+    ns["read_sidecar"] = read_sidecar
     exec(compile(_between(s3, "def _link_or_copy(", "yaml_path = find_detector_yaml()"),  # noqa: S102
                  "<notebook §3 detector dataset>", "exec"), ns)
     return ns
@@ -469,6 +481,64 @@ def test_supplement_boxes_join_the_detector_set_only_from_train(tmp_path, _fake_
     assert os.path.samefile(some, train / "leaf_spot" / "supp_leaf_spot_0.jpg"), "not hard-linked"
     label = (out / "labels" / some.parent.name / "supp_leaf_spot_0.txt").read_text()
     assert label == "0 0.500000 0.500000 0.300000 0.400000\n"
+
+
+def _hold_out_crop(root: Path, plant_id: str, source: str = "plantdoc") -> None:
+    """One classifier crop (photo + sidecar) of ``plant_id`` in a held-out split."""
+    crop = root / "leaf_spot" / f"{plant_id}_0.jpg"
+    _photo(crop, seed=len(plant_id))
+    crop.with_suffix(".json").write_text(json.dumps({"source": source, "plant_id": plant_id}))
+
+
+def test_plantdoc_photos_held_out_by_the_classifier_never_train_the_detector(
+        tmp_path, _fake_datasets_module):
+    ds = _plantdoc()
+    ref_ns = _detector_ns(tmp_path / "ref", ds)
+    ref_ns["TRAIN_ROOT"].mkdir(parents=True)
+    ref_ns["build_yolo_detection_dataset_from_plantdoc"]()
+    ref = {p.stem: p.parent.name for p in (ref_ns["DETECTOR_DATA_ROOT"] / "images").rglob("*.jpg")}
+    was_train = sorted(stem for stem, target in ref.items() if target == "train")
+    assert len(was_train) > 6, "fixture must leave PlantDoc photos in detector train"
+
+    ns = _detector_ns(tmp_path / "run", ds)
+    ns["TRAIN_ROOT"].mkdir(parents=True)
+    realworld, temp_cal, holdout = ns["DETECTOR_HELDOUT_ROOTS"]
+    held = {was_train[0]: realworld, was_train[1]: temp_cal, was_train[2]: holdout}
+    for plant_id, root in held.items():
+        _hold_out_crop(root, plant_id)
+    # Not held out as far as the detector is concerned: the same id under another
+    # source, and a PlantDoc crop in a split that is not scored through Stage 1.
+    _hold_out_crop(realworld, was_train[3], source="inat")
+    _hold_out_crop(tmp_path / "run" / "data_v2" / "val" / "conformal_cal", was_train[4])
+
+    ns["build_yolo_detection_dataset_from_plantdoc"]()
+    got = {p.stem: p.parent.name for p in (ns["DETECTOR_DATA_ROOT"] / "images").rglob("*.jpg")}
+    assert got.keys() == ref.keys()
+    moved = {stem for stem in ref if got[stem] != ref[stem]}
+    assert moved == set(held), "only the held-out PlantDoc photos may change side"
+    assert all(got[stem] == "val" for stem in held)
+    for stem in held:      # the label file follows its photo
+        assert (ns["DETECTOR_DATA_ROOT"] / "labels" / "val" / f"{stem}.txt").is_file()
+        assert not (ns["DETECTOR_DATA_ROOT"] / "labels" / "train" / f"{stem}.txt").exists()
+
+
+def test_generated_detector_folder_is_not_a_user_dataset(tmp_path):
+    s3 = _cell("def build_yolo_detection_dataset_from_plantdoc(")
+    root = tmp_path / "data_v2"
+    ns = {"ROOT": root, "DETECTOR_DATA_ROOT": root / "detector", "Path": Path}
+    exec(compile(_between(s3, "def find_detector_yaml(", "def _yolo_label_ids("),  # noqa: S102
+                 "<notebook §3 find_detector_yaml>", "exec"), ns)
+    find = ns["find_detector_yaml"]
+    assert find() is None                                  # no data_v2 at all
+    (root / "detector").mkdir(parents=True)
+    (root / "detector" / "data.yaml").write_text("nc: 1\n")
+    (root / "cache_coco").mkdir()
+    (root / "cache_coco" / "data.yaml").write_text("nc: 80\n")
+    assert find() is None, "the previous run's generated dataset must be rebuilt, not reused"
+    for name in ("zeta", "alpha"):
+        (root / "user" / name).mkdir(parents=True)
+        (root / "user" / name / "data.yaml").write_text("nc: 1\n")
+    assert find() == root / "user" / "alpha" / "data.yaml"  # user data wins, in sorted order
 
 
 # ── §2 tail: the re-stamped next manifest ─────────────────────────────────

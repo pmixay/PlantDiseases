@@ -492,6 +492,37 @@ pass: `detector.onnx` with the server's letterbox/NMS, padded crops, the app's
 nearest older quantity is `crop_only_disease_macro_f1`, and even that one now
 uses padded crops. Read a cross-boundary delta of a few points as the
 instrument, not the model.
+
+**Four recipe changes take effect with the first 2.7.6 run** (made 2026-12-14, before
+any 2.7.6 bundle existed, so they are part of that recipe, not a version of their own):
+
+- **Stage 1 no longer trains on photos Stage 2 is graded on.** PlantDoc photos whose
+  classifier crops sit in `val_realworld`, `temperature_cal` or the holdout go to
+  detector validation instead of detector training (`DETECTOR_HELDOUT_ROOTS`, §3;
+  supplement boxes already followed this rule). The detector trains on fewer PlantDoc
+  photos, so `stage1_detection` and every served number on those splits are not
+  comparable with 2.7.5 and earlier: the old values carried a small optimistic bias
+  from a detector that had seen the frame. Read the first cross-boundary delta as
+  the instrument.
+- **Ratio splits are reproducible.** Groups are sorted before the seeded draw, so the
+  same corpus gives the same `val_*` rows on any filesystem. Earlier draws depended on
+  directory walk order. The holdout was always a property of the row and is unchanged.
+- **Temperature is fitted to convergence** (LBFGS with a strong-Wolfe line search).
+  The old fixed-step fit stopped within about 5 to 8 % of the optimum in T on
+  synthetic checks, so a T that moves by that much against the ledger's 0.71 to 0.85
+  is the fit, not the model. Argmax metrics cannot move with it.
+- **The aqua student is validated on the served view** (resize by
+  `EVAL_RESIZE_RATIO`, then centre crop), not on a plain resize, so its KD
+  validation macro-F1 shifts slightly against earlier runs.
+
+**Supplement-only slices are thin in two classes.** v9's eval-eligible rows hold 6
+`pests` and 2 `viral_disease` photos; the holdout drawn from them holds about 4 and 0.
+All-class disease macro-F1 on the holdout therefore swings by several points on a
+handful of rows (a linear-probe check gave a 95 % half-width of ±0.095 on the
+all-class figure, against about ±0.02 for a paired difference over the five
+well-supplied classes). Report accuracy, per-class recall and precision with CIs, and
+macro-F1 over the supported classes, and say which classes those are.
+
 To compare release A with release B on data *both* never saw:
 
 - **Holdout** — valid for any pair where both trained with the carve (2.7.2 and

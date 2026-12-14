@@ -153,13 +153,16 @@ cd server && pytest tests/account -q          # account tests; also part of the 
 ## ML work — use the bundled skill
 
 Anything touching the model (notebook, pipeline, model families, training/eval/calibration,
-ONNX/TFLite export + INT8, ship gate, `models/` bundle, feedback→retraining loop) goes
-through `.claude/skills/houseplant-disease-ml/` (`SKILL.md`, `references/`, `scripts/`).
-Follow its discipline (group-aware splits, paired-bootstrap ship gates, calibration +
-conformal, honest-uncertainty refusal) rather than ad-hoc ML reasoning. Helpers:
-`scripts/nbtool.py list|section N|grep PATTERN` navigates the huge notebook;
-`server/tools/verify_bundle.py models/` grades a `bundle_manifest.json` (the skill's older
-`scripts/check_bundle.py` is not the production boot contract).
+ONNX/TFLite export + INT8, ship gate, `models/` bundle, the supplement and its collection
+rounds, feedback→retraining loop) goes through `.claude/skills/houseplant-disease-ml/`
+(`SKILL.md`, `references/`, `scripts/`). Follow its discipline (group-aware splits,
+paired-bootstrap comparisons, calibration + conformal, honest-uncertainty refusal) rather
+than ad-hoc ML reasoning. Helpers: `scripts/nbtool.py list|section N|grep PATTERN|dump DIR|edit EDITS.py|check`
+reads and edits the huge notebook without loading it whole (never rewrite a code cell to
+change a few lines); `server/tools/verify_bundle.py models/` grades a
+`bundle_manifest.json`; `scripts/backbone_probe.py` screens a candidate backbone with a
+linear probe on CPU, only when experiments are asked for, in a scratch directory, and its
+result is a hint for a GPU run, never release evidence.
 
 ## Architecture — the invariants
 
@@ -297,7 +300,7 @@ detail screen only.
   channels, background launches) before every test method. `PlantDiseasesAppBootTest` is
   the one that boots it on purpose.
 - **`/api/feedback` accepts labels the head does not predict** via
-  `_FEEDBACK_OUT_OF_HEAD_CLASSES` in `main.py` (incl. `is_a_plant`, the "the reject was
+  `FEEDBACK_OUT_OF_HEAD_CLASSES` in `feedback_labels.py` (incl. `is_a_plant`, the "the reject was
   wrong" signal that retrains the rejection head). They are tagged `out_of_head` and feed
   retraining, not inference. The in-head set derives from `classifier.DEFAULT_CLASS_NAMES`;
   never hard-code it.

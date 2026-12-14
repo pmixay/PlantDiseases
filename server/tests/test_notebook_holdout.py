@@ -305,3 +305,36 @@ def test_temperature_is_not_claimed_to_move_predictions():
     because "recalibrate temperature to fix recall" is the plausible-sounding
     wrong answer this project has to keep not taking."""
     assert "argmax(z / T) == argmax(z)" in _section_source("MODEL_VERSION =")
+
+
+def test_group_split_does_not_depend_on_directory_walk_order(tmp_path):
+    """Same seed, same corpus, same split — whatever order the filesystem lists it in.
+
+    ``make_group_split`` shuffles each class's group ids with a seeded RNG. The
+    ids used to arrive in directory-walk order, which differs between machines
+    and between two builds on one machine, so the seed alone did not pin the
+    split. Feed the same tree through two opposite walk orders and require the
+    identical held-out set."""
+    src = _section_source("def make_group_split(")
+    block = src[src.index("def make_group_split("):src.index("# ── Content-hash memo")]
+
+    def run(tag: str, reverse: bool) -> set[str]:
+        train, dest = tmp_path / tag / "train", tmp_path / tag / "val"
+        _build(train, n_per_class=40)
+
+        def iter_images(root):
+            return iter(sorted((p for p in Path(root).rglob("*") if p.suffix == ".jpg"),
+                               reverse=reverse))
+
+        def read_sidecar(p):
+            q = p.with_suffix(".json")
+            return json.loads(q.read_text()) if q.exists() else None
+
+        ns = {"CLASSES": CLASSES, "TRAIN_ROOT": train, "iter_images": iter_images,
+              "read_sidecar": read_sidecar, "random": random, "shutil": shutil, "Path": Path}
+        exec(compile(block, "<notebook make_group_split>", "exec"), ns)  # noqa: S102
+        ns["make_group_split"](dest, 0.25, 3, "probe")
+        return {p.name for p in dest.rglob("*.jpg")}
+
+    forward, backward = run("forward", reverse=False), run("backward", reverse=True)
+    assert forward and forward == backward

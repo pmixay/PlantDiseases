@@ -56,7 +56,7 @@ without data. Specified in `DATASET_LABELING_PLAN.md`.
       `REQUIRE_OOD_BENCHMARK` stays `False` until it exists.
 - [ ] ★ **2.7.6 on v9, with the augmentation ablation, on Colab at `SEED=0`** (v9 is
       published; §1 is already at `MODEL_VERSION='2.7.6'`). Run 1 is the default
-      notebook (`TRAIN_AUGMENTATION='on'`, `TRAIN_MODE='gamma'`): the 2.7.6 ship
+      notebook (`TRAIN_AUGMENTATION='on'`, `TRAIN_MODE='combined'`): the 2.7.6 ship
       candidate. Run 2 is the ablation arm, identical except §4
       `TRAIN_AUGMENTATION='off'` (geometry only, profile
       `serve_parity_v2_geometry_only`). Score both on the v9 holdout with
@@ -64,6 +64,12 @@ without data. Specified in `DATASET_LABELING_PLAN.md`.
       off arm wins outside the CI. 2.7.5 cannot be the control: §1/§4 now enforce
       determinism before head training and the live sources drift. Run 2 is optional
       if only a better model is wanted, not the answer to whether augmentation helps.
+      Four recipe changes made on 2026-12-14 ride with this run (detector no longer
+      trains on graded PlantDoc photos, sorted ratio splits, converged temperature fit,
+      student validated on the served view): `MODEL_HISTORY.md`, "How to compare two
+      releases", says which numbers they move. The v9 holdout has about 4 `pests` rows
+      and no `viral_disease`: score it on accuracy, per-class CIs and macro-F1 over the
+      five supplied classes, not on the all-class macro-F1.
 - [ ] **Watch feedback correcting "healthy" to scorch** (ongoing,
       `server/tools/analyse_training_data.py`). 15 of 2.7.5's 25 wrong "healthy" calls
       on the holdout are scorch; production feedback is the only real-distribution
@@ -155,6 +161,13 @@ Each item is its own PR; don't fold one into another.
 
 - [ ] ★ **README app screenshots** (scan result, garden, care calendar, community map)
       → `docs/assets/screenshots/` + a row in "What it does". Needs a device.
+- [ ] **Rewrite the locked-test-set carve rule against the current stores.**
+      `DATASET_LABELING_PLAN.md` ("Locked deployment-representative test set", P5 and
+      "Contract frictions") still names `labeling.db`, `feedback.db`,
+      `tools/export_data.py` and `tools/analyse_feedback.py`. They were replaced by
+      `training_store.py` (`training.db`), `tools/export_training_bundle.py` and
+      `tools/analyse_training_data.py`. Do it before carving T, so the carve is
+      specified on fields the export archive really has.
 
 ---
 
@@ -212,9 +225,11 @@ rise or scorch recall's CI straddles 0.
 
 ### Settled — do not retry
 
-Each was run as a single knob and measured; re-proposing costs a run. (Scorch numbers
-come from the v2 hibiscus arm, a regression alarm rather than an independent
-instrument.)
+Each was run as a single knob and measured; re-proposing costs a run. The scorch
+numbers come from the v2 hibiscus arm, a one-species regression alarm that the
+2026-08-23 audit withdrew as evidence. So read every row but the last as "do not
+retry on the same instrument": a lever may be reopened once T or the v9 holdout can
+judge it. Only the temperature row is arithmetic and stays closed.
 
 | lever | verdict | why |
 |---|---|---|
