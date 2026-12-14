@@ -11,6 +11,7 @@ import pytest
 import community_popular
 import community_scans
 from countries import to_iso_alpha2
+from tests.conftest import _test_actor_id
 
 
 @pytest.mark.parametrize(
@@ -33,12 +34,12 @@ def test_record_scan_canonicalizes_country(community_store):
     """Two uploads for the same country in different case land in one ISO
     bucket, so popular_snapshot(country="RU") sees both."""
     community_scans.record_scan(
-        scan_id="canonscan01", user_pseudo_id="pseudo-canon-a",
+        scan_id="canonscan01", account_actor_id=_test_actor_id("canon-a"),
         country="ru", region="Moscow", disease="leaf_spot",
         species="Spathiphyllum blandum",
     )
     community_scans.record_scan(
-        scan_id="canonscan02", user_pseudo_id="pseudo-canon-b",
+        scan_id="canonscan02", account_actor_id=_test_actor_id("canon-b"),
         country="RU", region="Moscow", disease="leaf_spot",
         species="Monstera deliciosa",
     )

@@ -84,11 +84,17 @@ class _TestAccountAuthenticator:
             raise AccountAuthenticationError from None
 
 
-class _AccountAwareTestClientMixin:
-    """Translate legacy test identity fields into signed-test principals.
+def _test_actor_id(identity: str) -> str:
+    """The community actor id a signed test token for ``identity`` resolves to."""
+    return str(uuid.uuid5(uuid.NAMESPACE_URL, f"test-account:{identity}"))
 
-    Production handlers never inspect these fields; this adapter keeps older
-    endpoint fixtures readable while exercising the new claim-derived path.
+
+class _AccountAwareTestClientMixin:
+    """Sign community requests as a test account.
+
+    A request that carries no ``Authorization`` header is signed in as the
+    default test account; a test that needs another one passes
+    ``headers={"Authorization": f"Bearer {_test_access_token(identity)}"}``.
     """
 
     def request(self, method, url, **kwargs):
@@ -100,15 +106,8 @@ class _AccountAwareTestClientMixin:
         ):
             data = kwargs.get("data") if isinstance(kwargs.get("data"), dict) else {}
             body = kwargs.get("json") if isinstance(kwargs.get("json"), dict) else {}
-            params = kwargs.get("params") if isinstance(kwargs.get("params"), dict) else {}
-            identity = (
-                data.get("user_pseudo_id")
-                or body.get("user_pseudo_id")
-                or params.get("user_pseudo_id")
-                or "default-account"
-            )
             nickname = data.get("nickname") or body.get("nickname") or "Test Fern"
-            headers["Authorization"] = f"Bearer {_test_access_token(str(identity), str(nickname))}"
+            headers["Authorization"] = f"Bearer {_test_access_token('default-account', str(nickname))}"
         response = super().request(method, url, headers=headers, **kwargs)
         _assert_app_can_decode(method, request_path, response)
         return response

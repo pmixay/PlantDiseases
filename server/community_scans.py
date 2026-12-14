@@ -202,8 +202,7 @@ def _save_thumbnail(scan_id: str, image_bytes: bytes) -> str | None:
 def record_scan(
     *,
     scan_id: str,
-    user_pseudo_id: str | None = None,
-    account_actor_id: str | None = None,
+    account_actor_id: str,
     country: str,
     region: str = "",
     city: str | None = None,
@@ -226,7 +225,7 @@ def record_scan(
     generated plant-vibe handle shown in the feed.
     """
     community.init_db()
-    legacy_id, actor_id = community._identity(user_pseudo_id, account_actor_id)
+    actor_id = community._actor(account_actor_id)
     now = int(time.time())
     # The connection address may be used by the in-memory HTTP limiter, but it
     # is never persisted on account-era community rows.
@@ -263,14 +262,13 @@ def record_scan(
         thumb_path = _save_thumbnail(scan_id, image_bytes) if image_bytes else None
         cur = conn.execute(
             "INSERT INTO community_scans ("
-            "  scan_id, user_pseudo_id, account_actor_id, country, region, city, lat, lon, "
+            "  scan_id, account_actor_id, country, region, city, lat, lon, "
             "  disease, confidence, "
             "  species, species_lower, species_score, thumb_path, locale, "
             "  nickname, author_id, client_ip_hash, public_id, created_at"
-            ") VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+            ") VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
             (
                 scan_id,
-                legacy_id,
                 actor_id,
                 country,
                 region_value,
@@ -331,8 +329,7 @@ def record_analysis_scan(
     image_binding = hashlib.sha256(
         token.encode("utf-8") + b"\0" + hashlib.sha256(image_bytes).digest()
     ).hexdigest()
-    _legacy_id, actor_id = community._identity(None, account_actor_id)
-    assert actor_id is not None
+    actor_id = community._actor(account_actor_id)
     now = int(time.time())
     country_value = to_iso_alpha2(country)
     region_value = region or ""

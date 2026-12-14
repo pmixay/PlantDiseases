@@ -59,13 +59,15 @@ def test_tombstone_hides_immediately_then_retryable_cleanup_removes_actor_data(
         region="London",
         image_bytes=thumbnail_bytes,
     )
-    community_scans.record_scan(
-        scan_id="keep-legacy-scan",
-        user_pseudo_id=legacy,
-        country="GB",
-        region="London",
-        disease="healthy",
-    )
+    # A row stored before accounts existed: no account actor, only a pseudo id.
+    community.init_db()
+    with closing(sqlite3.connect(community.COMMUNITY_DB_PATH)) as connection, connection:
+        connection.execute(
+            "INSERT INTO community_scans (scan_id, user_pseudo_id, country, region, "
+            "disease, public_id, created_at) VALUES (?, ?, 'GB', 'London', 'healthy', ?, ?)",
+            ("keep-legacy-scan", legacy, community.public_scan_token("keep-legacy-scan"),
+             int(time.time())),
+        )
     community_views.record_view("keep-legacy-scan", account_actor_id=owner)
     assert community_views.view_count_for("keep-legacy-scan") == 1
     community_views.record_view(
