@@ -121,7 +121,7 @@ struct PlantCareCard: View {
       ForEach(plant.reminders ?? []) { item in
         row(item.symbol, item.title(russian: s.russian), item.interval, last: nil, off: !item.enabled)
       }
-      if let hint = suggestion { hint }
+      suggestion
     }.card()
   }
 

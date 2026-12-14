@@ -13,6 +13,7 @@ struct ShareScanButton: View {
       Task { if await session.requireAccount(.share) { open = true } }
     } label: {
       Label(s.t("Share with the community", "Поделиться с сообществом"), systemImage: "person.2")
+        .frame(maxWidth: .infinity)
     }
     .glassButton()
     .sheet(isPresented: $open) {

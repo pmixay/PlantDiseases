@@ -88,9 +88,10 @@ private struct AccountPhotoSection: View {
       HStack(spacing: 16) {
         AccountAvatar(url: session.avatarURL, size: 72)
         VStack(alignment: .leading, spacing: 10) {
-          PhotosPicker(selection: $item, matching: .images) {
-            Text(s.t("Change profile picture", "Изменить фото профиля"))
-          }
+          PhotosPicker(
+            s.t("Change profile picture", "Изменить фото профиля"), selection: $item,
+            matching: .images
+          )
           .glassButton()
           .disabled(busy)
           if session.avatarURL != nil {

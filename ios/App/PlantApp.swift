@@ -113,29 +113,7 @@ struct PlantApp: App {
         if !introSeen && !s.demo {
           Intro { introSeen = true }
         } else {
-          TabView(selection: $s.tab) {
-            Tab(s.t("Home", "Главная"), systemImage: "house", value: 0) {
-              NavigationStack { Home() }
-            }
-            Tab(s.t("Community", "Сообщество"), systemImage: "person.2", value: 1) {
-              NavigationStack { Community() }
-            }
-            Tab(s.t("Scan", "Сканер"), systemImage: "viewfinder", value: 2, role: scannerTabRole) {
-              NavigationStack { ScannerView() }
-            }
-            Tab(s.t("Garden", "Сад"), systemImage: "leaf", value: 3) {
-              NavigationStack { GardenView() }
-            }
-            Tab(s.t("Profile", "Профиль"), systemImage: "person.crop.circle", value: 4) {
-              NavigationStack { Profile() }
-            }
-          }
-          .tabBarShrinksOnScroll()
-          .task { await s.refresh() }
-          .sheet(item: $s.selected) { scan in
-            NavigationStack { ResultView(scan: scan) }.signInGate()
-          }
-          .signInGate()
+          RootTabs()
         }
       }
       .environmentObject(s)
@@ -151,6 +129,48 @@ struct PlantApp: App {
         Text(s.message ?? "")
       }
     }
+  }
+}
+
+/// The five tabs. The scanner is the prominent one: from iOS 27 the tab bar shows it as its
+/// own button.
+struct RootTabs: View {
+  @EnvironmentObject var s: Store
+  @EnvironmentObject var session: Session
+  @ObservedObject private var activity = CommunityActivity.shared
+  @Environment(\.scenePhase) private var phase
+
+  var body: some View {
+    TabView(selection: $s.tab) {
+      Tab(s.t("Home", "Главная"), systemImage: "house", value: 0) {
+        NavigationStack { Home() }
+      }
+      Tab(s.t("Community", "Сообщество"), systemImage: "person.2", value: 1) {
+        NavigationStack { Community() }
+      }.badge(activity.unread)
+      Tab(s.t("Scan", "Сканер"), systemImage: "viewfinder", value: 2, role: scannerTabRole) {
+        NavigationStack { ScannerView() }
+      }
+      Tab(s.t("Garden", "Сад"), systemImage: "leaf", value: 3) {
+        NavigationStack { GardenView() }
+      }
+      Tab(s.t("Profile", "Профиль"), systemImage: "person.crop.circle", value: 4) {
+        NavigationStack { Profile() }
+      }
+    }
+    .tabBarShrinksOnScroll()
+    .task { await s.refresh() }
+    // New answers for the member: asked at launch, after sign-in or sign-out and each time
+    // the app comes back to the front. There is no push on iPhone.
+    .task(id: session.signedIn) { await activity.refresh(signedIn: session.signedIn) }
+    .onChange(of: phase) { _, now in
+      guard now == .active else { return }
+      Task { await activity.refresh(signedIn: session.signedIn) }
+    }
+    .sheet(item: $s.selected) { scan in
+      NavigationStack { ResultView(scan: scan) }.signInGate()
+    }
+    .signInGate()
   }
 }
 

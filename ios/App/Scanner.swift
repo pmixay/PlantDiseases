@@ -122,7 +122,9 @@ struct ScannerView: View {
   }
 
   private var sources: some View {
-    GlassGroup(spacing: 12) {
+    // Read here: the picker builds its label outside the main actor.
+    let pick = s.t("Choose photo", "Выбрать фото")
+    return GlassGroup(spacing: 12) {
       HStack(spacing: 12) {
         if UIImagePickerController.isSourceTypeAvailable(.camera) {
           Button {
@@ -132,8 +134,7 @@ struct ScannerView: View {
           }.glassButton().accessibilityIdentifier("camera")
         }
         PhotosPicker(selection: $item, matching: .images) {
-          Label(s.t("Choose photo", "Выбрать фото"), systemImage: "photo")
-            .frame(maxWidth: .infinity)
+          Label(pick, systemImage: "photo").frame(maxWidth: .infinity)
         }.glassButton().accessibilityIdentifier("library")
       }.controlSize(.large)
     }

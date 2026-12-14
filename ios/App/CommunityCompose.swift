@@ -241,7 +241,9 @@ struct ForumComposer: View {
   }
 
   private var photosSection: some View {
-    Section {
+    // Read here: the picker builds its label outside the main actor.
+    let add = s.t("Add a photo", "Добавить фото")
+    return Section {
       ComposerPhotos(ids: model.draft.mediaIDs, fixed: model.scanMedia) { model.remove($0) }
       if model.uploading > 0 { ProgressView() }
       if model.draft.mediaIDs.count < ForumLimits.postPhotos {
@@ -250,7 +252,7 @@ struct ForumComposer: View {
           maxSelectionCount: ForumLimits.postPhotos - model.draft.mediaIDs.count,
           matching: .images
         ) {
-          Label(s.t("Add a photo", "Добавить фото"), systemImage: "photo.badge.plus")
+          Label(add, systemImage: "photo.badge.plus")
         }
       }
       FieldNote(phrase: model.problems[.photos])
@@ -518,7 +520,8 @@ struct AnswerComposer: View {
   }
 
   private var photos: some View {
-    Section {
+    let add = s.t("Add a photo", "Добавить фото")
+    return Section {
       ComposerPhotos(ids: model.draft.mediaIDs) { id in model.draft.mediaIDs.removeAll { $0 == id } }
       if model.uploading > 0 { ProgressView() }
       if model.draft.mediaIDs.count < ForumLimits.answerPhotos {
@@ -527,7 +530,7 @@ struct AnswerComposer: View {
           maxSelectionCount: ForumLimits.answerPhotos - model.draft.mediaIDs.count,
           matching: .images
         ) {
-          Label(s.t("Add a photo", "Добавить фото"), systemImage: "photo.badge.plus")
+          Label(add, systemImage: "photo.badge.plus")
         }
       }
       FieldNote(phrase: model.problems[.photos])

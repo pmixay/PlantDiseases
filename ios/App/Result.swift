@@ -234,6 +234,8 @@ struct ResultView: View {
     careCard(state)
     if state.alternatives.count > 1 { alternatives(state) }
     if state.showsDoctor { doctorButton }
+    // The server shares only a scan it analysed itself: an offline result has no scan id.
+    if d.scan_id != nil, !d.offline, !s.demo { ShareScanButton(scan: scan) }
   }
 
   private func careCard(_ state: ResultState) -> some View {

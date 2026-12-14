@@ -17,7 +17,7 @@ struct SpeciesInfo: Decodable, Equatable {
   var photos: [URL] {
     var seen = Set<String>()
     var list = [URL]()
-    for raw in [image_url].compactMap { $0 } + (images ?? []) where seen.insert(raw).inserted {
+    for raw in ([image_url].compactMap { $0 } + (images ?? [])) where seen.insert(raw).inserted {
       if let url = ScanRequests.photoURL(raw) { list.append(url) }
     }
     return list

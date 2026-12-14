@@ -376,31 +376,3 @@ enum ForumPhoto {
     return clean.jpegData(compressionQuality: 0.85)
   }
 }
-
-/// The community rules and the moderation contact (Android `ScanCommunitySafety.showRules`).
-struct CommunityRulesView: View {
-  @EnvironmentObject var s: Store
-  var body: some View {
-    ScrollView {
-      VStack(alignment: .leading, spacing: Metrics.gap) {
-        Text(
-          s.t(
-            "Share only plant-related scans and helpful answers. Do not post people, personal or contact information, sexual or violent material, hate, harassment, threats, illegal or dangerous instructions, impersonation, spam, or misleading content.",
-            "Публикуйте только сканы растений и полезные ответы. Запрещены изображения людей, личные и контактные данные, материалы сексуального характера, насилие, ненависть, травля, угрозы, незаконные или опасные инструкции, выдача себя за другого, спам и вводящие в заблуждение материалы."
-          ))
-        Text(
-          s.t(
-            "On a post or answer, use Report for moderation and Block author to stop seeing each other. Reports may lead to content removal or account action.",
-            "На публикации или ответе используйте «Пожаловаться», чтобы обратиться к модерации, и «Заблокировать автора», чтобы больше не видеть друг друга. По жалобе материал или учётная запись могут быть удалены."
-          ))
-        Link(
-          destination: URL(string: "mailto:gavel8980@gmail.com")!
-        ) {
-          Label(s.t("Contact moderation", "Связаться с модерацией"), systemImage: "envelope")
-        }.glassButton()
-      }.padding(Metrics.gap)
-    }
-    .navigationTitle(s.t("Community Rules", "Правила сообщества"))
-    .navigationBarTitleDisplayMode(.inline)
-  }
-}
