@@ -25,6 +25,9 @@ targets:
       - Sources/PlantCore
       - path: ../docs/assets/classes
         buildPhase: resources
+      # The community rules an account accepts: one text for both apps.
+      - path: ../android/app/src/main/assets/community_rules.html
+        buildPhase: resources
     dependencies:
       - package: LiteRT
         product: TensorFlowLite
@@ -54,6 +57,9 @@ targets:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.plantdiseases.ios
         ENABLE_USER_SCRIPT_SANDBOXING: NO
+        # Optional features, off unless named in PLANT_FLAGS on the xcodebuild command line.
+        # YANDEX_SIGN_IN: needs the app's redirect URI registered on the Yandex OAuth client.
+        SWIFT_ACTIVE_COMPILATION_CONDITIONS: $(inherited) $(PLANT_FLAGS)
         ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
         INFOPLIST_KEY_CFBundleDisplayName: PlantDiseases
         INFOPLIST_KEY_ITSAppUsesNonExemptEncryption: NO
