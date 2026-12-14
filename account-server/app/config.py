@@ -174,6 +174,9 @@ class Settings:
     smtp_user: str | None = None
     smtp_from: str | None = None
     smtp_password_file: str | None = None
+    # Raw path, like the mail settings: ``app.push_sender.build_push_sender``
+    # validates the key, so a mistake turns push off instead of stopping sign-in.
+    fcm_service_account_file: str | None = None
     email_code_ip_hourly_limit: int = 10
     email_code_ip_daily_limit: int = 30
     email_code_address_15m_limit: int = 3
@@ -293,6 +296,9 @@ class Settings:
             smtp_user=source.get("SMTP_USER", "").strip() or None,
             smtp_from=source.get("SMTP_FROM", "").strip() or None,
             smtp_password_file=source.get("SMTP_PASSWORD_FILE", "").strip() or None,
+            fcm_service_account_file=(
+                source.get("FCM_SERVICE_ACCOUNT_FILE", "").strip() or None
+            ),
             email_code_ip_hourly_limit=_bounded_int(
                 source,
                 "EMAIL_CODE_IP_HOURLY_LIMIT",

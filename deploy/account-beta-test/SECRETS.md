@@ -26,7 +26,7 @@ cannot silently omit LoginSDK; the Yandex client secret is never used.
 | `notification-key.b64` | Staging-only Base64 AES-256 callback key | `BETA_RUSTORE_SECRETS_DIR`, account-owned mode 0400 | Account API callback decryption | Destroy with the disposable sandbox integration |
 | `BETA_MODELS_DIR` | Non-secret absolute model path | Host-only operator env | App API read-only mount | Verify at each model release |
 | `signing.json` | Beta Ed25519 private key ring | Dedicated `*_account_keys` volume, mode 0600 | Account API | Exercise before handoff; never promote |
-| `encryption.key` | Beta AES-256 account encryption/derivation key | Same beta-only key volume, mode 0600 | Account API refresh rotation, email fingerprints, and future push-token protection | Recreate only with the disposable stack; existing sessions must reauthenticate and password lookup identities change |
+| `encryption.key` | Beta AES-256 account encryption/derivation key | Same beta-only key volume, mode 0600 | Account API refresh rotation, email fingerprints, and push-token protection | Recreate only with the disposable stack; existing sessions must reauthenticate and password lookup identities change |
 | `internal.token` | Beta service credential | Dedicated `*_internal_token` volume, mode 0640; read-only in app | Account and app APIs | Recreate with disposable stack |
 | `BETA_FORWARDED_ALLOW_IPS`, `BETA_TRUSTED_PROXIES` | Security configuration, not secret | Mode-0600 operator env file | Uvicorn/application API | Verify whenever Docker networking changes |
 
@@ -67,8 +67,9 @@ RuStore values at configuration time. Production and staging recovery APKs
 remain distinct because endpoint-derived encrypted stores and queued
 revocations must stay with their original account issuer.
 
-FCM values are deliberately absent: version 1.9 uses polling until a durable
-push worker is implemented and reviewed.
+No FCM service-account key is configured here, so push delivery stays off in
+staging and the app polls. The production key is a host-only file
+(`deploy/production-vds/README.md`, `FCM_SERVICE_ACCOUNT_FILE`).
 
 ## Secret file handling
 
@@ -105,7 +106,7 @@ before PlantNet network I/O.
 purpose-separates it to derive private email lookup fingerprints, the encryption
 of stored email addresses, the digests of mailed codes, and the
 deterministic refresh-token successor that can be returned again after a lost
-refresh response; future push support would also use it for push-token
+refresh response; push registrations also use it for push-token
 encryption and fingerprints. A consumed refresh and
 its matching `rotation_id` remain eligible for that idempotent retry for seven
 days. The current service loads one key, not an old/new key ring: replacing the

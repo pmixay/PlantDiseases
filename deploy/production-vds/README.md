@@ -41,7 +41,7 @@ Android release gates. It does not replace `deploy/account-beta-test/`.
 Order used: `compose.sh build-images`, write the env file, `compose.sh run --rm --no-deps prod-keys-provision`,
 `compose.sh up -d --no-build`, verify, `nginx/switch.sh`.
 
-Decisions baked in: Yandex is the only external sign-in; email/password is off until it is deployed (below); VK and RuStore off; PlantNet on (500 identifications a day, key file `PROD_PLANTNET_KEY_FILE`); `/id/` is public behind its rate
+Decisions baked in: Yandex is the only external sign-in; email/password and push delivery are off until they are deployed (below); VK and RuStore off; PlantNet on (500 identifications a day, key file `PROD_PLANTNET_KEY_FILE`); `/id/` is public behind its rate
 limit; legacy feedback/labeling/telemetry data is not migrated (the new code has no feedback or labeling store, and its
 telemetry store is the new minimized one). Consented error reports are enabled: on this host the app API's
 `config.json` sets `telemetry_enabled` to true. The file wins over the environment, so it must not set it to false.
@@ -99,6 +99,50 @@ The code is ready; nothing below has been done on the host. The variables go in 
 `python -m alembic downgrade 0011_community_roles_rewards` with the **new** image first. That drops the code table and
 the stored encrypted addresses, and there is no backup. To switch email off without a rollback, set
 `EMAIL_PASSWORD_AUTH_ENABLED=false`; email-only members then cannot sign in.
+
+## Push notifications (FCM): not deployed yet
+
+The code is ready; nothing below has been done on the host. How it works and what each setting means is in
+`DEPLOYMENT.md` §8.2. Until step 4 is done the account service answers device registration with `503` and the app
+keeps its half-hourly check, so there is no hurry and no half-enabled state.
+
+1. In the Firebase console, open the project whose values the APK is built with (the `FCM_*` repository secrets):
+   Project settings → Service accounts → Generate new private key. Put the downloaded JSON on the host. The account
+   container runs as uid `10002`:
+
+   ```bash
+   install -d -m 755 /etc/pd-account-prod/push-secrets
+   install -m 600 /dev/null /etc/pd-account-prod/push-secrets/fcm-service-account.json
+   # paste the key JSON into the file, then:
+   chown 10002:10002 /etc/pd-account-prod/push-secrets/fcm-service-account.json
+   chmod 400 /etc/pd-account-prod/push-secrets/fcm-service-account.json
+   ```
+
+   Delete the downloaded copy afterwards. The key can send to every device of the project: keep it out of Git, chat
+   and the app API's host files.
+2. Re-copy `privacy.html` to the web root: it now names Firebase Cloud Messaging, and that must be public before a
+   single wake-up is sent.
+3. **Update the installed copies** under `/opt/pd-account-prod/deploy/`: `compose.production.yml` (the
+   `FCM_SERVICE_ACCOUNT_FILE` line and the `/run/push-secrets` mount) and `postgres-init/10-account-roles.sh` (the
+   grant on `push_notification_jobs`). Diff first: the installed files differ from this directory, so merge the
+   changes rather than overwriting.
+4. Add `FCM_SERVICE_ACCOUNT_FILE=/run/push-secrets/fcm-service-account.json` to the account env file.
+   `PROD_PUSH_SECRETS_DIR` is needed only for another directory.
+5. Build the account image from the new release, update `RELEASE_SHA`, then run role provisioning, the migrate service
+   (revision `0017_push_notification_jobs`, then grant convergence from the release checkout) and the account API.
+6. Update the app API (`plantdiseases.service`) to the same release and restart it: it is the side that reports new
+   answers. It needs no new setting; it uses the internal account URL and service token it already has.
+7. Verify. The account API log has no `Push delivery is off` line. `/ready` on the account service says
+   `"push_delivery": "configured"`. On a phone with Google services, sign in, keep "Answers to my posts" on, and let
+   another account answer your post while the app is closed: the notification should arrive within about a minute
+   instead of at the next half-hourly check. The staff panel's status page shows registered devices and whether
+   wake-ups are waiting; a `fcm_sender_mismatch` or `fcm_permission_denied` there means the key belongs to another
+   Firebase project or lacks the Firebase Cloud Messaging API.
+
+**Rollback.** To switch push off, clear `FCM_SERVICE_ACCOUNT_FILE` and restart the account API; nothing else changes.
+An older release cannot run its migrate service against revision `0017`. Going back to one means running
+`python -m alembic downgrade 0016_yookassa_orders` with the **new** image first. That drops only the wake-up queue;
+registered devices and every other table stay.
 
 There is no backup job (owner's decision, 2026-11-14): the daily encrypted dump, its restore check and its systemd timer
 were removed. The read-only `account_backup` database role and `PROD_POSTGRES_BACKUP_PASSWORD` are still provisioned by

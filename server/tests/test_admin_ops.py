@@ -419,6 +419,109 @@ def test_delivery_states_follow_ready(client, monkeypatch, ready_calls, value, s
         assert "did not report" in components["mail_delivery"]["summary"]
 
 
+class _FakeOpsSummary:
+    def __init__(self, push: dict | None, *, fail: bool = False) -> None:
+        self.push = push
+        self.fail = fail
+
+    def summary(self) -> dict:
+        import account_ops
+
+        if self.fail:
+            raise account_ops.OpsSummaryUnavailable
+        return {"push": self.push}
+
+
+def _push_figures(**overrides) -> dict:
+    figures = {
+        "state": "configured",
+        "devices": 3,
+        "queued": 0,
+        "retrying": 0,
+        "oldest_queued_seconds": None,
+        "errors": [],
+    }
+    figures.update(overrides)
+    return figures
+
+
+def test_push_delivery_row_shows_the_queue(client, monkeypatch, ready_calls):
+    import account_ops
+
+    _with_account_base(monkeypatch)
+    ready_calls["result"] = _ready(push_delivery="configured", mail_delivery="disabled")
+    monkeypatch.setattr(account_ops, "ops_summary_client", _FakeOpsSummary(_push_figures()))
+
+    push = _components(client)["push_delivery"]
+
+    assert push["state"] == "up"
+    assert push["summary"] == "Configured, 3 registered devices."
+    assert push["details"] == {
+        "reported": "configured",
+        "devices": 3,
+        "queued": 0,
+        "retrying": 0,
+        "oldest_queued_seconds": None,
+        "waiting_on": None,
+    }
+
+
+def test_push_delivery_is_degraded_while_sends_are_failing(client, monkeypatch, ready_calls):
+    import account_ops
+
+    _with_account_base(monkeypatch)
+    ready_calls["result"] = _ready(push_delivery="configured", mail_delivery="disabled")
+    figures = _push_figures(
+        queued=5,
+        retrying=4,
+        oldest_queued_seconds=900,
+        errors=[{"code": "fcm_auth_failed", "n": 3}, {"code": "fcm_unavailable", "n": 1}],
+    )
+    monkeypatch.setattr(account_ops, "ops_summary_client", _FakeOpsSummary(figures))
+
+    push = _components(client)["push_delivery"]
+
+    assert push["state"] == "degraded"
+    assert push["summary"] == (
+        "Configured, but 4 queued wake-ups are waiting after a failed send."
+    )
+    assert push["details"]["waiting_on"] == "fcm_auth_failed: 3, fcm_unavailable: 1"
+    assert push["details"]["oldest_queued_seconds"] == 900
+
+
+@pytest.mark.parametrize(
+    "ops", [None, _FakeOpsSummary(None), _FakeOpsSummary(None, fail=True)]
+)
+def test_push_delivery_row_without_figures_follows_ready_alone(
+    client, monkeypatch, ready_calls, ops
+):
+    import account_ops
+
+    _with_account_base(monkeypatch)
+    ready_calls["result"] = _ready(push_delivery="configured", mail_delivery="disabled")
+    monkeypatch.setattr(account_ops, "ops_summary_client", ops)
+
+    push = _components(client)["push_delivery"]
+
+    assert push["state"] == "up"
+    assert push["details"] == {"reported": "configured"}
+
+
+def test_push_figures_do_not_override_a_push_that_is_off(client, monkeypatch, ready_calls):
+    import account_ops
+
+    _with_account_base(monkeypatch)
+    ready_calls["result"] = _ready(push_delivery="disabled", mail_delivery="disabled")
+    monkeypatch.setattr(
+        account_ops, "ops_summary_client", _FakeOpsSummary(_push_figures(retrying=2))
+    )
+
+    push = _components(client)["push_delivery"]
+
+    assert push["state"] == "disabled"
+    assert push["details"] == {"reported": "disabled"}
+
+
 def test_unreachable_account_service(client, monkeypatch, ready_calls):
     _with_account_base(monkeypatch)
     ready_calls["result"] = {

@@ -41,6 +41,7 @@ import com.plantdiseases.app.data.repository.NotificationRepository
 import com.plantdiseases.app.data.repository.ScanRepository
 import com.plantdiseases.app.databinding.FragmentProfileBinding
 import com.plantdiseases.app.databinding.ItemProfileLinkRowBinding
+import com.plantdiseases.app.push.PushManager
 import com.plantdiseases.app.ui.account.AccountActivity
 import com.plantdiseases.app.ui.account.QuickSignIn
 import com.plantdiseases.app.ui.common.AvatarImage
@@ -608,6 +609,9 @@ class ProfileFragment : Fragment() {
         val ctx = requireContext()
         ForumNotificationPrefs.setAnswersEnabled(ctx, isChecked)
         (ctx.applicationContext as PlantDiseasesApp).scheduleForumAnswerChecks()
+        // The server sends wake-ups only to a registered device: register on
+        // opt-in, and tell it to stop on opt-out.
+        PushManager.syncRegistration(ctx)
         if (!isChecked || NotificationManagerCompat.from(ctx).areNotificationsEnabled()) return
         val runtimeMissing = ContextCompat.checkSelfPermission(ctx, Manifest.permission.POST_NOTIFICATIONS) !=
             PackageManager.PERMISSION_GRANTED

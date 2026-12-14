@@ -1755,17 +1755,30 @@ def create_answer(
                 raise ForumError("blocked_interaction", 409)
             internal_post = int(post[0])
             parent_internal: int | None = None
+            parent_author: str | None = None
             depth = 0
             if parent_id:
                 parent = _require_answer(conn, parent_id, actor)
                 if int(parent[1]) != internal_post:
                     raise ForumError("parent_not_found", 404)
                 parent_internal = int(parent[0])
+                parent_author = parent[4]
                 depth = int(parent[3]) + 1
                 if depth > MAX_ANSWER_DEPTH:
                     # Replying to the deepest level makes a sibling, not a 4th level.
                     parent_internal = int(parent[2]) if parent[2] is not None else None
                     depth = MAX_ANSWER_DEPTH
+                    # The reply now hangs under the level above, and that is the
+                    # author whose activity feed gets it (``activity_for``).
+                    stored_parent = (
+                        conn.execute(
+                            "SELECT author_actor_id FROM forum_answers WHERE id = ?",
+                            (parent_internal,),
+                        ).fetchone()
+                        if parent_internal is not None
+                        else None
+                    )
+                    parent_author = stored_parent[0] if stored_parent else None
             if not body_value and not steps_value and not media_ids and not diagnosis_value:
                 raise ForumError("body_required")
             cur = conn.execute(
@@ -1810,6 +1823,7 @@ def create_answer(
             "answer_id": public_id,
             "actor_id": actor,
             "post_author_id": post[2],
+            "parent_author_id": parent_author,
         },
     )
     detail = get_post(post_id, viewer_actor_id=actor)

@@ -180,7 +180,7 @@ class PlantDiseasesApp : Application() {
             appScope.launch {
                 authRepository.restore()
                 if (authRepository.state.value is com.plantdiseases.app.auth.AuthState.Authenticated) {
-                    com.plantdiseases.app.push.PushManager.registerIfEnabled(this@PlantDiseasesApp)
+                    com.plantdiseases.app.push.PushManager.syncRegistration(this@PlantDiseasesApp)
                 }
             }
         } else {
@@ -290,7 +290,8 @@ class PlantDiseasesApp : Application() {
 
     /** Poll Community for answers on the user's posts every half hour and
      *  notify ([com.plantdiseases.app.worker.ForumAnswerCheckWorker]), or stop
-     *  when the user turned answer notifications off in Profile. Called from
+     *  when the user turned answer notifications off in Profile. A server push
+     *  runs the same check sooner; this poll is what remains without it. Called from
      *  MainActivity and the Profile switch (not Application.onCreate, which
      *  would touch WorkManager before androidx.startup initialised it). */
     fun scheduleForumAnswerChecks() {
@@ -300,6 +301,7 @@ class PlantDiseasesApp : Application() {
             !com.plantdiseases.app.util.ForumNotificationPrefs.answersEnabled(this)
         ) {
             work.cancelUniqueWork(name)
+            work.cancelUniqueWork(com.plantdiseases.app.worker.ForumAnswerCheckWorker.PUSHED)
             return
         }
         val request = androidx.work.PeriodicWorkRequestBuilder<

@@ -318,10 +318,12 @@
             </intent-filter>
         </service>
 
-        <!-- Post FCM notifications on the existing community channel. -->
+        <!-- The server sends data messages only, which the app turns into its
+             own notifications. Should a notification message ever arrive, it
+             goes to the community answers channel. -->
         <meta-data
             android:name="com.google.firebase.messaging.default_notification_channel_id"
-            android:value="community" />
+            android:value="forum_answers" />
 
         <!-- Public RuStore Console identifiers. The Pay content provider is
              disabled in unconfigured/recovery builds, so a blank local setup

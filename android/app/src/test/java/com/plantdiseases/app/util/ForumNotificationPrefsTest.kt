@@ -47,4 +47,15 @@ class ForumNotificationPrefsTest {
         ForumNotificationPrefs.markPermissionAsked(context)
         assertThat(ForumNotificationPrefs.permissionAsked(context)).isTrue()
     }
+
+    @Test
+    fun theServerRegistrationIsRememberedUntilAnOptOutIsConfirmed() {
+        assertThat(ForumNotificationPrefs.pushRegistered(context)).isFalse()
+
+        ForumNotificationPrefs.setPushRegistered(context, true)
+        assertThat(ForumNotificationPrefs.pushRegistered(context)).isTrue()
+
+        ForumNotificationPrefs.setPushRegistered(context, false)
+        assertThat(ForumNotificationPrefs.pushRegistered(context)).isFalse()
+    }
 }

@@ -14,6 +14,7 @@ object ForumNotificationPrefs {
     private const val KEY_ENABLED = "answers_enabled"
     private const val KEY_ALERTS = "recent_alerts"
     private const val KEY_PERMISSION_ASKED = "permission_asked"
+    private const val KEY_PUSH_REGISTERED = "push_registered"
     private const val HOUR_S = 60 * 60L
 
     fun answersEnabled(context: Context): Boolean = prefs(context).getBoolean(KEY_ENABLED, true)
@@ -35,6 +36,17 @@ object ForumNotificationPrefs {
 
     fun markPermissionAsked(context: Context) {
         prefs(context).edit().putBoolean(KEY_PERMISSION_ASKED, true).apply()
+    }
+
+    /**
+     * Whether the server may still hold this device's push token. Set after a
+     * registration, cleared once the server confirmed an opt-out, so an
+     * opt-out made offline is repeated ([com.plantdiseases.app.push.PushManager.syncRegistration]).
+     */
+    fun pushRegistered(context: Context): Boolean = prefs(context).getBoolean(KEY_PUSH_REGISTERED, false)
+
+    fun setPushRegistered(context: Context, registered: Boolean) {
+        prefs(context).edit().putBoolean(KEY_PUSH_REGISTERED, registered).apply()
     }
 
     /** Alert times (seconds) within the last hour. */

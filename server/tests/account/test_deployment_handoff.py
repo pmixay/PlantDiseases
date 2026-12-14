@@ -28,7 +28,7 @@ PRODUCTION_COMPOSE = (
     REPOSITORY_ROOT / "deploy" / "production-vds" / "compose.production.yml"
 )
 
-ACCOUNT_SCHEMA_HEAD = "0016_yookassa_orders"
+ACCOUNT_SCHEMA_HEAD = "0017_push_notification_jobs"
 ACCOUNT_TABLES = {
     "account_consents",
     "account_deletion_jobs",
@@ -50,6 +50,7 @@ ACCOUNT_TABLES = {
     "yookassa_orders",
     "yookassa_refunds",
     "push_devices",
+    "push_notification_jobs",
     "reauth_challenges",
     "refresh_tokens",
     "sessions",
@@ -535,10 +536,10 @@ def test_privacy_policy_matches_account_release():
     assert "retained for model improvement, a use you accept when you first open the app" in privacy
     assert "сохраняется для улучшения моделей — это использование вы принимаете при первом запуске" in privacy
     assert "account-service endpoint scope, including its base path" in privacy
-    # The first release is Yandex-only with push and billing off (plan decision 3);
-    # the policy must not offer or describe sign-in methods or services that are not live.
+    # Billing is off and VK ID is not offered; the policy must not offer or
+    # describe sign-in methods or services that are not live.
     assert "You can sign in with Yandex ID. We store" in privacy
-    for not_live in ("VK ID", "Firebase Cloud Messaging", "RuStore"):
+    for not_live in ("VK ID", "RuStore"):
         assert not_live not in privacy, f"policy still describes {not_live}"
     # Email sign-in is the second method: both copies of the policy say what is
     # stored for it and that deletion erases the address.
@@ -576,10 +577,28 @@ def test_privacy_policy_matches_account_release():
         assert mail[key] in privacy and mail[key] in bundled, key
     for policy in (privacy, bundled):
         assert f'id="{mail["policy_marker_id"]}"' in policy
-        assert '<meta name="plantdiseases-release-policy-schema" content="3">' in policy
+        assert '<meta name="plantdiseases-release-policy-schema" content="4">' in policy
     # An approval always carries its time; a pending text never does.
     assert mail["status"] in {"pending_approval", "approved"}
     assert (mail["status"] == "approved") == (mail["approved_at_utc"] is not None)
+    # Push is live: both copies name the provider in both languages and say
+    # what the wake-up carries, what is stored and how it stops.
+    push = gate_texts["push_provider"]
+    assert push["provider"] == "Google (Firebase Cloud Messaging)"
+    assert push["country"] == "United States"
+    assert push["policy_marker_id"] == "push-provider"
+    assert "No post, answer, nickname or other text is sent" in push["disclosure_en"]
+    assert "Посты, ответы, никнеймы и другой текст не передаются" in push["disclosure_ru"]
+    assert push["disclosure_en"] != push["disclosure_ru"]
+    assert push["status"] in {"pending_approval", "approved"}
+    assert (push["status"] == "approved") == (push["approved_at_utc"] is not None)
+    for policy in (privacy, bundled):
+        assert f'id="{push["policy_marker_id"]}"' in policy
+        assert push["disclosure_en"] in policy and push["disclosure_ru"] in policy
+        assert "We store the token encrypted, together with a keyed fingerprint of it" in policy
+        assert "On a phone without Google services no token is created" in policy
+        assert "Мы храним токен в зашифрованном виде вместе с его ключевым отпечатком" in policy
+        assert "На телефоне без сервисов Google токен не создаётся" in policy
     assert "Publishing a scan or a forum post requires sign-in" in privacy
     assert "It currently has no automatic expiry" not in privacy
     assert "It is kept for 30 days after deletion and then erased" in privacy
@@ -604,12 +623,13 @@ def test_privacy_policy_matches_account_release():
     assert 'href="mailto:gavel8980@gmail.com"' in privacy
     assert 'data-policy-purpose="privacy-and-deletion"' in privacy
     assert gates == {
-        "schema_version": 3,
+        "schema_version": 4,
         "private_contact": contact,
         "deleted_actor_tombstone": tombstone,
         "account_email_provider": gates["account_email_provider"],
+        "push_provider": gates["push_provider"],
     }
-    assert '<meta name="plantdiseases-release-policy-schema" content="3">' in privacy
+    assert '<meta name="plantdiseases-release-policy-schema" content="4">' in privacy
     assert 'id="deleted-actor-tombstone-policy"' in privacy
     assert 'data-policy-status="approved"' in privacy
     assert 'data-retention-mode="fixed_days"' in privacy
@@ -759,6 +779,23 @@ def test_production_mail_settings_default_to_email_sign_in_off():
         "${PROD_MAIL_SECRETS_DIR:-/etc/pd-account-prod/mail-secrets}:/run/mail-secrets:ro"
         in mounts
     )
+
+
+def test_production_push_delivery_defaults_to_off_with_a_read_only_key_mount():
+    compose = _yaml(PRODUCTION_COMPOSE)
+    account = compose["x-account-environment"]
+    # Blank means no sender: registration answers 503 and the app keeps polling.
+    assert account["FCM_SERVICE_ACCOUNT_FILE"] == "${FCM_SERVICE_ACCOUNT_FILE:-}"
+    mount = "${PROD_PUSH_SECRETS_DIR:-/etc/pd-account-prod/push-secrets}:/run/push-secrets:ro"
+    assert mount in compose["services"]["prod-account-api"]["volumes"]
+    # Only the account API sends pushes: no other service sees the key.
+    for name, service in compose["services"].items():
+        if name != "prod-account-api":
+            assert mount not in service.get("volumes", []), name
+    # The app API holds no Firebase credential; it only reports activity to
+    # the account service over the internal route.
+    app_environment = compose["services"]["prod-app-api"]["environment"]
+    assert not any("FCM" in key or "FIREBASE" in key for key in app_environment)
 
 
 def test_database_role_provisioning_is_idempotent_and_url_safe():

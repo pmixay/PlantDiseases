@@ -12,6 +12,8 @@ from app.db.models import (
     AccountDeletionJob,
     Base,
     BillingCustomer,
+    PushDevice,
+    PushNotificationJob,
     Subscription,
     VendorBudgetAuthority,
 )
@@ -192,6 +194,47 @@ def _seeded(engine: Engine):
         session.add(job)
         session.flush()
         secrets.add(str(job.id))
+    # Push: two registered devices (one since disabled) and two queued
+    # wake-ups, one of them waiting after a failure.
+    for account_id, disabled, state, error, age in (
+        (first_account, False, "pending", None, timedelta(seconds=40)),
+        (second_account, True, "retry", "fcm_unavailable", timedelta(minutes=10)),
+    ):
+        session_id = uuid.uuid4()
+        secrets |= {str(session_id)}
+        with factory.begin() as session:
+            session.add(
+                AccountSession(
+                    id=session_id,
+                    account_id=account_id,
+                    installation_id=uuid.uuid4(),
+                    created_at=NOW - timedelta(days=60),
+                    last_used_at=NOW - timedelta(days=60),
+                    idle_expires_at=NOW,
+                    absolute_expires_at=NOW + timedelta(days=90),
+                )
+            )
+            session.flush()
+            session.add(
+                PushDevice(
+                    account_id=account_id,
+                    session_id=session_id,
+                    token_ciphertext=b"private-device-token-" + session_id.bytes,
+                    token_fingerprint=(session_id.bytes * 2),
+                    disabled_at=NOW if disabled else None,
+                )
+            )
+            session.add(
+                PushNotificationJob(
+                    account_id=account_id,
+                    kind="forum_activity",
+                    state=state,
+                    attempt_count=0 if state == "pending" else 3,
+                    requested_at=NOW - age,
+                    next_attempt_at=NOW,
+                    last_error_code=error,
+                )
+            )
     entitlements = EntitlementService(
         repository=repository,
         rustore_client=None,
@@ -237,6 +280,7 @@ def _seeded(engine: Engine):
         plantnet_policy=policy,
         billing_enabled=entitlements.billing_available,
         clock=lambda: NOW,
+        push_state="configured",
     )
     return factory, service, secrets
 
@@ -277,8 +321,17 @@ def test_summary_counts_seeded_data_without_identifiers(db_engine: Engine):
     assert set(body) == {
         "generated_at", "subscriptions", "plantnet_budget", "feature_limits",
         "feature_usage_today", "active_accounts", "signups_by_day", "deletions_by_day",
+        "push",
     }
     assert body["generated_at"] == int(NOW.timestamp())
+    assert body["push"] == {
+        "state": "configured",
+        "devices": 1,
+        "queued": 2,
+        "retrying": 1,
+        "oldest_queued_seconds": 600,
+        "errors": [{"code": "fcm_unavailable", "n": 1}],
+    }
 
     subscriptions = body["subscriptions"]
     assert subscriptions["billing_enabled"] is False
@@ -376,6 +429,14 @@ def test_default_wiring_reports_disabled_budget_and_empty_billing(db_engine: Eng
     assert [item["feature"] for item in body["feature_usage_today"]] == [
         "gamma_analysis", "frontier_analysis", "plant_identification", "ai_doctor", "care_plan",
     ]
+    assert body["push"] == {
+        "state": "disabled",
+        "devices": 0,
+        "queued": 0,
+        "retrying": 0,
+        "oldest_queued_seconds": None,
+        "errors": [],
+    }
 
 
 def test_unreadable_database_is_a_redacted_503(db_engine: Engine):

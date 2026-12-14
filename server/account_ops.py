@@ -3,8 +3,9 @@
 ``GET /v1/internal/ops/summary`` behind the private service token (the same
 credential and base URL the role and entitlement clients use). It is read for
 the staff admin panel only: subscription counts, the PlantNet budget ledger,
-the per-plan feature limits, today's aggregate feature usage, and the counts
-of active accounts, signups and deletions the usage snapshots store.
+the per-plan feature limits, today's aggregate feature usage, the counts
+of active accounts, signups and deletions the usage snapshots store, and how
+push delivery is doing (registered devices, queued and retrying wake-ups).
 
 The answer is rebuilt field by field from the documented shape, so anything
 else the account service might ever add (an identifier, say) is dropped here
@@ -99,6 +100,22 @@ def _active_accounts(value: Any) -> dict | None:
     return {key: _required_int(value[key]) for key in ("d1", "d7", "d30")}
 
 
+def _push(value: Any) -> dict | None:
+    """Push delivery figures: counts and fixed error names, nothing else."""
+    if value is None:
+        return None
+    if not isinstance(value, dict):
+        raise ValueError("expected an object")
+    return {
+        "state": _name(value["state"]),
+        "devices": _required_int(value["devices"]),
+        "queued": _required_int(value["queued"]),
+        "retrying": _required_int(value["retrying"]),
+        "oldest_queued_seconds": _int(value["oldest_queued_seconds"], nullable=True),
+        "errors": _counted(value["errors"], "code"),
+    }
+
+
 def sanitize_summary(payload: Any) -> dict:
     """The summary with exactly the documented fields, or ``ValueError``."""
     if not isinstance(payload, dict):
@@ -161,6 +178,7 @@ def sanitize_summary(payload: Any) -> dict:
         "active_accounts": _active_accounts(payload.get("active_accounts")),
         "signups_by_day": _per_day(payload.get("signups_by_day")),
         "deletions_by_day": _per_day(payload.get("deletions_by_day")),
+        "push": _push(payload.get("push")),
     }
 
 

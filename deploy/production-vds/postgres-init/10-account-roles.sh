@@ -126,7 +126,8 @@ WITH runtime_tables(tablename) AS (
         ('email_send_events'),
         ('plan_grants'),
         ('yookassa_orders'),
-        ('yookassa_refunds')
+        ('yookassa_refunds'),
+        ('push_notification_jobs')
 )
 SELECT format(
     'GRANT SELECT, INSERT, UPDATE, DELETE ON TABLE %I.%I TO account_runtime',

@@ -25,6 +25,7 @@ from app.db.models import (
     PendingPasswordCredential,
     PendingSignup,
     PushDevice,
+    PushNotificationJob,
     ReauthChallenge,
     RefreshToken,
     Session,
@@ -45,6 +46,7 @@ from sqlalchemy.orm import Session as OrmSession
 from sqlalchemy.orm import sessionmaker
 
 from tests import app_contract
+from tests.account.push_support import RecordingPushSender
 
 
 class _ContractTestClient(TestClient):
@@ -98,6 +100,7 @@ class ApiHarness:
     engine: Engine
     clock: MutableClock
     mailer: MockMailer
+    push: RecordingPushSender
 
     def headers(self, access_token: str) -> dict[str, str]:
         return {"Authorization": f"Bearer {access_token}"}
@@ -129,6 +132,7 @@ def api(db_engine: Engine) -> Iterator[ApiHarness]:
     providers = build_provider_registry(settings)
     clock = MutableClock()
     mailer = MockMailer()
+    push = RecordingPushSender()
     token_service = TokenService(
         issuer=settings.issuer,
         audience=settings.audience,
@@ -142,7 +146,7 @@ def api(db_engine: Engine) -> Iterator[ApiHarness]:
         limiter=InMemoryRateLimiter(requests=1000, window_seconds=60),
         blocked_nicknames=settings.blocked_nicknames,
         clock=clock,
-        notification_sink=lambda targets, _payload: len(targets),
+        notification_sink=push,
         mail_sender=mailer.send,
     )
     database = TestDatabase(factory)
@@ -154,7 +158,12 @@ def api(db_engine: Engine) -> Iterator[ApiHarness]:
     )
     with _ContractTestClient(application) as client:
         yield ApiHarness(
-            client=client, service=service, engine=db_engine, clock=clock, mailer=mailer
+            client=client,
+            service=service,
+            engine=db_engine,
+            clock=clock,
+            mailer=mailer,
+            push=push,
         )
     assert database.closed is True
 
@@ -2278,6 +2287,81 @@ def test_push_path_fails_explicitly_without_a_delivery_sink(api: ApiHarness):
     assert _error(response) == "push_unavailable"
     with api.service.repository.transaction() as transaction:
         assert transaction.scalar(select(PushDevice)) is None
+
+
+def _notify(api: ApiHarness, *actor_ids: str, token: str | None = None, **extra):
+    headers = {
+        "X-Internal-Service-Token": (
+            api.client.app.state.internal_service_token if token is None else token
+        )
+    }
+    return api.client.post(
+        "/v1/internal/push/notify",
+        headers=headers,
+        json={"actor_ids": list(actor_ids), **extra},
+    )
+
+
+def test_a_community_event_reaches_the_registered_device_as_a_bare_signal(api: ApiHarness):
+    tokens = _signup(api)
+    headers = api.headers(tokens["access_token"])
+    actor_id = api.client.get("/v1/me", headers=headers).json()["community_actor_id"]
+    device_token = "synthetic-fcm-token-without-a-real-device"
+    assert api.client.put(
+        "/v1/push/device", headers=headers, json={"fcm_token": device_token}
+    ).status_code == 200
+
+    response = _notify(api, actor_id)
+
+    assert response.status_code == 202
+    assert response.json() == {"status": "accepted", "queued": 1}
+    # Sent right after the response, without waiting for the maintenance loop.
+    assert [(push.token, push.data) for push in api.push.sent] == [
+        (device_token, {"type": "forum_activity", "actor": actor_id})
+    ]
+    with api.service.repository.transaction() as transaction:
+        assert transaction.scalar(select(PushNotificationJob)) is None
+
+
+def test_no_push_is_queued_for_a_signed_out_or_unknown_actor(api: ApiHarness):
+    tokens = _signup(api)
+    headers = api.headers(tokens["access_token"])
+    actor_id = api.client.get("/v1/me", headers=headers).json()["community_actor_id"]
+    assert api.client.put(
+        "/v1/push/device",
+        headers=headers,
+        json={"fcm_token": "synthetic-fcm-token-without-a-real-device"},
+    ).status_code == 200
+    assert api.client.delete("/v1/push/device", headers=headers).status_code == 204
+
+    response = _notify(api, actor_id, str(uuid.uuid4()))
+
+    assert response.status_code == 202
+    assert response.json() == {"status": "accepted", "queued": 0}
+    assert api.push.sent == []
+
+
+def test_the_push_request_route_is_internal_and_strict(api: ApiHarness):
+    actor_id = str(uuid.uuid4())
+
+    assert _notify(api, actor_id, token="").status_code == 401
+    assert _notify(api, actor_id, token="x" * 40).status_code == 401
+    assert _notify(api).status_code == 422
+    assert _notify(api, *[str(uuid.uuid4()) for _ in range(17)]).status_code == 422
+    assert _notify(api, "not-an-actor").status_code == 422
+    assert _notify(api, actor_id, kind="marketing").status_code == 422
+    # No text may ride along with a wake-up.
+    assert _notify(api, actor_id, title="hello").status_code == 422
+    assert "/v1/internal/push/notify" not in api.client.app.openapi()["paths"]
+
+
+def test_the_push_request_route_says_so_when_push_is_off(api: ApiHarness):
+    api.client.app.state.push_delivery_service = None
+
+    response = _notify(api, str(uuid.uuid4()))
+
+    assert response.status_code == 503
+    assert _error(response) == "push_unavailable"
 
 
 def test_sensitive_mutation_rechecks_account_state_inside_its_transaction(api: ApiHarness):

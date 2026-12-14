@@ -21,6 +21,8 @@ from app.db.models import (
     AccountDeletionJob,
     FeatureUsage,
     FeatureUsageReceipt,
+    PushDevice,
+    PushNotificationJob,
     Session,
     Subscription,
     VendorBudgetAuthority,
@@ -58,7 +60,9 @@ class OpsSummaryService:
         plantnet_policy: PlantNetBudgetPolicy | None,
         billing_enabled: bool,
         clock: Callable[[], datetime] | None = None,
+        push_state: str = "disabled",
     ):
+        self.push_state = push_state
         self.repository = repository
         self.quota_policy = quota_policy
         self.plantnet_policy = plantnet_policy
@@ -78,6 +82,7 @@ class OpsSummaryService:
                 deletions = self._per_day(
                     session, AccountDeletionJob.created_at, today=today
                 )
+                push = self._push(session, now=now)
         except SQLAlchemyError:
             raise OpsSummaryUnavailable from None
         return {
@@ -89,6 +94,48 @@ class OpsSummaryService:
             "active_accounts": active_accounts,
             "signups_by_day": signups,
             "deletions_by_day": deletions,
+            "push": push,
+        }
+
+    def _push(self, session, *, now: datetime) -> dict:
+        """How push delivery is doing: counts and fixed error names only.
+
+        ``queued`` is every wake-up waiting to be sent, ``retrying`` those that
+        already failed at least once, with the reason they are waiting.
+        """
+        devices = int(
+            session.scalar(
+                select(func.count(PushDevice.id)).where(PushDevice.disabled_at.is_(None))
+            )
+            or 0
+        )
+        queued = 0
+        oldest: datetime | None = None
+        errors: Counter[str] = Counter()
+        for state, requested_at, error_code in session.execute(
+            select(
+                PushNotificationJob.state,
+                PushNotificationJob.requested_at,
+                PushNotificationJob.last_error_code,
+            )
+        ):
+            queued += 1
+            requested = _as_utc(requested_at)
+            if oldest is None or requested < oldest:
+                oldest = requested
+            if state == "retry":
+                errors[error_code or "unknown"] += 1
+        return {
+            "state": self.push_state,
+            "devices": devices,
+            "queued": queued,
+            "retrying": sum(errors.values()),
+            "oldest_queued_seconds": (
+                max(0, int((now - oldest).total_seconds())) if oldest is not None else None
+            ),
+            "errors": [
+                {"code": code, "n": count} for code, count in sorted(errors.items())
+            ],
         }
 
     def _active_accounts(self, session, *, now: datetime) -> dict:

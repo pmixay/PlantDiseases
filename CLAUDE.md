@@ -238,6 +238,15 @@ plus the account screen; report and block are hidden from guests. Entitlements/q
 trusts a billing result, and the inference service asks the account service to consume a
 unit before cost-bearing work. Deletion tombstones public content via an outbox before the private account rows are erased.
 
+**Push is a contentless wake-up.** The account service is the only holder of device tokens
+(encrypted `push_devices`) and the only FCM sender (`app/push_sender.py`, the
+`push_notification_jobs` queue). The app API only reports which community actors have new
+activity (`account_push.py`, hooked to the forum's events) and holds no Firebase credential. The
+message carries a type and the actor, never post, answer or nickname text; the phone answers by
+running `ForumAnswerCheckWorker`, the same check as its half-hourly poll, which stays as the
+fallback for phones without Google services. No key file (`FCM_SERVICE_ACCOUNT_FILE`) means no
+sender: registration answers 503 and nothing else changes.
+
 **One species surface.** Species info lives on `SpeciesDetailActivity` alone; every other
 screen embeds `ui/common/SpeciesInfoCardView`. Never build a second species card.
 

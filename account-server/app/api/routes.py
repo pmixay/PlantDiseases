@@ -2,12 +2,13 @@
 
 from __future__ import annotations
 
+import logging
 import secrets
 import uuid
 from typing import Annotated, Literal
 from urllib.parse import urlparse
 
-from fastapi import APIRouter, Depends, Request, Response, status
+from fastapi import APIRouter, BackgroundTasks, Depends, Request, Response, status
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from pydantic import AwareDatetime, BaseModel, ConfigDict, Field, SecretStr
 
@@ -41,6 +42,11 @@ from app.services.community_roles import CommunityRoleError, CommunityRoleServic
 from app.services.entitlements import EntitlementService
 from app.services.ops_summary import OpsSummaryService, OpsSummaryUnavailable
 from app.services.plan_grants import MAX_GRANT_DAYS, NOTE_MAX, PlanGrantError, PlanGrantService
+from app.services.push_delivery import (
+    KIND_FORUM_ACTIVITY,
+    MAX_ACTORS_PER_REQUEST,
+    PushDeliveryService,
+)
 from app.services.vendor_budgets import VendorBudgetService, VendorBudgetUnavailable
 from app.services.yookassa_checkout import YooKassaCheckout
 
@@ -57,6 +63,7 @@ router = APIRouter(
     }
 )
 bearer = HTTPBearer(auto_error=False)
+logger = logging.getLogger("plantdiseases.account")
 
 
 class StrictRequest(BaseModel):
@@ -236,6 +243,12 @@ class InternalNotificationReplayRequest(StrictRequest):
 
 class InternalCommunityActorRequest(StrictRequest):
     actor_id: uuid.UUID
+
+
+class InternalPushRequest(StrictRequest):
+    # Who has something new, and what kind of thing. Never what it says.
+    kind: Literal["forum_activity"] = KIND_FORUM_ACTIVITY
+    actor_ids: list[uuid.UUID] = Field(min_length=1, max_length=MAX_ACTORS_PER_REQUEST)
 
 
 class InternalCommunityRoleChange(StrictRequest):
@@ -1224,6 +1237,39 @@ def reserve_internal_plantnet_budget(
         return service.reserve_plantnet_attempt(request_id=body.request_id)
     except VendorBudgetUnavailable:
         raise AccountAPIError("vendor_budget_unavailable", status_code=503) from None
+
+
+def _deliver_queued_pushes(service: PushDeliveryService) -> None:
+    try:
+        service.process()
+    except Exception as exc:  # noqa: BLE001 - the job is queued; the worker retries it
+        logger.warning("Push delivery after a request failed: %s", type(exc).__name__)
+
+
+@router.post(
+    "/v1/internal/push/notify",
+    include_in_schema=False,
+    status_code=status.HTTP_202_ACCEPTED,
+)
+def request_internal_push(
+    body: InternalPushRequest,
+    request: Request,
+    background: BackgroundTasks,
+) -> dict:
+    """Queue a wake-up for the named community actors' devices.
+
+    The app API calls this when an actor has new community activity. The
+    answer says only how many accounts got a queued job; sending happens after
+    the response, and the maintenance loop retries what fails.
+    """
+    _require_internal_service(request)
+    service = getattr(request.app.state, "push_delivery_service", None)
+    if service is None:
+        raise AccountAPIError("push_unavailable", status_code=503)
+    queued = service.request(community_actor_ids=body.actor_ids, kind=body.kind)
+    if queued:
+        background.add_task(_deliver_queued_pushes, service)
+    return {"status": "accepted", "queued": queued}
 
 
 @router.get("/v1/internal/ops/summary", include_in_schema=False)

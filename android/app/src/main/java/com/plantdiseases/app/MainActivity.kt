@@ -183,9 +183,9 @@ class MainActivity : AppCompatActivity() {
         setSupportActionBar(binding.toolbar)
         supportActionBar?.setDisplayShowTitleEnabled(true)
 
-        // Answers on the user's community posts: polled instead of pushed
-        // (no FCM in production), scheduled from a UI context rather than
-        // Application.onCreate, and off when the user turned them off.
+        // Answers on the user's community posts: a half-hourly check, which a
+        // server push only makes sooner. Scheduled from a UI context rather
+        // than Application.onCreate, and off when the user turned them off.
         (application as PlantDiseasesApp).scheduleForumAnswerChecks()
         // The retired second-opinion poll: remove its work from installs that
         // still have it queued, or WorkManager keeps a job for a deleted class.
@@ -193,7 +193,7 @@ class MainActivity : AppCompatActivity() {
             cancelUniqueWork("opinion_check")
             cancelUniqueWork("opinion_check_now")
         }
-        com.plantdiseases.app.push.PushManager.registerIfEnabled(this)
+        com.plantdiseases.app.push.PushManager.syncRegistration(this)
         // Warm the guide/disease example photos into Glide's disk cache so they
         // render offline (they're server-hosted, not bundled). Independent of
         // notifications — always worth doing on a connected launch.

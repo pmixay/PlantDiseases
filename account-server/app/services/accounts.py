@@ -43,6 +43,7 @@ from app.providers.base import (
     ProviderVerificationError,
     VerifiedProviderIdentity,
 )
+from app.push_sender import PushSender
 from app.rate_limit import InMemoryRateLimiter
 from app.security.passwords import (
     PasswordHashService,
@@ -125,7 +126,7 @@ class AccountService(EmailCodeFlows):
         blocked_nicknames: tuple[str, ...] = (),
         password_hash_service: PasswordHashService | None = None,
         clock: Callable[[], datetime] = utc_now,
-        notification_sink: Callable[[list[str], dict[str, str]], int] | None = None,
+        notification_sink: PushSender | None = None,
         deletion_dispatcher: Callable[[uuid.UUID], bool] | None = None,
         nickname_dispatcher: Callable[[uuid.UUID, str], bool] | None = None,
         mail_sender: Callable[[MailMessage], None] | None = None,
@@ -146,9 +147,11 @@ class AccountService(EmailCodeFlows):
             protector=self.push_protector,
             clock=self.clock,
         )
-        # A missing sink means push is unavailable. Silently accepting device
-        # registrations made the production API claim a delivery capability it
-        # did not have and accumulated credentials that could never be used.
+        # The push sender (``app.push_sender``); delivery itself is
+        # ``app.services.push_delivery``. A missing sender means push is
+        # unavailable: silently accepting device registrations made the
+        # production API claim a delivery capability it did not have and
+        # accumulated credentials that could never be used.
         self.notification_sink = notification_sink
         self.deletion_dispatcher = deletion_dispatcher or (lambda _actor_id: False)
         self.nickname_dispatcher = nickname_dispatcher or (

@@ -22,7 +22,7 @@ open); data and human-task items are as last recorded. Line counts are approxima
 | **Model** | 2.7.5 deployed (dataset v8). Weak spot: scorch read as healthy. A statistical tie with 2.7.2 on the shared holdout. |
 | **Accounts backend** | Live on the production VDS under `/id/`; real Yandex flow and deletion verified; privacy policy served at `/privacy.html`; a Telegram alert watches for stuck deletions. No backup job (owner's decision). |
 | **Data** | Supplement v9 is published (Kaggle revision of the same handle, 2026-12-07): 3,910 rows after `filter_supplement`, 214 early-scorch and 118 houseplant `leaf_spot` families agreed by agent review, 77 v8 brown-tip negatives relabelled to scorch, leaf boxes on 419 rows. No model has trained on it yet. Locked test set T and OOD benchmark v3 are specified, not started. |
-| **Code / CI** | `main` is at #190. Work since 2026-11-24 is on `claude/likikikpa` (PR #191, open): OpenRouter replaced by an OpenAI-compatible backend (codex-lb), consented error reports enabled in production, the dataset round tool (`server/tools/dataset_round.py`), the in-app Community Rules accepted at sign-in, a prompt-cache check on the staff panel's Status page, the Plus plan and the panel's Subscriptions page, the YooKassa order ledger (merged 2026-12-14, switched off), Android UI polish. Compatibility code for app and server versions before 1.8 was removed on 2026-12-14: the app's database migrations start at schema 5 and the community store upgrades from the 1.8-era server's shape. The server job gates on ruff, mypy (every server module) and pytest; every app response is checked against the app's own models (`tests/app_contract.py`). |
+| **Code / CI** | `main` is at #190. Work since 2026-11-24 is on `claude/likikikpa` (PR #191, open): OpenRouter replaced by an OpenAI-compatible backend (codex-lb), consented error reports enabled in production, the dataset round tool (`server/tools/dataset_round.py`), the in-app Community Rules accepted at sign-in, a prompt-cache check on the staff panel's Status page, the Plus plan and the panel's Subscriptions page, the YooKassa order ledger (merged 2026-12-14, switched off), push delivery through FCM (2026-12-14, off until the host has the key), Android UI polish. Compatibility code for app and server versions before 1.8 was removed on 2026-12-14: the app's database migrations start at schema 5 and the community store upgrades from the 1.8-era server's shape. The server job gates on ruff, mypy (every server module) and pytest; every app response is checked against the app's own models (`tests/app_contract.py`). |
 
 ---
 
@@ -129,8 +129,25 @@ When 2.7.5's successor ships, refresh the README status section and
       `deploy/production-vds/README.md` still says the SMTP rollout was not done
       there, while this item used to say it was live; do its five steps if not, or
       correct that README (its step 4 also names revision `0015_plan_grants`, the
-      head is `0016_yookassa_orders`); (2) ship the release APK with email sign-in
-      enabled.
+      head is `0017_push_notification_jobs`); (2) ship the release APK with email
+      sign-in enabled.
+- [ ] ★ **Switch push delivery on (answers arrive at once, not at the next
+      half-hourly check).** The code is on `claude/likikikpa`: the app API reports
+      new answers to the account service, which queues a job per account and sends
+      a contentless FCM wake-up (`type` and the community actor, nothing else); the
+      phone then runs its usual answer check, which stays as the fallback
+      (`DEPLOYMENT.md` §8.2). Nothing is sent until the host has the key. Left:
+      (1) approve the push disclosure in both privacy policies (`push_provider` in
+      `release-policy-gates.json` is `pending_approval`; set `approved` with the
+      time) and publish `privacy.html`; (2) the host steps in
+      `deploy/production-vds/README.md`, "Push notifications (FCM)": the Firebase
+      service-account key file, migration `0017`, both services; (3) ship an app
+      build with the receiver: 1.9 has none, so it ignores the wake-up and keeps
+      polling; (4) check one real delivery on a phone, and one dead token:
+      the sender reads FCM's `UNREGISTERED` from the error body's `details`, a
+      shape written from the SDK's behaviour and not yet seen live (a wrong guess
+      shows as `fcm_not_found` on the status page and leaves the device
+      registered, it never removes a live one).
 - [ ] **Staff panel: take down a shared scan.** The command-line moderation tool is
       gone (moderation lives only in the panel), and with it the only way to remove a
       scan from the community map or resolve the scan reports older app versions

@@ -147,7 +147,7 @@ def _load_billing_lifecycle_migration() -> ModuleType:
 def test_single_linear_migration_head():
     config = Config(str(ACCOUNT_SERVER_DIR / "alembic.ini"))
     scripts = ScriptDirectory.from_config(config)
-    assert scripts.get_heads() == ["0016_yookassa_orders"]
+    assert scripts.get_heads() == ["0017_push_notification_jobs"]
 
 
 def test_long_signup_revision_widens_alembic_version_and_freezes_check_name():
@@ -214,6 +214,7 @@ def test_migration_upgrade_matches_model_columns_and_downgrades_cleanly():
                 "plan_grants",
                 "yookassa_orders",
                 "yookassa_refunds",
+                "push_notification_jobs",
             }
             assert set(inspector.get_table_names()) == baseline_tables
             for table_name in baseline_tables:
@@ -794,3 +795,29 @@ def test_plan_grants_migration_matches_models_and_downgrades_in_postgres_sql():
 
     downgrade = render(command.downgrade, "0015_plan_grants:0014_plus_plan")
     assert "DROP TABLE plan_grants" in downgrade
+
+
+def test_push_job_migration_matches_models_and_downgrades_in_postgres_sql():
+    config = Config(str(ACCOUNT_SERVER_DIR / "alembic.ini"))
+
+    def render(direction, revisions: str) -> str:
+        output = io.StringIO()
+        config.output_buffer = output
+        direction(config, revisions, sql=True)
+        return " ".join(output.getvalue().split())
+
+    upgrade = render(command.upgrade, "0016_yookassa_orders:0017_push_notification_jobs")
+    created = upgrade.split("CREATE TABLE push_notification_jobs (", maxsplit=1)[1]
+    created = created.split(");", maxsplit=1)[0]
+    table = Base.metadata.tables["push_notification_jobs"]
+    for column in table.columns:
+        assert f"{column.name} " in created, column.name
+    for constraint in table.constraints:
+        assert f"CONSTRAINT {constraint.name} " in created, constraint.name
+    assert table.indexes
+    for index in table.indexes:
+        assert f"CREATE INDEX {index.name} ON push_notification_jobs" in upgrade
+    assert "REFERENCES accounts (id) ON DELETE CASCADE" in created
+
+    downgrade = render(command.downgrade, "0017_push_notification_jobs:0016_yookassa_orders")
+    assert "DROP TABLE push_notification_jobs" in downgrade

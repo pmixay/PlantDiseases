@@ -117,6 +117,82 @@ def test_readiness_reports_mail_configuration_without_connecting(
     assert "mailer@example.com" not in ready.text
 
 
+def _push_settings(key_file) -> Settings:
+    return Settings.from_env(
+        {
+            "ENVIRONMENT": "test",
+            "AUTH_PROVIDER_MODE": "mock",
+            "ACCOUNT_ISSUER": "http://beta-account-api:8000",
+            "ACCOUNT_AUDIENCE": "plantdiseases-app",
+            "ACCOUNT_DATABASE_URL": (
+                "postgresql+psycopg://beta:synthetic-test-only@beta-postgres/plantdisease_beta"
+            ),
+            "ACCOUNT_ALLOW_EPHEMERAL_KEYS": "true",
+            "FCM_SERVICE_ACCOUNT_FILE": str(key_file),
+        }
+    )
+
+
+def _firebase_key_file(tmp_path):
+    import json
+
+    from cryptography.hazmat.primitives import serialization
+    from cryptography.hazmat.primitives.asymmetric import rsa
+
+    private_key = rsa.generate_private_key(public_exponent=65537, key_size=2048)
+    path = tmp_path / "fcm-service-account.json"
+    path.write_text(
+        json.dumps(
+            {
+                "type": "service_account",
+                "project_id": "synthetic-plants-1",
+                "private_key_id": "synthetic-key-id",
+                "private_key": private_key.private_bytes(
+                    serialization.Encoding.PEM,
+                    serialization.PrivateFormat.PKCS8,
+                    serialization.NoEncryption(),
+                ).decode("ascii"),
+                "client_email": "push@synthetic-plants-1.iam.gserviceaccount.com",
+                "token_uri": "https://oauth2.googleapis.com/token",
+            }
+        ),
+        encoding="utf-8",
+    )
+    path.chmod(0o400)
+    return path
+
+
+def test_a_firebase_key_turns_push_on_without_contacting_google(
+    tmp_path, db_engine, monkeypatch
+):
+    import urllib.request
+
+    def refuse(*_args, **_kwargs):
+        raise AssertionError("starting up or /ready must not call Google")
+
+    monkeypatch.setattr(urllib.request.OpenerDirector, "open", refuse)
+    settings = _push_settings(_firebase_key_file(tmp_path))
+    application = create_app(settings, database=_SessionDatabase(db_engine))
+    with TestClient(application) as client:
+        ready = client.get("/ready")
+
+    assert ready.json()["push_delivery"] == "configured"
+    assert application.state.push_delivery_service is not None
+    assert application.state.account_service.notification_sink is not None
+    assert "synthetic-plants-1" not in ready.text
+
+
+def test_a_rejected_firebase_key_leaves_sign_in_up_and_push_unavailable(tmp_path, db_engine):
+    settings = _push_settings(tmp_path / "absent.json")
+    application = create_app(settings, database=_SessionDatabase(db_engine))
+    with TestClient(application) as client:
+        ready = client.get("/ready")
+
+    assert ready.status_code == 200
+    assert ready.json()["push_delivery"] == "unavailable"
+    assert application.state.push_delivery_service is None
+
+
 def test_every_response_gets_fresh_server_owned_request_id_and_safety_headers():
     with TestClient(create_app(_settings(), database=_FakeDatabase())) as client:
         first = client.get("/health", headers={"X-Request-ID": "caller-controlled"})

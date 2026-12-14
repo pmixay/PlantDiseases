@@ -183,6 +183,7 @@ GRANT SELECT, INSERT, UPDATE, DELETE ON TABLE
     pending_password_credentials,
     pending_signups,
     push_devices,
+    push_notification_jobs,
     reauth_challenges,
     refresh_tokens,
     sessions,
@@ -221,6 +222,7 @@ UNION ALL SELECT 'password_credentials=' || count(*) FROM password_credentials
 UNION ALL SELECT 'pending_password_credentials=' || count(*) FROM pending_password_credentials
 UNION ALL SELECT 'pending_signups=' || count(*) FROM pending_signups
 UNION ALL SELECT 'push_devices=' || count(*) FROM push_devices
+UNION ALL SELECT 'push_notification_jobs=' || count(*) FROM push_notification_jobs
 UNION ALL SELECT 'reauth_challenges=' || count(*) FROM reauth_challenges
 UNION ALL SELECT 'refresh_tokens=' || count(*) FROM refresh_tokens
 UNION ALL SELECT 'sessions=' || count(*) FROM sessions
@@ -238,7 +240,7 @@ UNION ALL SELECT 'yookassa_orders=' || count(*) FROM yookassa_orders
 UNION ALL SELECT 'yookassa_refunds=' || count(*) FROM yookassa_refunds
 ORDER BY 1;"
 
-expected_schema_revision=0016_yookassa_orders
+expected_schema_revision=0017_push_notification_jobs
 source_revision=$(compose exec -T beta-postgres psql \
     -X -A -t -v ON_ERROR_STOP=1 -U beta_account_backup -d plantdisease_beta \
     -c "SELECT version_num FROM alembic_version;")
@@ -273,6 +275,7 @@ pending_password_credentials
 pending_signups
 plan_grants
 push_devices
+push_notification_jobs
 reauth_challenges
 refresh_tokens
 sessions

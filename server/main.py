@@ -67,6 +67,7 @@ try:
     from . import (
         account_auth,
         account_entitlements,
+        account_push,
         account_roles,
         ai_services,
         app_version,
@@ -122,6 +123,7 @@ try:
 except ImportError:
     import account_auth
     import account_entitlements
+    import account_push
     import account_roles
     import ai_services  # noqa: F401 - the routes reach it as m.ai_services
     import app_version
@@ -1044,6 +1046,9 @@ async def _authorize_optional_species_lookup(request: Request) -> dict | None:
 community_roles = account_roles.community_roles_client
 # Levels gate "not helpful", auto-hide reports and label weighting.
 community_achievements.install_hooks()
+# A new answer or an accepted answer wakes the affected member's phone through
+# the account service. A no-op when that service is not configured.
+account_push.install_hooks()
 
 
 def _forum_maintenance() -> dict:

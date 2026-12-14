@@ -1229,6 +1229,39 @@ def test_ops_summary_counts_are_sanitized():
         account_ops.sanitize_summary(_summary(active_accounts={"d1": "many", "d7": 1, "d30": 1}))
 
 
+def test_ops_summary_push_figures_are_sanitized():
+    from tests.test_admin_insights import _summary
+
+    clean = account_ops.sanitize_summary(
+        _summary(
+            push={
+                "state": "configured",
+                "devices": 7,
+                "queued": 2,
+                "retrying": 1,
+                "oldest_queued_seconds": 90,
+                "errors": [{"code": "fcm_unavailable", "n": 1, "token": "private"}],
+                "tokens": ["private-device-token"],
+            }
+        )
+    )
+    assert clean["push"] == {
+        "state": "configured",
+        "devices": 7,
+        "queued": 2,
+        "retrying": 1,
+        "oldest_queued_seconds": 90,
+        "errors": [{"code": "fcm_unavailable", "n": 1}],
+    }
+    # An account service that predates push still serves the rest.
+    assert account_ops.sanitize_summary(_summary())["push"] is None
+    with pytest.raises(ValueError):
+        account_ops.sanitize_summary(
+            _summary(push={"state": "a state with spaces", "devices": 0, "queued": 0,
+                           "retrying": 0, "oldest_queued_seconds": None, "errors": []})
+        )
+
+
 # ── tools/fetch_geoip.py ───────────────────────────────────────────────
 
 

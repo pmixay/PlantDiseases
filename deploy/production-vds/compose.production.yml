@@ -33,6 +33,10 @@ x-account-environment: &account-environment
   EMAIL_CODE_ADDRESS_15M_LIMIT: ${EMAIL_CODE_ADDRESS_15M_LIMIT:-3}
   EMAIL_CODE_ADDRESS_DAILY_LIMIT: ${EMAIL_CODE_ADDRESS_DAILY_LIMIT:-5}
   EMAIL_CODE_GLOBAL_DAILY_LIMIT: ${EMAIL_CODE_GLOBAL_DAILY_LIMIT:-200}
+  # Push wake-ups (FCM). Blank keeps push off: device registration answers 503
+  # and the app keeps its half-hourly check. Set it to the Firebase
+  # service-account key under /run/push-secrets to switch delivery on.
+  FCM_SERVICE_ACCOUNT_FILE: ${FCM_SERVICE_ACCOUNT_FILE:-}
   PROVIDER_HTTP_TIMEOUT_SECONDS: "5"
   ACCOUNT_ROOT_PATH: /id
   ACCOUNT_ISSUER: https://${PROD_PUBLIC_HOST:?Set the public host}/id
@@ -207,6 +211,7 @@ services:
         target: /run/rustore-secrets
         read_only: true
       - ${PROD_MAIL_SECRETS_DIR:-/etc/pd-account-prod/mail-secrets}:/run/mail-secrets:ro
+      - ${PROD_PUSH_SECRETS_DIR:-/etc/pd-account-prod/push-secrets}:/run/push-secrets:ro
     ports:
       - name: account-api
         target: 8000

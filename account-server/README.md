@@ -10,7 +10,7 @@ Local automated tests use deterministic mock providers. A deployed environment
 may enable Yandex, VK, or both remote adapters independently; no real
 application ID or provider token is committed or used by the automated suite.
 German testing is restricted to dedicated tester accounts and keeps FCM
-disabled.
+disabled (no service-account key is configured there).
 
 In `AUTH_PROVIDER_MODE=remote`, startup requires at least one of the public
 `YANDEX_CLIENT_ID` or numeric `VKID_CLIENT_ID` values. Yandex tokens are sent only in
@@ -94,7 +94,18 @@ The versioned schema is [`openapi.json`](openapi.json). Main flows are:
   provider/profile/session rows are hard-deleted;
 - push registrations are authenticated, AES-GCM encrypted, and deduplicated by
   a keyed fingerprint. Hardware names/identifiers are neither accepted nor
-  stored.
+  stored;
+- push delivery is a contentless wake-up. The app API reports which community
+  actors have new activity (`POST /v1/internal/push/notify`, service token);
+  the service queues one job per account with a registered device
+  (`push_notification_jobs`) and its maintenance loop sends
+  `{"type": "forum_activity", "actor": "<community actor id>"}` through the FCM
+  HTTP v1 API (`app/push_sender.py`, `app/services/push_delivery.py`). No post,
+  answer, nickname or text is stored here or sent to Google. Sends retry with
+  back-off for up to a day, and only FCM's `UNREGISTERED` answer disables a
+  device. Without `FCM_SERVICE_ACCOUNT_FILE` (an owner-only service-account key
+  file) there is no sender: registration answers `503 push_unavailable` and
+  `/ready` reports `push_delivery: disabled`.
 
 The application API validates JWT signatures locally and then calls the hidden
 `/v1/internal/auth/verify` route with a separate service credential to confirm

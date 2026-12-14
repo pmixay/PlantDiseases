@@ -34,6 +34,7 @@ EXPECTED_TABLES = {
     "plan_grants",
     "yookassa_orders",
     "yookassa_refunds",
+    "push_notification_jobs",
 }
 
 FORBIDDEN_COLUMN_NAMES = {
@@ -79,6 +80,22 @@ def test_session_and_push_columns_are_minimal_and_private():
     assert "token" not in push
     assert {"token_ciphertext", "token_fingerprint", "platform"} <= push
     assert push.isdisjoint({"phone_model", "device_label", "provider_subject"})
+
+
+def test_a_queued_push_names_an_account_and_a_kind_and_carries_no_content():
+    jobs = set(Base.metadata.tables["push_notification_jobs"].columns.keys())
+    assert jobs == {
+        "id",
+        "account_id",
+        "kind",
+        "state",
+        "attempt_count",
+        "requested_at",
+        "next_attempt_at",
+        "last_error_code",
+        "created_at",
+        "updated_at",
+    }
 
 
 def test_password_tables_store_only_keyed_lookup_and_memory_hard_hashes():

@@ -16,6 +16,7 @@ from app.config import Settings
 from app.db.repository import AccountRepository
 from app.mail import MailMessage
 from app.providers.base import ProviderAdapter, ProviderName
+from app.push_sender import PushSender
 from app.rate_limit import InMemoryRateLimiter
 from app.security.push_crypto import PushTokenProtector
 from app.security.tokens import TokenService
@@ -30,11 +31,13 @@ def build_account_service(
     providers: Mapping[ProviderName, ProviderAdapter],
     internal_service_token: str | None,
     mail_sender: Callable[[MailMessage], None] | None = None,
+    push_sender: PushSender | None = None,
 ) -> AccountService:
     repository = AccountRepository(database_handle.session_factory)
     push_protector = PushTokenProtector.from_settings(config)
     return AccountService(
         mail_sender=mail_sender,
+        notification_sink=push_sender,
         repository=repository,
         providers=providers,
         token_service=TokenService.from_settings(config),

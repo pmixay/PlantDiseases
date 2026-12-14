@@ -197,8 +197,10 @@ the hardened unit in §5. Point every one of these at the state directory.
 
 **Push**
 
-| Key | Default | Notes |
-|---|---|---|
+The app API has no push setting and holds no Firebase credential. It reports
+community activity to the account service over the internal route it already
+uses (`ACCOUNT_INTERNAL_BASE_URL`, `INTERNAL_SERVICE_TOKEN_FILE`); the account
+service owns the device tokens and the sender (§8.2).
 
 ## 4. Optional integrations
 
@@ -644,25 +646,70 @@ registration; each ID/value pair must be complete or absent.
 To sign on the owner's machine instead, put `RELEASE_STORE_FILE` and the three
 values above in `~/.gradle/gradle.properties`, outside the repository.
 
-### 8.2 Notifications and future Firebase Cloud Messaging (FCM)
+### 8.2 Notifications and Firebase Cloud Messaging (FCM)
 
-PlantDiseases 1.9 is deliberately built with all `FCM_*` values empty and uses
-the bounded WorkManager polling path. Do not enable FCM until the account system
-has a durable, observable notification sink/worker with invalid-token cleanup.
-When that work is accepted, these will be required:
+Community answers reach a phone two ways. Every half hour the app checks for
+new activity itself (WorkManager); that works without Google services and
+without any configuration. With FCM configured, the server also sends a
+wake-up as soon as someone answers, so the same check runs at once.
 
-- **Android client config** — `FCM_APP_ID`, `FCM_API_KEY`, `FCM_PROJECT_ID`,
+The wake-up is a data message that carries `type: forum_activity` and the
+pseudonymous community actor it is for, nothing else: no post, answer, nickname
+or text goes through Google. The phone fetches the activity from our own server
+and builds the notification itself, so the hourly limit, the Profile switch and
+"already seen in the app" apply to both ways alike.
+
+How it flows: the app API reports "these actors have new activity" to the
+account service (`POST /v1/internal/push/notify`, service token) → the account
+service queues one job per account that has a registered device
+(`push_notification_jobs`, events for one account fold into one job) → its
+maintenance loop sends through the FCM HTTP v1 API, retries with back-off for
+up to a day, and disables a device only when FCM answers `UNREGISTERED`. Device
+tokens are stored encrypted (`push_devices`) and never logged.
+
+Three things must be in place; without any one of them push stays off and the
+half-hourly check carries on.
+
+- **Android client config**: `FCM_APP_ID`, `FCM_API_KEY`, `FCM_PROJECT_ID`,
   `FCM_SENDER_ID` (from `google-services.json`: `mobilesdk_app_id`,
-  `api_key[0].current_key`, `project_id`, `project_number`). These are **public** —
-  shipped inside every APK — so per Google they are *not* secrets. A future
-  reviewed workflow may inject them as public build variables, and must harden
-  them by **restricting the Android API key** in Google Cloud Console (Application
-  restrictions: Android apps + your package/SHA-1; API restrictions: Firebase/FCM).
-  Unset → the app builds fine and push stays dormant (`PushManager.isConfigured()` is
-  false; the client falls back to its WorkManager poll).
-- **Server send-credential** — none. The app API no longer sends pushes (the
-  second-opinion notification was its only use), so there is no service-account
-  JSON, `fcm_credentials_file` key or `/api/push/register` route.
+  `api_key[0].current_key`, `project_id`, `project_number`), passed to the CI
+  Gradle step from the repository secrets of the same names. These are
+  **public**, shipped inside every APK, so per Google they are *not* secrets.
+  Harden them by **restricting the Android API key** in Google Cloud Console
+  (Application restrictions: Android apps + your package/SHA-1; API
+  restrictions: Firebase/FCM). Unset → the app
+  builds fine and push stays dormant (`PushManager.isConfigured()` is false).
+- **Server send credential**: a Firebase **service-account key** (Firebase
+  console → Project settings → Service accounts → Generate new private key) for
+  the same Firebase project. It is an environment variable of the **account
+  service**, not a `config.json` key:
+
+  | Variable | Notes |
+  |---|---|
+  | `FCM_SERVICE_ACCOUNT_FILE` | Absolute path of the key JSON: an owner-only file (no group or other bits) readable by the service user. There is no direct-value form. Blank → push is off. |
+
+  A missing or rejected file leaves push off with a startup warning
+  (`Push delivery is off: FCM_SERVICE_ACCOUNT_FILE rejected (...)`) that names
+  the reason, never the key. The service needs outbound HTTPS to
+  `oauth2.googleapis.com` and `fcm.googleapis.com`. The VDS steps are in
+  `deploy/production-vds/README.md`.
+- **The disclosure**: both privacy policies name Firebase Cloud Messaging
+  (`push-provider` marker, `release-policy-gates.json`). Publish the hosted
+  copy before switching delivery on.
+
+**Checking it.** `/ready` on the account service reports `push_delivery`:
+`configured`, `disabled` (no key set) or `unavailable` (key set but rejected).
+The staff panel's status page shows the same row with registered devices and
+queued wake-ups, and turns it `degraded` while wake-ups wait after a failed
+send; the reason code (`fcm_auth_failed`, `fcm_permission_denied`,
+`fcm_sender_mismatch`, ...) is in the row's details. A sender mismatch means
+the key belongs to a different Firebase project than the one the APK was built
+for.
+
+**Switching it off.** Clear `FCM_SERVICE_ACCOUNT_FILE` and restart the account
+API: registration answers `503 push_unavailable` again, queued jobs are left to
+expire, and the app keeps its half-hourly check. A member's own switch (Profile
+→ Answers to my posts) removes their device from delivery.
 
 ### 8.3 The signed CI build
 

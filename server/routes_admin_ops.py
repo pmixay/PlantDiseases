@@ -44,8 +44,9 @@ from fastapi.responses import JSONResponse
 # A collaborator module (never a name patched on ``main``) is imported here;
 # flat (``uvicorn main:app`` from ``server/``) or as ``server.*``.
 try:
-    from . import sqlite_store
+    from . import account_ops, sqlite_store
 except ImportError:
+    import account_ops
     import sqlite_store
 
 _NO_STORE = {"Cache-Control": "no-store"}
@@ -184,7 +185,36 @@ _DELIVERY_STATES = {
 }
 
 
-def _account_components(base_url: str | None, ready: dict | None) -> list[dict]:
+def push_figures() -> dict | None:
+    """Push delivery counts from the account service's staff summary.
+
+    ``None`` when that summary cannot be asked or predates push: the status row
+    then shows only what the readiness report says. Blocking (cached 30 s).
+    """
+    client = account_ops.ops_summary_client
+    if client is None:
+        return None
+    try:
+        return client.summary().get("push")
+    except account_ops.OpsSummaryUnavailable:
+        return None
+
+
+def _push_details(figures: dict) -> dict:
+    return {
+        "devices": figures["devices"],
+        "queued": figures["queued"],
+        "retrying": figures["retrying"],
+        "oldest_queued_seconds": figures["oldest_queued_seconds"],
+        "waiting_on": ", ".join(
+            f"{item['code']}: {item['n']}" for item in figures["errors"]
+        ) or None,
+    }
+
+
+def _account_components(
+    base_url: str | None, ready: dict | None, push: dict | None = None
+) -> list[dict]:
     group = "accounts"
     if base_url is None:
         off = "The account service is not configured."
@@ -241,7 +271,20 @@ def _account_components(base_url: str | None, ready: dict | None) -> list[dict]:
         state, summary = _DELIVERY_STATES.get(
             str(value), ("degraded", f"The account service reported an unknown {label} state.")
         )
-        return _component(key, group, name, state, summary, {"reported": str(value)[:24]})
+        details: dict[str, object] = {"reported": str(value)[:24]}
+        if key == "push_delivery" and push is not None and state == "up":
+            details.update(_push_details(push))
+            if push["retrying"]:
+                # Configured, yet sends are failing: the queue keeps them and
+                # retries, but nobody is being woken in the meantime.
+                state = "degraded"
+                summary = (
+                    f"Configured, but {push['retrying']} queued wake-ups are waiting "
+                    "after a failed send."
+                )
+            else:
+                summary = f"Configured, {push['devices']} registered devices."
+        return _component(key, group, name, state, summary, details)
 
     return [
         service,
@@ -905,7 +948,7 @@ async def build_status(m) -> dict:
 
     (
         aqua, community_db, training_db, telemetry_db, usage_db, disk, ready, _gateway,
-        prompt_cache,
+        prompt_cache, push,
     ) = await asyncio.gather(
         _in_thread(None, m.routes_content.aqua_manifest_payload, Path(m.AQUA_STATIC_DIR)),
         store("db_community", "Community database", m.community.COMMUNITY_DB_PATH),
@@ -930,8 +973,11 @@ async def build_status(m) -> dict:
                 "The prompt-cache totals could not be read.",
             ),
         ),
+        _in_thread(m._get_net_executor(), push_figures)
+        if base_url is not None
+        else asyncio.sleep(0, result=None),
     )
-    accounts = _account_components(base_url, ready)
+    accounts = _account_components(base_url, ready, push)
     entitlements = (
         _component(
             "entitlements", "accounts", "Entitlements", "up",

@@ -25,6 +25,7 @@ from app.db.repository import AccountRepository
 from app.mail import MailQueue, build_mailer
 from app.providers.base import ProviderAdapter, ProviderName
 from app.providers.registry import build_provider_registry
+from app.push_sender import build_push_sender, push_delivery_state
 from app.security.internal import load_internal_service_token
 from app.service_factory import build_account_service
 from app.services.accounts import AccountService
@@ -32,6 +33,7 @@ from app.services.community_roles import CommunityRoleService
 from app.services.entitlements import EntitlementService, QuotaPolicy
 from app.services.ops_summary import OpsSummaryService
 from app.services.plan_grants import PlanGrantService
+from app.services.push_delivery import PushDeliveryService
 from app.services.vendor_budgets import PlantNetBudgetPolicy, VendorBudgetService
 from app.services.yookassa_checkout import YooKassaCheckout
 
@@ -51,6 +53,7 @@ def create_app(
     ops_summary_service: OpsSummaryService | None = None,
     plan_grant_service: PlanGrantService | None = None,
     yookassa_sandbox_provider: YooKassaProvider | None = None,
+    push_delivery_service: PushDeliveryService | None = None,
 ) -> FastAPI:
     config = settings or Settings.from_env()
     internal_service_token = load_internal_service_token(config)
@@ -84,6 +87,23 @@ def create_app(
             providers=provider_registry,
             internal_service_token=internal_service_token,
             mail_sender=mail_queue.send if mail_queue is not None else None,
+            push_sender=build_push_sender(config),
+        )
+    # Sends the queued push wake-ups. It exists only when a sender does, so an
+    # unconfigured service queues nothing and reports push as off.
+    domain_push_delivery = push_delivery_service
+    push_sender = getattr(domain_service, "notification_sink", None)
+    if (
+        domain_push_delivery is None
+        and domain_service is not None
+        and push_sender is not None
+        and hasattr(database_handle, "session_factory")
+    ):
+        domain_push_delivery = PushDeliveryService(
+            repository=AccountRepository(database_handle.session_factory),
+            protector=domain_service.push_protector,
+            sender=push_sender,
+            clock=domain_service.clock,
         )
     if domain_entitlement_service is None and hasattr(
         database_handle, "session_factory"
@@ -150,6 +170,7 @@ def create_app(
                 domain_entitlement_service is not None
                 and domain_entitlement_service.billing_available
             ),
+            push_state=push_delivery_state(config, domain_push_delivery),
         )
 
     @asynccontextmanager
@@ -170,6 +191,9 @@ def create_app(
                             domain_service.process_nickname_jobs,
                             domain_service.process_deletion_jobs,
                         ]
+                        if domain_push_delivery is not None:
+                            # Retries and anything a request-time send missed.
+                            operations.append(domain_push_delivery.process)
                         if domain_entitlement_service is not None:
                             operations.extend(
                                 (
@@ -225,6 +249,7 @@ def create_app(
     application.state.community_role_service = domain_community_role_service
     application.state.ops_summary_service = domain_ops_summary_service
     application.state.plan_grant_service = domain_plan_grant_service
+    application.state.push_delivery_service = domain_push_delivery
     application.state.internal_service_token = internal_service_token
 
     if config.cors_origins:
@@ -312,11 +337,11 @@ def create_app(
             "status": "ready",
             "providers": sorted(provider_registry),
             "database": "ok",
-            "push_delivery": (
-                "configured"
-                if domain_service is not None
-                and domain_service.notification_sink is not None
-                else "disabled"
+            # Configuration only, like mail below: "unavailable" means a key
+            # file is named but was rejected at startup. Whether messages are
+            # getting through is in the staff summary (queued, retrying).
+            "push_delivery": push_delivery_state(
+                config, domain_push_delivery
             ),
             # Configuration only: no SMTP connection is made here. "unavailable"
             # means email sign-in is switched on but the mail settings were
