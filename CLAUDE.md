@@ -245,7 +245,8 @@ activity (`account_push.py`, hooked to the forum's events) and holds no Firebase
 message carries a type and the actor, never post, answer or nickname text; the phone answers by
 running `ForumAnswerCheckWorker`, the same check as its half-hourly poll, which stays as the
 fallback for phones without Google services. No key file (`FCM_SERVICE_ACCOUNT_FILE`) means no
-sender: registration answers 503 and nothing else changes.
+sender: registration answers 503 and nothing else changes. A build registers only by sending
+`wakeups: true`, so an app released before the receiver existed is never stored or woken.
 
 **One species surface.** Species info lives on `SpeciesDetailActivity` alone; every other
 screen embeds `ui/common/SpeciesInfoCardView`. Never build a second species card.

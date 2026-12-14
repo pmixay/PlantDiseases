@@ -2188,7 +2188,7 @@ def test_push_is_authenticated_encrypted_and_disabled_on_deletion(api: ApiHarnes
     registered = api.client.put(
         "/v1/push/device",
         headers=headers,
-        json={"fcm_token": fcm_token, "platform": "android"},
+        json={"fcm_token": fcm_token, "platform": "android", "wakeups": True},
     )
     assert registered.status_code == 200
     assert registered.json() == {"status": "registered", "platform": "android"}
@@ -2261,10 +2261,10 @@ def test_push_registration_replaces_the_only_device_for_a_session(api: ApiHarnes
     second = "synthetic-fcm-token-without-a-real-device-second"
 
     assert api.client.put(
-        "/v1/push/device", headers=headers, json={"fcm_token": first}
+        "/v1/push/device", headers=headers, json={"fcm_token": first, "wakeups": True}
     ).status_code == 200
     assert api.client.put(
-        "/v1/push/device", headers=headers, json={"fcm_token": second}
+        "/v1/push/device", headers=headers, json={"fcm_token": second, "wakeups": True}
     ).status_code == 200
 
     with api.service.repository.transaction() as transaction:
@@ -2280,7 +2280,31 @@ def test_push_path_fails_explicitly_without_a_delivery_sink(api: ApiHarness):
     response = api.client.put(
         "/v1/push/device",
         headers=api.headers(tokens["access_token"]),
-        json={"fcm_token": "synthetic-fcm-token-without-a-real-sink"},
+        json={"fcm_token": "synthetic-fcm-token-without-a-real-sink", "wakeups": True},
+    )
+
+    assert response.status_code == 503
+    assert _error(response) == "push_unavailable"
+    with api.service.repository.transaction() as transaction:
+        assert transaction.scalar(select(PushDevice)) is None
+
+
+@pytest.mark.parametrize(
+    "body",
+    [
+        {"fcm_token": "synthetic-fcm-token-from-an-older-app-build"},
+        {"fcm_token": "synthetic-fcm-token-from-an-older-app-build", "platform": "android"},
+        {"fcm_token": "synthetic-fcm-token-from-an-older-app-build", "wakeups": False},
+    ],
+)
+def test_a_build_that_cannot_handle_the_wake_up_is_not_registered(api: ApiHarness, body):
+    """An app released before push delivery sends no ``wakeups``: it would ignore
+    the message, and its own privacy policy does not describe a stored token.
+    It gets the answer it always got, and no token is kept."""
+    tokens = _signup(api)
+
+    response = api.client.put(
+        "/v1/push/device", headers=api.headers(tokens["access_token"]), json=body
     )
 
     assert response.status_code == 503
@@ -2308,7 +2332,7 @@ def test_a_community_event_reaches_the_registered_device_as_a_bare_signal(api: A
     actor_id = api.client.get("/v1/me", headers=headers).json()["community_actor_id"]
     device_token = "synthetic-fcm-token-without-a-real-device"
     assert api.client.put(
-        "/v1/push/device", headers=headers, json={"fcm_token": device_token}
+        "/v1/push/device", headers=headers, json={"fcm_token": device_token, "wakeups": True}
     ).status_code == 200
 
     response = _notify(api, actor_id)
@@ -2330,7 +2354,7 @@ def test_no_push_is_queued_for_a_signed_out_or_unknown_actor(api: ApiHarness):
     assert api.client.put(
         "/v1/push/device",
         headers=headers,
-        json={"fcm_token": "synthetic-fcm-token-without-a-real-device"},
+        json={"fcm_token": "synthetic-fcm-token-without-a-real-device", "wakeups": True},
     ).status_code == 200
     assert api.client.delete("/v1/push/device", headers=headers).status_code == 204
 

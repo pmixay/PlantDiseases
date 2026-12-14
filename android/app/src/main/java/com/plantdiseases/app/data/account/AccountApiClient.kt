@@ -310,7 +310,7 @@ class AccountApiClient(
         client.put("v1/push/device") {
             bearer(accessToken)
             contentType(ContentType.Application.Json)
-            setBody(PushDeviceRequest(fcmToken, platform = "android"))
+            setBody(PushDeviceRequest(fcmToken, platform = "android", wakeups = true))
         }.requireSuccess()
     }
 

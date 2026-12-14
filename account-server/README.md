@@ -94,7 +94,9 @@ The versioned schema is [`openapi.json`](openapi.json). Main flows are:
   provider/profile/session rows are hard-deleted;
 - push registrations are authenticated, AES-GCM encrypted, and deduplicated by
   a keyed fingerprint. Hardware names/identifiers are neither accepted nor
-  stored;
+  stored. A registration must carry `wakeups: true`, which only app builds with
+  the wake-up receiver send; any other build gets `503 push_unavailable` and no
+  token is kept;
 - push delivery is a contentless wake-up. The app API reports which community
   actors have new activity (`POST /v1/internal/push/notify`, service token);
   the service queues one job per account with a registered device

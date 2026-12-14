@@ -180,6 +180,9 @@ class DeletionRequest(StrictRequest):
 class PushDeviceRequest(StrictRequest):
     fcm_token: SecretStr = Field(min_length=20, max_length=4096)
     platform: Literal["android"] = "android"
+    # Sent by app builds that handle the contentless wake-up and whose bundled
+    # privacy policy describes push. A build without it is not registered.
+    wakeups: bool = False
 
 
 class YooKassaPaymentRequest(StrictRequest):
@@ -1115,6 +1118,11 @@ def register_push(
     service: Annotated[AccountService, Depends(_service)],
 ) -> dict:
     _limit_ip(request, service, "push-register")
+    if not body.wakeups:
+        # An older build would ignore the wake-up and its own privacy policy
+        # says nothing about a stored push token: it gets the same answer it
+        # got before push existed and keeps checking for answers itself.
+        raise AccountAPIError("push_unavailable", status_code=503)
     return service.register_push(
         current,
         fcm_token=body.fcm_token.get_secret_value(),

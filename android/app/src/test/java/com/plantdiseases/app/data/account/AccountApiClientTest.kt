@@ -550,6 +550,8 @@ class AccountApiClientTest {
         val body = request.body.readUtf8()
         assertThat(body).contains("\"fcm_token\":\"synthetic-fcm-token\"")
         assertThat(body).contains("\"platform\":\"android\"")
+        // Without this the server does not register the device (older builds).
+        assertThat(body).contains("\"wakeups\":true")
         for (forbidden in listOf("model", "manufacturer", "brand", "device", "product")) {
             assertThat(body.lowercase()).doesNotContain("\"$forbidden\"")
         }

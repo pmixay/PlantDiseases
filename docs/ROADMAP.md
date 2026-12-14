@@ -142,8 +142,10 @@ When 2.7.5's successor ships, refresh the README status section and
       time) and publish `privacy.html`; (2) the host steps in
       `deploy/production-vds/README.md`, "Push notifications (FCM)": the Firebase
       service-account key file, migration `0017`, both services; (3) ship an app
-      build with the receiver: 1.9 has none, so it ignores the wake-up and keeps
-      polling; (4) check one real delivery on a phone, and one dead token:
+      build with the receiver: 1.9 has none, and the account service registers
+      only builds that say they handle the wake-up, so 1.9 keeps polling and none
+      of its tokens are stored; (4) check one real delivery on a phone, and one
+      dead token:
       the sender reads FCM's `UNREGISTERED` from the error body's `details`, a
       shape written from the SDK's behaviour and not yet seen live (a wrong guess
       shows as `fcm_not_found` on the status page and leaves the device

@@ -1038,6 +1038,11 @@
             "default": "android",
             "title": "Platform",
             "type": "string"
+          },
+          "wakeups": {
+            "default": false,
+            "title": "Wakeups",
+            "type": "boolean"
           }
         },
         "required": [

@@ -286,6 +286,9 @@ internal data class RustoreVerificationRequest(
 internal data class PushDeviceRequest(
     @SerialName("fcm_token") val fcmToken: String,
     val platform: String,
+    // Tells the server this build handles the contentless wake-up
+    // (PlantMessagingService). The server registers no build without it.
+    val wakeups: Boolean,
 )
 
 @Serializable

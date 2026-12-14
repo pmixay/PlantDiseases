@@ -667,6 +667,12 @@ maintenance loop sends through the FCM HTTP v1 API, retries with back-off for
 up to a day, and disables a device only when FCM answers `UNREGISTERED`. Device
 tokens are stored encrypted (`push_devices`) and never logged.
 
+Only app builds that have the receiver register a device: they send
+`wakeups: true` with the token, and the account service answers anything else
+with the `503 push_unavailable` it gave before push existed. So 1.9, which
+would ignore the wake-up and whose bundled privacy policy does not describe a
+stored token, keeps polling and nothing of it is stored.
+
 Three things must be in place; without any one of them push stays off and the
 half-hourly check carries on.
 
