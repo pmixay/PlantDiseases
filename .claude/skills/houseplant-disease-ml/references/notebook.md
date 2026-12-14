@@ -2,7 +2,7 @@
 
 `server/train_notebook.ipynb` is the only recipe. It fetches the data, trains both
 stages, calibrates, runs the ship gate and writes the bundle. It runs on the user's GPU
-(Colab or a local card), never in an agent session.
+(a rented machine, vast.ai, or a local card), never in an agent session.
 
 Constants below are orientation. **Read the live value before relying on one:**
 `scripts/nbtool.py grep "NAME"`. Edit with `nbtool.py edit` (exact replacements), then
@@ -12,8 +12,8 @@ Constants below are orientation. **Read the live value before relying on one:**
 
 | § | Cell | What it does | Knobs that matter |
 |---|---|---|---|
-| 1 | 2 | deps (floors only), `MODEL_VERSION`, `SEED`, `TRAIN_MODE`, GPU preflight, clears the files it owns in `models/`, determinism helper, sidecar schema, loaders, Aqua export env + preflight | `TRAIN_MODE`, `MODEL_VERSION`, `SEED`, `CLASS_LOGIT_BIAS`, `INCLUDE_PHYSIOLOGICAL_CLASSES`, `DINOV2_REPO_REF` |
-| 1 | 4 | Kaggle / HF credentials | `KAGGLE_UPLOAD_CREDS` |
+| 1 | 2 | deps (floors only), `MODEL_VERSION`, `SEED`, `TRAIN_MODE`, GPU and machine preflight (worker sizing), clears the files it owns in `models/`, determinism helper, sidecar schema, loaders, credential helpers, Aqua export env + preflight | `TRAIN_MODE`, `MODEL_VERSION`, `SEED`, `CLASS_LOGIT_BIAS`, `INCLUDE_PHYSIOLOGICAL_CLASSES`, `DINOV2_REPO_REF`, `DATA_WORKERS` |
+| 1 | 4 | Kaggle / HF credentials from the environment, hidden prompt as fallback | `PROMPT_FOR_MISSING_TOKENS` |
 | 2 | 6 | every fetcher, supplement routing, dedup, holdout + four ratio splits, hard gates, `source_inventory.json`, next manifest | `REQUIRE_SUPPLEMENT`, `SUPPLEMENT_MIN_ROWS`, `SUPPLEMENT_PREFLIGHT`, `HOLDOUT_PERMILLE`, `THRESH_TRAIN_*`, `STRICT_SOURCE_FLOORS`, `PURGE_KAGGLE_CACHE` |
 | 3 | 8 | leakage audit, `data_manifest.json`, Stage 1 YOLOv8n, DINOv2 linear probe | `TRAIN_DETECTOR_FROM_SCRATCH`, `DETECTOR_HELDOUT_ROOTS`, `DETECTOR_FITNESS_TOL` |
 | 4 | 10 | loss, sampler, augmentation, backbone + LoRA + head, training loop | `USE_REGISTERS`, `TRAIN_AUGMENTATION`, `USE_LORA`, `LORA_*`, `SOURCE_WEIGHTS`, `PRIOR_SOURCE_WEIGHTS`, `BATCH`, `HEAD_EPOCHS` |
@@ -106,15 +106,38 @@ executes the changed block; a string pin is the fallback.
 
 ## Running it
 
+- **Target machine:** one rented GPU container (vast.ai, a PyTorch image with
+  Jupyter): RTX 4090 (24 GB) or RTX 5090 (32 GB), about 32 GB RAM, 100 GB disk, 12 or
+  more vCPUs. Nothing in the notebook imports a hosted-notebook SDK.
 - **Needs:** CUDA GPU, `KAGGLE_API_TOKEN` for an account that can read the private
   supplement (§2 checks this in its first minute), network for iNat, HF, COCO, Zenodo,
-  GitHub and `dl.fbaipublicfiles.com`.
+  GitHub and `dl.fbaipublicfiles.com`. Tokens come from the kernel's environment; the
+  credentials cell asks with hidden input for a missing one and writes nothing to disk.
+  An unattended run (nbconvert, papermill) exports them in the launching shell and sets
+  `PROMPT_FOR_MISSING_TOKENS = False`.
 - **GPU fit.** One training step of the §4 shape costs about 60 MB per image for
   ViT-S/14 and about 120 MB for ViT-B/14 in fp32 (measured on CPU, 2026-12; bf16
   autocast roughly halves it), so `BATCH = 128` needs under 10 GB for gamma and under
-  16 GB for frontier. The detector at `batch=128, imgsz=640` is the larger consumer;
-  Ultralytics halves the batch on an out-of-memory error in the first epoch. A 32 GB
-  card runs every mode; the recipe was sized on a 40 GB A100.
+  16 GB for frontier. The detector at `batch=128, imgsz=640` is the larger consumer
+  (near 12 GB on the 40 GB A100 the recipe was first sized on); Ultralytics halves the
+  batch on an out-of-memory error in the first epoch. A 24 GB card runs every mode.
+  Batch sizes are the recipe: do not scale them to the card.
+- **Machine preflight (§1).** In a container `os.cpu_count()` and `psutil` describe the
+  host, so §1 reads the scheduler affinity, the cgroup CPU quota and memory limit,
+  `/dev/shm` and the free disk, prints them, and sizes the worker pools:
+  `EVAL_WORKERS` (train and eval loaders: half the usable cores, at most 12) and
+  `WORKER_CEILING` (detector and distillation, each also capped at 8). It stops the run
+  when `/dev/shm` cannot hold two workers' batches (Docker's default is 64 MB and ends
+  in "Bus error" in §3) or the disk has under 10 GB free, and warns under 40 GB disk,
+  24 GB RAM or 16 GB VRAM. A first run writes about 30 to 40 GB (an estimate from the
+  source sizes, not measured). Lab notes hold the loader memory measurement.
+- **Worker count is part of a comparison.** The train loader seeds its augmentations
+  per worker, so two same-seed runs on different worker counts differ. Run both arms of
+  an ablation on the same machine type, or set `DATA_WORKERS` to the same number in
+  both. Numbers from a different card are not bitwise comparable either way.
+- **Everything is written beside the notebook** (`data_v2/`, `models/`,
+  `.aqua_export_env/`). Copy `models/plantvision_<RUN_ID>.tar` off the machine before
+  the instance is destroyed.
 - **A local card newer than the wheel** (RTX 50-series is `sm_120`): install a torch
   build for it before running; §1 stops with the fix if the wheel does not match.
 - **Python 3.14 kernels:** DataLoader workers are forced to `fork` (`MP_CONTEXT`),

@@ -71,6 +71,15 @@ How to read it:
 - **Supplement preflight (2026-12-14).** `kagglehub.dataset_download(slug,
   path='manifest.csv')` fetches one file in seconds and leaves the whole-dataset cache
   marker untouched, so the later full download is unaffected.
+- **DataLoader pool cost (2026-12-14, CPU, torch 2.15, fork workers, 1,536 synthetic
+  1600x1200 JPEGs, batch 128 at 224 px, `prefetch_factor=2`, a 4-core 16 GB
+  container).** Unique memory (USS) of an idle persistent pool: 0.36 to 0.51 GB for 6
+  workers, 0.74 to 0.75 GB for 12, so 60 to 85 MB per worker. While a pass runs: 0.65
+  to 0.74 GB for 6 and 1.3 GB for 12. Peak `/dev/shm`: 0.44 to 0.52 GB for 6, 0.59 to
+  0.96 GB for 12, on a CPU that could not keep the prefetch queues full; the bound is
+  workers x 2 x 74 MB. Idle pools are therefore not what limits a 32 GB machine;
+  shared memory is the thing to check on a container. Not measured: the real kernel
+  (CUDA loaded), the detector's loader, the distillation loader.
 
 ## Licences that constrain choices (read 2026-12-14)
 
@@ -97,9 +106,15 @@ How to read it:
   `dynamic_axes`; §5 uses the default. `dynamic_axes` means nothing on the dynamo
   path (`dynamic_shapes` replaces it), so do not copy arguments between the two.
 - RTX 50-series (`sm_120`) needs torch 2.7 or later built for CUDA 12.8 or later.
-- Colab's default runtime is Python 3.13 with torch 2.11 and TensorFlow 2.21, and a
-  runtime version can be pinned for a year. The Aqua converter does not depend on it:
-  it runs in its own CPython 3.12 environment.
+- The Aqua converter does not depend on the kernel's Python: it runs in its own
+  CPython 3.12 environment.
+- vast.ai (docs read 2026-12-14): CPU, RAM and `/dev/shm` are assigned in proportion to
+  the instance's share of the machine's GPUs; the disk size is fixed at creation; a
+  stopped instance keeps its disk and a destroyed one loses it; template environment
+  variables reach Jupyter only when the image writes them to `/etc/environment` (Vast's
+  own images do). Their PyTorch image has torch and torchvision in `/venv/main` (conda,
+  with pip) and works in `/workspace`. Whether the image size counts against the disk
+  allocation is not stated.
 - onnx2tf 1.28.8 and TensorFlow 2.19 are pinned for the Aqua export and are several
   releases behind upstream. The pin is deliberate: the §1 preflight tests that exact
   pair. Move both together and only with the preflight green.

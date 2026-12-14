@@ -1,8 +1,8 @@
 """The served-gate calibration in notebook §6 must see what the server sees.
 
 §6 fits ``classes.json -> ood.served_gate`` by re-running Stage 1 and the crop
-rules inside the notebook (it cannot import ``server/``: only the notebook ships
-to Colab). If that mirror drifts from ``detector.py`` / ``pipeline.py``, the
+rules inside the notebook (it cannot import ``server/``: only the notebook goes
+to the training machine). If that mirror drifts from ``detector.py`` / ``pipeline.py``, the
 fitted thresholds describe a statistic the server never computes and the gate
 is silently miscalibrated. This test executes the notebook's own helper code
 and the server's on the same randomised detector outputs and requires

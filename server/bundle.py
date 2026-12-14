@@ -351,7 +351,7 @@ def verify_bundle(model_dir: Path) -> VerifiedBundle:
     """Verify one notebook-produced serving bundle and resolve exact graphs.
 
     Recognised sidecars and classifier siblings may not sit outside the
-    manifest.  This prevents a stale file from a reused Colab/server directory
+    manifest.  This prevents a stale file from a reused training/server directory
     from changing behavior merely because a filename happens to exist.
     """
     root = Path(model_dir).resolve(strict=True)

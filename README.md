@@ -104,7 +104,7 @@ healthy", an inconclusive rejection) gets a "Check with the larger model" button
 that re-runs the photo on `frontier` and replaces the result.
 
 An unknown family falls back to the default; an unavailable one answers `available:false`
-rather than erroring. Training happens only in the Colab notebook
+rather than erroring. Training happens only in the notebook, on a rented GPU machine:
 [`server/train_notebook.ipynb`](server/train_notebook.ipynb) — the server and the app only
 load, verify and run models. Pipeline contract: [`MODEL_CARD.md`](server/models/MODEL_CARD.md).
 

@@ -55,7 +55,8 @@ true across releases.
 - **Don't build or compile locally — push and let CI run it.** Editing, reading and cheap
   targeted `pytest` / single unit tests are fine; a full `assembleRelease` is not.
 - **Never train models locally** (no GPU here; no distillation or ONNX/TFLite export
-  either). Training/eval/export runs on the user's Colab via `server/train_notebook.ipynb`
+  either). Training/eval/export runs on the user's rented GPU machine (vast.ai) via
+  `server/train_notebook.ipynb`
   — edit the notebook/pipeline code and hand the user the cells to run.
 - **Git:** feature work on `claude/**` branches (cloud sessions push to `ccr-*`). Don't push to `main` without explicit
   permission. Don't open a PR unless asked.

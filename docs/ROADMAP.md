@@ -94,7 +94,7 @@ without data. Specified in `DATASET_LABELING_PLAN.md`.
       arms, rights), and §6 scores the negative arms. Put the benchmark's slug in
       §2's `KAGGLE_BENCHMARK_SLUGS`, not `KAGGLE_DENY_SLUGS` (§6 downloads it).
       `REQUIRE_OOD_BENCHMARK` stays `False` until it exists.
-- [ ] ★ **2.7.6 on v9, with the augmentation ablation, on Colab at `SEED=0`** (v9 is
+- [ ] ★ **2.7.6 on v9, with the augmentation ablation, on a rented GPU machine at `SEED=0`** (v9 is
       published; §1 is already at `MODEL_VERSION='2.7.6'`). Run 1 is the default
       notebook (`TRAIN_AUGMENTATION='on'`, `TRAIN_MODE='combined'`): the 2.7.6 ship
       candidate. Run 2 is the ablation arm, identical except §4
@@ -102,7 +102,10 @@ without data. Specified in `DATASET_LABELING_PLAN.md`.
       `serve_parity_v2_geometry_only`). Score both on the v9 holdout with
       `tools/paired_eval.py` + `tools/eval_bootstrap.py`; the default stays unless the
       off arm wins outside the CI. 2.7.5 cannot be the control: §1/§4 now enforce
-      determinism before head training and the live sources drift. Run 2 is optional
+      determinism before head training and the live sources drift. Both runs go on the
+      same machine type with the same worker count (§1 prints it; `DATA_WORKERS` pins
+      it): the notebook no longer targets Colab and has not run on the new machine
+      yet. Run 2 is optional
       if only a better model is wanted, not the answer to whether augmentation helps.
       Four recipe changes made on 2026-12-14 ride with this run (detector no longer
       trains on graded PlantDoc photos, sorted ratio splits, converged temperature fit,
@@ -132,7 +135,7 @@ without data. Specified in `DATASET_LABELING_PLAN.md`.
 
 ---
 
-## P3 — Model experiments (Colab, after the 2.7.6 run)
+## P3 — Model experiments (GPU machine, after the 2.7.6 run)
 
 None is expected to fix scorch alone. `MODEL_VERSION = '2.7.6'` (notebook §1; 2.7.5 is
 deployed); default mode `combined`: gamma ViT-S/14 plus the distilled Aqua
@@ -388,8 +391,9 @@ Run-to-run noise is ~2 pp at `SEED=0`; read any single-knob delta inside it as n
 
 ## Working agreements
 
-- **Training runs on Colab, never locally** (A100, ≈20–35 min per run) via
-  `server/train_notebook.ipynb`. Edit the notebook or pipeline code and hand the
+- **Training runs on a rented GPU machine, never locally** (vast.ai, RTX 4090 or 5090,
+  about 32 GB RAM and 100 GB disk; a run took ≈20–35 min on the Colab A100 used
+  before and is not timed on the new machine yet) via `server/train_notebook.ipynb`. Edit the notebook or pipeline code and hand the
   maintainer the cells.
 - **Model choice for delegated work.** Pattern already in the repo → Sonnet 5 (spell
   out scope). New architecture across many files → Opus 5 (`effort: xhigh`; state the

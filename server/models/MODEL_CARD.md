@@ -238,7 +238,7 @@ This notebook is the **only training/export boundary**. Server and Android code
 load verified artefacts and perform inference only; they contain no optimizer,
 fit, calibration-fit, conversion, or model-export entry point. A regression
 test enforces that boundary. The notebook hard-fails on CPU and is intended to
-run as a self-contained Colab upload.
+run as one self-contained file on a rented GPU machine.
 
 - **§2 — data + splits.** Group-aware, class-aware splits over a mix of
   PlantDoc, PlantVillage, iNaturalist, DoctorP and a Kaggle eval supplement,

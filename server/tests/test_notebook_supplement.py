@@ -1,7 +1,7 @@
 """Behaviour of the notebook's supplement loader and Stage 1 dataset build.
 
 These execute the notebook's own §2 / §3 code against synthetic folders (the
-notebook cannot be imported: only it ships to Colab). They pin what the string
+notebook cannot be imported: only it goes to the training machine). They pin what the string
 checks in ``test_data_invariants.py`` cannot:
 
 * a v8-shaped manifest (no provenance columns) loads — 2.7.5 made the columns

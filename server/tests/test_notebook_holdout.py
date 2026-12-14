@@ -153,7 +153,7 @@ def _cells() -> dict[int, str]:
 
 
 def test_every_code_cell_parses():
-    """The cheapest possible guard against shipping a SyntaxError to an A100 run
+    """The cheapest possible guard against shipping a SyntaxError to a paid GPU run
     that only reaches §6 after an hour of training."""
     import ast
     for i, src in _cells().items():
