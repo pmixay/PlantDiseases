@@ -34,6 +34,7 @@ final class Store: ObservableObject {
     root = URL.applicationSupportDirectory.appendingPathComponent(demo ? "simulation" : "garden")
     do {
       try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+      if demo { russian = false }
       if !demo && FileManager.default.fileExists(atPath: manifest.path) {
         garden = try JSONDecoder().decode(Garden.self, from: Data(contentsOf: manifest))
       }
@@ -76,7 +77,9 @@ final class Store: ObservableObject {
     selected = scan
   }
 
-  func analyze(_ jpeg: Data, family: String = "gamma", local: Bool = false) async {
+  func analyze(
+    _ jpeg: Data, family: String = "gamma", local: Bool = false, allowFallback: Bool = true
+  ) async {
     guard !busy else { return }
     busy = true
     defer { busy = false }
@@ -90,7 +93,7 @@ final class Store: ObservableObject {
             API.photo(jpeg, locale: locale, family: family))
           result = try response.validated()
         } catch let error as URLError
-          where family == "gamma"
+          where allowFallback && family == "gamma"
           && [
             .notConnectedToInternet, .networkConnectionLost, .cannotFindHost, .cannotConnectToHost,
           ].contains(error.code)

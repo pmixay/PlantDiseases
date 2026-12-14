@@ -2,7 +2,14 @@ name: iOS Simulator
 on:
   push:
     branches: ["ios/**", "claude/likikikpa"]
-    paths: ["ios/**", "android/app/src/test/resources/health.csv", "docs/assets/classes/**", ".github/workflows/ios.yml"]
+    paths:
+      - "ios/**"
+      - "android/app/src/test/resources/health.csv"
+      - "android/app/src/main/**/OfflineScanContent.kt"
+      - "android/app/src/main/**/SymptomCheckerActivity.kt"
+      - "android/app/src/main/res/values*/strings.xml"
+      - "docs/assets/classes/**"
+      - ".github/workflows/ios.yml"
   workflow_dispatch:
 permissions:
   contents: read
@@ -11,7 +18,7 @@ concurrency:
   cancel-in-progress: true
 jobs:
   simulator:
-    runs-on: macos-15
+    runs-on: macos-latest
     timeout-minutes: 25
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1

@@ -82,3 +82,27 @@ final class ParityTests: XCTestCase {
     XCTAssertEqual(copy.health(plant.id).status, .unknown)
   }
 }
+
+extension ParityTests {
+  func testAndroidContent() throws {
+    let script = URL(fileURLWithPath: #filePath).deletingLastPathComponent()
+      .deletingLastPathComponent().deletingLastPathComponent().appendingPathComponent(
+        "android_content.py")
+    let process = Process()
+    let pipe = Pipe()
+    process.executableURL = URL(fileURLWithPath: "/usr/bin/env")
+    process.arguments = ["python3", script.path]
+    process.standardOutput = pipe
+    try process.run()
+    let data = pipe.fileHandleForReading.readDataToEndOfFile()
+    process.waitUntilExit()
+    XCTAssertEqual(process.terminationStatus, 0)
+    let content = try JSONDecoder().decode(AndroidContent.self, from: data)
+    XCTAssertEqual(Set(content.cards.keys), Set(Diagnosis.labels).subtracting(["not_a_plant"]))
+    XCTAssertEqual(
+      content.questions.map(\.id), ["part", "symptom", "pattern", "moisture", "pests"])
+    XCTAssertEqual(content.cards["leaf_spot"]?.days, 8)
+    XCTAssertEqual(content.label("submit", ru: true), "Показать возможные проблемы")
+    XCTAssertEqual(content.label("submit", ru: false), "See likely issues")
+  }
+}

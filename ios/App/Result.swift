@@ -70,7 +70,9 @@ struct ResultView: View {
           ) {
             guard let data = try? Data(contentsOf: s.photo(scan)) else { return }
             s.selected = nil
-            Task { await s.analyze(data, family: d.offline ? "gamma" : "frontier") }
+            Task {
+              await s.analyze(data, family: d.offline ? "gamma" : "frontier", allowFallback: false)
+            }
           }.buttonStyle(.bordered).disabled(!d.offline && !s.frontier)
           if !d.offline && !s.frontier {
             Text(s.t("The larger model is unavailable.", "Большая модель недоступна.")).font(
@@ -130,7 +132,12 @@ struct ResultView: View {
           Text(s.t("Humidity", "Влажность") + " · " + humidity)
         }
       }
-      ForEach(steps.indices, id: \.self) { i in Text("• " + steps[i]) }
+      if d.offline, let card = AndroidContent.bundled?.cards[d.class_name ?? ""] {
+        Text(s.t("Basic offline plan", "Базовый офлайн-план")).font(.caption)
+        OfflineCare(card: card)
+      } else {
+        Advice(treatment: steps, prevention: (s.russian ? d.prevention_ru : d.prevention) ?? [])
+      }
       if !d.offline && !s.demo && plan == nil {
         Button(s.t("Get care schedule", "Получить расписание")) { load(chat: false) }.disabled(
           loading)

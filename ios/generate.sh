@@ -2,6 +2,7 @@
 set -euo pipefail
 cd "$(dirname "$0")"
 mkdir -p Vendor
+python3 android_content.py > App/AndroidContent.json
 if [[ ! -d Vendor/TensorFlowLiteC.xcframework ]]; then
   tmp=$(mktemp -d)
   trap 'rm -rf "$tmp"' EXIT

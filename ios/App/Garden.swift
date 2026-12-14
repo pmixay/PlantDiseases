@@ -18,6 +18,13 @@ struct Home: View {
             Image(systemName: "viewfinder").font(.largeTitle)
           }.padding(.vertical, 16)
         }.listRowBackground(soft)
+        if let content = AndroidContent.bundled {
+          NavigationLink {
+            Symptoms(content: content)
+          } label: {
+            Label(content.label("checker_entry_title", ru: s.russian), systemImage: "checklist")
+          }.accessibilityIdentifier("symptoms")
+        }
         CalendarLink()
         NavigationLink {
           Guide()
@@ -98,7 +105,7 @@ struct GardenView: View {
                 Spacer()
                 if let score = s.garden.health(plant.id).score { Text("\(score)%") }
               }
-            }
+            }.accessibilityIdentifier("plant." + plant.name)
           }
         }
       }
