@@ -2405,7 +2405,7 @@ if __name__ == "__main__":
         app,
         # The API is intentionally reachable on the container network; the
         # reviewed ingress/firewall owns public exposure and TLS termination.
-        host=config.get_str("HOST", "0.0.0.0"),  # nosec B104
+        host=config.get_str("HOST", "0.0.0.0"),
         port=config.get_int("PORT", 8000),
         forwarded_allow_ips=config.get_str("FORWARDED_ALLOW_IPS", "127.0.0.1"),
         proxy_headers=True,

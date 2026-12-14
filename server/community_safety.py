@@ -366,7 +366,7 @@ def _report_summary(conn: sqlite3.Connection, scan_ids: list[str]) -> dict[str, 
         chunk = scan_ids[start : start + 200]
         marks = ", ".join("?" * len(chunk))
         rows = conn.execute(
-            "SELECT target_scan_id, reason, COUNT(*), MIN(created_at), GROUP_CONCAT(id) "  # nosec B608
+            "SELECT target_scan_id, reason, COUNT(*), MIN(created_at), GROUP_CONCAT(id) "
             f"FROM community_content_reports WHERE state = 'pending' AND target_type = 'scan' "
             f"AND target_scan_id IN ({marks}) GROUP BY target_scan_id, reason",
             chunk,
@@ -406,7 +406,7 @@ def pending_scan_reports(*, limit: int = 100) -> list[dict]:
             chunk = scan_ids[start : start + 200]
             marks = ", ".join("?" * len(chunk))
             for row in conn.execute(
-                f"SELECT {_SCAN_COLUMNS} FROM community_scans s "  # nosec B608
+                f"SELECT {_SCAN_COLUMNS} FROM community_scans s "
                 f"WHERE s.scan_id IN ({marks})",
                 chunk,
             ).fetchall():
@@ -454,7 +454,7 @@ def recent_scans(
         params.append(int(before))
     with community._connect() as conn:
         rows = conn.execute(
-            f"SELECT {_SCAN_COLUMNS} FROM community_scans s "  # nosec B608
+            f"SELECT {_SCAN_COLUMNS} FROM community_scans s "
             f"WHERE {' AND '.join(clauses)} ORDER BY s.id DESC LIMIT ?",
             (*params, bounded),
         ).fetchall()

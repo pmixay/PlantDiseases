@@ -957,7 +957,7 @@ def _ai_views(
         rows = conn.execute(
             "SELECT r.ai_state, r.ai_reason_code, r.ai_confidence, r.ai_summary, "
             "r.ai_used_images, r.ai_judged_at, r.ai_overridden FROM forum_reports r "
-            f"WHERE r.post_id = ? AND r.answer_id = ? AND {state_sql} "  # nosec B608
+            f"WHERE r.post_id = ? AND r.answer_id = ? AND {state_sql} "
             "AND r.ai_state IS NOT NULL ORDER BY COALESCE(r.ai_judged_at, 0) DESC, r.id DESC",
             (post_internal, answer_internal, *params),
         ).fetchall()
@@ -1003,7 +1003,7 @@ def _report_items(
         "MAX(r.ai_dismissed_at) "
         "FROM forum_reports r JOIN forum_posts p ON p.id = r.post_id "
         "LEFT JOIN forum_answers a ON a.id = r.answer_id AND r.answer_id != 0 "
-        f"WHERE {state_sql} AND p.state != 'deleted' AND {space_sql} "  # nosec B608
+        f"WHERE {state_sql} AND p.state != 'deleted' AND {space_sql} "
         "GROUP BY r.post_id, r.answer_id "
         + ("ORDER BY MAX(r.ai_dismissed_at) DESC " if dismissed
            else "ORDER BY COUNT(*) DESC, MIN(r.created_at) ")
@@ -1076,11 +1076,11 @@ def queue(
             rows = conn.execute(
                 "SELECT 'post', p.public_id, p.public_id, p.title || char(10) || p.body, p.space, "
                 "p.nickname, p.author_token, p.state_changed_at FROM forum_posts p "
-                f"WHERE p.state = 'hidden' AND {space_sql} "  # nosec B608
+                f"WHERE p.state = 'hidden' AND {space_sql} "
                 "UNION ALL SELECT 'answer', a.public_id, p.public_id, a.body, p.space, a.nickname, "
                 "a.author_token, a.state_changed_at FROM forum_answers a "
                 "JOIN forum_posts p ON p.id = a.post_id "
-                f"WHERE a.state = 'hidden' AND {space_sql} "  # nosec B608
+                f"WHERE a.state = 'hidden' AND {space_sql} "
                 "ORDER BY 8 LIMIT ?",
                 (*space_params, *space_params, bounded),
             ).fetchall()
@@ -1225,7 +1225,7 @@ def notices_for(actor_id: str, *, limit: int = 50) -> dict:
             "p.public_id, p.title, ap.state, m.moderator_actor_id IS NULL "
             "FROM forum_mod_actions m LEFT JOIN forum_posts p ON p.id = m.post_id "
             "LEFT JOIN forum_appeals ap ON ap.action_id = m.id "
-            f"WHERE m.target_actor_id = ? AND m.action IN ({placeholders}) "  # nosec B608
+            f"WHERE m.target_actor_id = ? AND m.action IN ({placeholders}) "
             "ORDER BY m.created_at DESC LIMIT ?",
             (actor_id, *_NOTICE_ACTIONS, max(1, min(int(limit), 100))),
         ).fetchall()

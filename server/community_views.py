@@ -132,7 +132,7 @@ def view_counts(scan_ids: list[str]) -> dict[str, int]:
     with community._connect() as conn:
         # Only the count-derived placeholder list is dynamic; values are bound.
         rows = conn.execute(
-            "SELECT scan_id, COUNT(*) FROM community_scan_views "  # nosec B608
+            "SELECT scan_id, COUNT(*) FROM community_scan_views "
             f"WHERE scan_id IN ({placeholders}) "
             "AND (account_actor_id IS NULL OR account_actor_id NOT IN "
             "(SELECT actor_id FROM community_deleted_actors)) GROUP BY scan_id",
