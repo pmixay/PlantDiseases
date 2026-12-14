@@ -41,23 +41,6 @@ struct Plan: Decodable {
   }
 }
 
-struct Post: Decodable, Identifiable {
-  struct Answer: Decodable, Identifiable {
-    let id: String
-    let body: String
-    let state: String?
-  }
-  let id: String
-  let title: String
-  let body: String
-  let answer_count: Int?
-  let answers: [Answer]?
-  let state: String?
-}
-struct Feed: Decodable {
-  let items: [Post]
-  let next_cursor: String?
-}
 struct API {
   static let root = URL(string: "https://pdis.arbuz.lol/api/")!
   /// The account service. It has its own error body: `{"error": {"code": "..."}}`.

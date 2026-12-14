@@ -405,7 +405,7 @@ struct ScanGroupSheet: View {
           Button {
             photo = ScanPhotos.index(of: index, in: items)
           } label: {
-            ScanRow(item: item)
+            SharedScanRow(item: item)
           }
           .buttonStyle(.plain)
         }
@@ -421,7 +421,7 @@ struct ScanGroupSheet: View {
         }
       }
       .fullScreenCover(item: $photo) { index in
-        PhotoViewer(urls: urls, start: index.id)
+        CommunityPhotoViewer(urls: urls, start: index.id)
       }
     }
     .presentationDetents([.medium, .large])
@@ -431,7 +431,7 @@ struct ScanGroupSheet: View {
 }
 
 /// One shared scan: photo, diagnosis, area and age. Never an author.
-struct ScanRow: View {
+struct SharedScanRow: View {
   @EnvironmentObject var s: Store
   let item: CommunityScanItem
 
@@ -550,7 +550,7 @@ struct NearbyScansView: View {
             Task { _ = try? await API.send(request) }
           }
         } label: {
-          ScanRow(item: item)
+          SharedScanRow(item: item)
         }
         .buttonStyle(.plain)
         .onAppear {
@@ -570,7 +570,7 @@ struct NearbyScansView: View {
       await model.reload()
     }
     .fullScreenCover(item: $photo) { index in
-      PhotoViewer(urls: urls, start: index.id)
+      CommunityPhotoViewer(urls: urls, start: index.id)
     }
     .alert(note ?? "", isPresented: Binding(get: { note != nil }, set: { if !$0 { note = nil } })) {
       Button("OK", role: .cancel) {}

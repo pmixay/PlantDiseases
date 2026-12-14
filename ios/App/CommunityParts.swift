@@ -233,7 +233,7 @@ struct ForumPhotoStrip: View {
       }
     }
     .fullScreenCover(item: $opened) { start in
-      PhotoViewer(urls: media.map { CommunityAPI.mediaURL($0.media_id) }, start: start.id)
+      CommunityPhotoViewer(urls: media.map { CommunityAPI.mediaURL($0.media_id) }, start: start.id)
     }
   }
 
@@ -258,7 +258,7 @@ struct PhotoIndex: Identifiable {
 }
 
 /// Full-screen photos: swipe between them, pinch or double-tap to zoom.
-struct PhotoViewer: View {
+struct CommunityPhotoViewer: View {
   @EnvironmentObject var s: Store
   @Environment(\.dismiss) private var dismiss
   let urls: [URL]
