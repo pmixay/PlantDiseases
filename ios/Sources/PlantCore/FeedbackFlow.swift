@@ -75,4 +75,9 @@ enum FeedbackFlow {
   }
 
   static let storageKey = "feedbackSent."
+
+  /// The Android string that names a correction class (`feedback_class_<key>`).
+  static func classLabel(_ key: String) -> String { "feedback_class_" + key }
+  /// The Android string that names a reason (`feedback_reason_<key>`).
+  static func reasonLabel(_ key: String) -> String { "feedback_reason_" + key }
 }

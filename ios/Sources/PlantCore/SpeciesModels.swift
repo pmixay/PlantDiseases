@@ -12,6 +12,8 @@ struct SpeciesInfo: Decodable, Equatable {
   var translated: Bool?
   var image_credit: String?
   var image_license: String?
+  /// "species", or "genus" when no article exists for the exact species.
+  var level: String?
 
   /// The photos of the gallery: the main image first, no repeats.
   var photos: [URL] {
