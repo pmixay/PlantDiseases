@@ -2,7 +2,17 @@
 
 A SwiftUI app for iOS 18 and later. The Android app remains the reference product; this
 one offers the same core functions with native iOS navigation and, on iOS 26 and later,
-Liquid Glass controls (`App/Design.swift` holds every glass call and its fallback).
+Liquid Glass controls.
+
+The design system is Android's, rebuilt in SwiftUI: the same spacing, radii, type scale,
+colours, cards, buttons, chips, rows, empty states and inputs, under the names they have
+on Android (`App/Design*.swift`; the catalogue of components is the header comment of
+`App/Design.swift`). One rule decides the look of each element: content (cards, lists,
+text, photos, and the buttons, chips and fields in the flow of a page or a form) is opaque,
+in Android's colours; controls that float above content (bars, the tab bar, floating
+buttons, bottom action rows, chips over a photo, the bottom message, sheets) are Liquid
+Glass, the main one tinted with Android's `primary`. Only `App/Design.swift` calls the glass
+APIs, each with its fallback before iOS 26.
 
 It talks to the production services (`https://pdis.arbuz.lol/api/` and the account
 service under `/id/v1/`). Nothing here has been run on a physical iPhone yet: see
