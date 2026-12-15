@@ -24,8 +24,9 @@ internal class OnboardingIntroArtwork(context: Context, attrs: AttributeSet?) : 
     private val frame = RectF()
     private val thumbnail = RectF()
     private val corners = Path()
-    private val accent = context.getColor(R.color.intro_accent)
-    private val panel = context.getColor(R.color.intro_panel)
+    private val accent = context.getColor(R.color.primary)
+    private val panel = context.getColor(R.color.surface)
+    private val onAccent = context.getColor(R.color.on_primary)
     private var shade: Shader? = null
     private var focusX = 0f
     private var focusY = 0f
@@ -145,7 +146,7 @@ internal class OnboardingIntroArtwork(context: Context, attrs: AttributeSet?) : 
         ink.color = accent
         ink.alpha = (255 * appearance).toInt()
         canvas.drawCircle(73f, 29f, 13f, ink)
-        ink.color = panel
+        ink.color = onAccent
         ink.alpha = (255 * appearance).toInt()
         ink.strokeWidth = 2f
         ink.strokeCap = Paint.Cap.ROUND

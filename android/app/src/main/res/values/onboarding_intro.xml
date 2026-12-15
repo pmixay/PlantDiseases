@@ -1,9 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <color name="intro_background">#0C1C14</color>
-    <color name="intro_panel">#1B3023</color>
-    <color name="intro_accent">#BDF183</color>
-    <color name="intro_ink">#F3F8ED</color>
     <dimen name="intro_photo_height">190dp</dimen>
 
     <string name="intro_title">What’s wrong with my plant?</string>

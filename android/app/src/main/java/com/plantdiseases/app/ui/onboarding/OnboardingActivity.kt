@@ -51,7 +51,7 @@ class OnboardingActivity : AppCompatActivity() {
             val preview = OnboardingIntro(layoutInflater, position, ::markIntroSeen, ::showDisclosure)
             intro = preview
             setContentView(preview.root)
-            applyEdgeToEdge(preview.root, darkBackground = true)
+            applyEdgeToEdge(preview.root)
         } else {
             showDisclosure()
         }
@@ -86,8 +86,7 @@ class OnboardingActivity : AppCompatActivity() {
         intro = null
         val binding = ActivityOnboardingBinding.inflate(layoutInflater)
         setContentView(binding.root)
-        val nightMode = resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK
-        applyEdgeToEdge(binding.root, darkBackground = nightMode == Configuration.UI_MODE_NIGHT_YES)
+        applyEdgeToEdge(binding.root)
 
         binding.consentPrivacyLink.setOnClickListener {
             startActivity(PrivacyPolicyActivity.intent(this))
@@ -96,8 +95,11 @@ class OnboardingActivity : AppCompatActivity() {
     }
 
     /** Draws behind the transparent system bars, pads the content clear of
-     *  them and keeps the bar icons legible on the plain background. */
-    private fun applyEdgeToEdge(root: View, darkBackground: Boolean) {
+     *  them and keeps the bar icons legible on the page background, which
+     *  follows the app theme on both pages (light, or dark at night). */
+    private fun applyEdgeToEdge(root: View) {
+        val nightMode = resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK
+        val darkBackground = nightMode == Configuration.UI_MODE_NIGHT_YES
         WindowCompat.setDecorFitsSystemWindows(window, false)
         WindowCompat.getInsetsController(window, root).apply {
             isAppearanceLightStatusBars = !darkBackground

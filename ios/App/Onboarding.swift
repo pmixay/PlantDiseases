@@ -30,9 +30,10 @@ struct Onboarding: View {
   }
 }
 
-/// The product preview on the dark intro palette (`intro_*` colours): the app name, the
-/// question, the summary, and a panel where a leaf photo is scanned, a cause is found and
-/// the result goes to the garden, with the scene's icon, title and text under it.
+/// The product preview in the app's own colours, light or dark as the system is: the app
+/// name, the question, the summary, and a card where a leaf photo is scanned, a cause is
+/// found and the result goes to the garden, with the scene's icon, title and text under it.
+/// "Continue" is the privacy page's "Agree and start" button.
 struct OnboardingIntroPage: View {
   @EnvironmentObject var s: Store
   @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -44,29 +45,26 @@ struct OnboardingIntroPage: View {
     ScrollView {
       VStack(alignment: .leading, spacing: 0) {
         HStack(spacing: Space.sm) {
-          Icon("ic_leaf", size: 24).foregroundStyle(tone("intro_accent"))
+          Icon("ic_leaf", size: 24).foregroundStyle(leaf)
           Text(s.r("app_name")).appFont(size: TextSize.titleSmall, weight: .medium)
         }
         Text(s.r("intro_title")).appFont(size: 32, weight: .black).padding(.top, Space.lg)
         Text(s.r("intro_summary")).appFont(size: TextSize.titleSmall).padding(.top, Space.sm)
         panel.padding(.top, Space.lg)
       }
-      .foregroundStyle(tone("intro_ink"))
+      .foregroundStyle(ink)
       .padding(.horizontal, Space.xl2).padding(.vertical, Space.lg)
       .frame(maxWidth: .infinity, alignment: .leading)
     }
-    .background(tone("intro_background").ignoresSafeArea())
+    .pageBackground()
     .toolbar(.hidden, for: .navigationBar)
-    .preferredColorScheme(.dark)
     .bottomBar {
       ActionBar {
         Button(action: next) {
           Text(s.r("intro_continue")).appFont(size: TextSize.titleSmall, weight: .medium)
-            .foregroundStyle(tone("intro_background"))
             .frame(maxWidth: .infinity, minHeight: 40)
         }
         .glassButton(prominent: true)
-        .tint(tone("intro_accent"))
         .controlSize(.large)
         .accessibilityIdentifier("introContinue")
       }
@@ -95,8 +93,12 @@ struct OnboardingIntroPage: View {
         : min(OnboardingIntroPage.duration, context.date.timeIntervalSince(start) * 1000)
       panelBody(ms)
     }
-    .background(tone("intro_panel"), in: RoundedRectangle(cornerRadius: Radius.introPanel, style: .continuous))
-    .clipShape(RoundedRectangle(cornerRadius: Radius.introPanel, style: .continuous))
+    // App.GlassCard: the card fill and its hairline, drawn over the photo's edge too.
+    .background(tone("surface_container_low"))
+    .clipShape(RoundedRectangle(cornerRadius: Radius.lg, style: .continuous))
+    .overlay(
+      RoundedRectangle(cornerRadius: Radius.lg, style: .continuous)
+        .strokeBorder(tone("card_stroke"), lineWidth: Stroke.hairline))
     .accessibilityElement(children: .ignore)
     .accessibilityLabel(Text(s.r("intro_example_description")))
   }
@@ -105,22 +107,22 @@ struct OnboardingIntroPage: View {
     VStack(spacing: 0) {
       ZStack(alignment: .topLeading) {
         IntroArtwork(ms: ms).frame(height: 190).frame(maxWidth: .infinity).clipped()
-        Text(s.r("intro_example")).appFont(.caption)
-          .padding(.horizontal, Space.md).padding(.vertical, Space.xs)
-          .background(tone("intro_panel"), in: RoundedRectangle(cornerRadius: Radius.introPanel, style: .continuous))
-          .padding(Space.md)
+        PhotoChip(s.r("intro_example")).padding(Space.md)
         VStack {
           Spacer()
           GeometryReader { geo in
-            Rectangle().fill(tone("intro_accent"))
-              .frame(width: geo.size.width * ms / OnboardingIntroPage.duration, height: 3)
+            ZStack(alignment: .leading) {
+              Rectangle().fill(tone("primary_light"))
+              Rectangle().fill(leaf)
+                .frame(width: geo.size.width * ms / OnboardingIntroPage.duration)
+            }
           }
           .frame(height: 3)
         }
       }
       .frame(height: 190)
       HStack(spacing: Space.md) {
-        sceneIcon(ms).foregroundStyle(tone("intro_accent"))
+        sceneIcon(ms).foregroundStyle(leaf)
         VStack(alignment: .leading, spacing: 0) {
           Text(sceneTitle(ms)).appFont(size: TextSize.titleSmall, weight: .medium)
           Text(sceneBody(ms)).appFont(.body)
@@ -155,11 +157,6 @@ struct OnboardingIntroPage: View {
   }
 }
 
-extension Radius {
-  /// `bg_onboarding_intro_panel`: the 24 corners of the intro panel and its label.
-  static let introPanel: CGFloat = 24
-}
-
 /// Android's `OnboardingIntroArtwork`: the leaf photo slowly zooming on the spot, a scan
 /// frame with a sweeping line, then a ring on the spot, then a small garden entry with a
 /// tick sliding in at the bottom. `ms` is the time into the nine-second preview.
@@ -186,8 +183,9 @@ struct IntroArtwork: View {
     let h = size.height
     guard w > 0, h > 0 else { return }
     let unit = min(w, h) / 240
-    let accent = tone("intro_accent")
-    let panel = tone("intro_panel")
+    let accent = tone("primary")
+    let panel = tone("surface")
+    let onAccent = tone("on_primary")
     let image = IntroArtwork.photo
     let photoSize = image?.size ?? CGSize(width: w, height: h)
     let crop = max(w / photoSize.width, h / photoSize.height)
@@ -217,8 +215,8 @@ struct IntroArtwork: View {
     drawFocus(in: &context, focus: focus, unit: unit, accent: accent, opacity: finding)
     let entry = phase(OnboardingIntroPage.gardenMS - 180, OnboardingIntroPage.gardenMS + 700)
     drawGardenEntry(
-      in: &context, h: h, unit: unit, accent: accent, panel: panel, image: image,
-      appearance: entry)
+      in: &context, h: h, unit: unit, accent: accent, panel: panel, onAccent: onAccent,
+      image: image, appearance: entry)
   }
 
   private func drawScan(
@@ -272,7 +270,7 @@ struct IntroArtwork: View {
 
   private func drawGardenEntry(
     in context: inout GraphicsContext, h: CGFloat, unit: CGFloat, accent: Color, panel: Color,
-    image: UIImage?, appearance: Double
+    onAccent: Color, image: UIImage?, appearance: Double
   ) {
     guard appearance > 0 else { return }
     var layer = context
@@ -290,7 +288,7 @@ struct IntroArtwork: View {
     tick.move(to: CGPoint(x: 67, y: 29))
     tick.addLine(to: CGPoint(x: 71, y: 33))
     tick.addLine(to: CGPoint(x: 79, y: 25))
-    layer.stroke(tick, with: .color(panel), style: StrokeStyle(lineWidth: 2, lineCap: .round))
+    layer.stroke(tick, with: .color(onAccent), style: StrokeStyle(lineWidth: 2, lineCap: .round))
   }
 }
 
