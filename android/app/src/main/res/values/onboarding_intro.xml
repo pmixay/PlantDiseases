@@ -7,14 +7,14 @@
     <dimen name="intro_photo_height">190dp</dimen>
 
     <string name="intro_title">What’s wrong with my plant?</string>
-    <string name="intro_summary">Check what could be causing leaf spots and save the result to your garden.</string>
+    <string name="intro_summary">Scan a leaf to check for disease.</string>
     <string name="intro_example">Diagnosis example</string>
-    <string name="intro_example_description">Example: the app suggests leaf spot as a possible diagnosis. You can save the result to your garden.</string>
-    <string name="intro_photo_title">Photo of a leaf</string>
-    <string name="intro_photo_body">The spots are visible in the frame</string>
+    <string name="intro_example_description">Example scan. The leaf may have leaf spot disease. Save the result to your garden.</string>
+    <string name="intro_photo_title">Leaf photo</string>
+    <string name="intro_photo_body">Focus on the spots</string>
     <string name="intro_finding_title">Possible cause</string>
     <string name="intro_finding_body">Leaf spot</string>
     <string name="intro_garden_title">Scan history</string>
-    <string name="intro_garden_body">Save the result to your garden</string>
+    <string name="intro_garden_body">Save to your garden</string>
     <string name="intro_continue">Continue</string>
 </resources>

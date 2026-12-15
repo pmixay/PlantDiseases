@@ -215,20 +215,6 @@
                 app:contentPadding="0dp"
                 android:foreground="?attr/selectableItemBackground">
 
-                <!-- The gradient layer is only enabled for uncertain verdicts.
-                     It keeps the confidence advisory visually part of this
-                     card instead of creating a second warning card below it. -->
-                <FrameLayout
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content">
-
-                    <View
-                        android:id="@+id/status_confidence_gradient"
-                        android:layout_width="match_parent"
-                        android:layout_height="match_parent"
-                        android:background="@drawable/bg_status_low_confidence"
-                        android:visibility="gone" />
-
                 <LinearLayout
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
@@ -378,6 +364,7 @@
                                 android:layout_width="20dp"
                                 android:layout_height="20dp"
                                 android:src="@drawable/ic_warning"
+                                app:tint="@color/on_surface"
                                 android:contentDescription="@null"
                                 android:importantForAccessibility="no" />
 
@@ -388,7 +375,7 @@
                                 android:layout_marginStart="@dimen/space_sm"
                                 android:layout_weight="1"
                                 android:fontFamily="sans-serif-medium"
-                                android:textColor="@color/warning_amber"
+                                android:textColor="@color/on_surface"
                                 android:textSize="@dimen/text_body" />
 
                         </LinearLayout>
@@ -398,6 +385,7 @@
                             android:layout_width="match_parent"
                             android:layout_height="wrap_content"
                             android:layout_marginTop="@dimen/space_xs"
+                            android:text="@string/inline_confidence_retake"
                             android:textColor="@color/on_surface"
                             android:textSize="@dimen/text_body_sm"
                             android:lineSpacingExtra="2dp" />
@@ -440,8 +428,6 @@
                     </LinearLayout>
 
                 </LinearLayout>
-
-                </FrameLayout>
 
             </com.google.android.material.card.MaterialCardView>
 

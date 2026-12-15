@@ -3,7 +3,6 @@ package com.plantdiseases.app.ui.result
 import android.animation.ValueAnimator
 import android.content.Context
 import android.content.Intent
-import android.graphics.Color
 import android.os.Bundle
 import android.util.TypedValue
 import android.view.MotionEvent
@@ -185,7 +184,7 @@ class ResultActivity : AppCompatActivity() {
         // re-firing it on the same scan.
         freshScan = savedInstanceState == null &&
             intent.getBooleanExtra(EXTRA_FRESH_SCAN, false)
-        // Edge-to-edge: let the gradient app bar fill the status-bar area.
+        // Edge-to-edge: let the app bar fill the status-bar area.
         WindowCompat.setDecorFitsSystemWindows(window, false)
         binding = ActivityResultBinding.inflate(layoutInflater)
         setContentView(binding.root)
@@ -442,13 +441,13 @@ class ResultActivity : AppCompatActivity() {
         }
     }
 
-    /** The status label and icon; returns the status card's background colour. */
-    private fun bindStatusLabel(
+    /** The verdict sets the card colour independently of the confidence warning. */
+    private fun bindStatusCard(
         isInconclusive: Boolean,
         isNotAPlant: Boolean,
         isHealthyVerdict: Boolean,
-    ): Int = with(binding) {
-        when {
+    ) = with(binding) {
+        val backgroundColor = when {
             isInconclusive -> {
                 tvStatusLabel.text = getString(R.string.status_inconclusive)
                 tvStatusLabel.setTextColor(getColor(R.color.neutral_blue))
@@ -478,6 +477,7 @@ class ResultActivity : AppCompatActivity() {
                 R.color.disease_red_bg
             }
         }
+        cardStatus.setCardBackgroundColor(getColor(backgroundColor))
     }
 
     private fun bindFeedback(scan: ScanEntity, isAbstained: Boolean, isOfflineAqua: Boolean) = with(binding) {
@@ -575,8 +575,8 @@ class ResultActivity : AppCompatActivity() {
 
             bindConfidence(scan, isAbstained)
 
-            val statusBackgroundColor = bindStatusLabel(isInconclusive, isNotAPlant, isHealthyVerdict)
-            bindInlineConfidenceAdvisory(confidenceAdvisory, statusBackgroundColor)
+            bindStatusCard(isInconclusive, isNotAPlant, isHealthyVerdict)
+            bindInlineConfidenceAdvisory(confidenceAdvisory)
             bindFrontierRecheck(scan, repository, warnings)
 
             // Rejections keep only neutral retry/correction content. The raw
@@ -726,17 +726,8 @@ class ResultActivity : AppCompatActivity() {
     }
 
     /** Keeps uncertainty and its recovery action in the diagnosis card. */
-    private fun bindInlineConfidenceAdvisory(
-        advisory: ConfidenceAdvisory?,
-        standardBackgroundColor: Int,
-    ) = binding.run {
-        val isVisible = advisory != null
-        statusConfidenceGradient.visibility = if (isVisible) View.VISIBLE else View.GONE
-        inlineConfidenceNotice.visibility = if (isVisible) View.VISIBLE else View.GONE
-        cardStatus.setCardBackgroundColor(
-            if (isVisible) Color.TRANSPARENT else getColor(standardBackgroundColor),
-        )
-
+    private fun bindInlineConfidenceAdvisory(advisory: ConfidenceAdvisory?) = binding.run {
+        inlineConfidenceNotice.visibility = if (advisory != null) View.VISIBLE else View.GONE
         if (advisory != null) {
             tvInlineConfidenceTitle.setText(
                 when (advisory) {
@@ -744,7 +735,6 @@ class ResultActivity : AppCompatActivity() {
                     ConfidenceAdvisory.LOW -> R.string.warning_low_confidence_title
                 },
             )
-            tvInlineConfidenceBody.setText(R.string.inline_confidence_retake)
         }
     }
 

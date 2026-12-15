@@ -1,17 +1,20 @@
 package com.plantdiseases.app.ui.result
 
 import android.content.Intent
+import androidx.core.view.doOnLayout
 import androidx.test.core.app.ActivityScenario
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.espresso.Espresso.onView
 import androidx.test.espresso.assertion.ViewAssertions.doesNotExist
 import androidx.test.espresso.assertion.ViewAssertions.matches
 import androidx.test.espresso.matcher.ViewMatchers.Visibility.GONE
+import androidx.test.espresso.matcher.ViewMatchers.Visibility.VISIBLE
 import androidx.test.espresso.matcher.ViewMatchers.isDisplayed
 import androidx.test.espresso.matcher.ViewMatchers.withEffectiveVisibility
 import androidx.test.espresso.matcher.ViewMatchers.withId
 import androidx.test.espresso.matcher.ViewMatchers.withText
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import com.google.android.material.card.MaterialCardView
 import com.plantdiseases.app.PlantDiseasesApp
 import com.plantdiseases.app.R
 import com.plantdiseases.app.data.model.AnalysisResponse
@@ -19,9 +22,13 @@ import com.plantdiseases.app.di.appEntryPoint
 import com.plantdiseases.app.util.LocaleHelper
 import kotlinx.coroutines.runBlocking
 import org.hamcrest.Matchers.containsString
-import org.junit.Test
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Before
+import org.junit.Test
 import org.junit.runner.RunWith
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
 
 /**
  * End-to-end UI check that a stored diagnosis renders on the result
@@ -36,7 +43,7 @@ class ResultActivityTest {
     fun removeInterruptedTestScans() = runBlocking {
         val app = ApplicationProvider.getApplicationContext<PlantDiseasesApp>()
         val repository = appEntryPoint(app).scanRepository()
-        listOf("ui-test-1", "ui-test-legacy-ood").forEach { clientScanId ->
+        listOf("ui-test-1", "ui-test-legacy-ood", "ui-test-confidence").forEach { clientScanId ->
             repository.getScanByClientScanId(clientScanId)?.let { repository.deleteScan(it.id) }
         }
     }
@@ -73,6 +80,44 @@ class ResultActivityTest {
             }
         } finally {
             runBlocking { scanRepository.deleteScan(scanId) }
+        }
+    }
+
+    @Test
+    fun lowConfidenceKeepsVerdictColorAndRetakeAdvice() {
+        val app = ApplicationProvider.getApplicationContext<PlantDiseasesApp>()
+        val repository = appEntryPoint(app).scanRepository()
+        for (healthy in listOf(true, false)) {
+            val result = AnalysisResponse(
+                scanId = "ui-test-confidence",
+                classKey = if (healthy) "healthy" else "leaf_spot",
+                diseaseName = if (healthy) "Healthy" else "Leaf Spot",
+                diseaseNameRu = if (healthy) "Здоровое растение" else "Пятнистость листьев",
+                isHealthy = healthy,
+                confidence = if (healthy) 0.45f else 0.35f,
+            )
+            val scanId = runBlocking { repository.saveScan("/nonexistent-image.jpg", result) }
+            val intent = Intent(app, ResultActivity::class.java)
+                .putExtra(ResultActivity.EXTRA_SCAN_ID, scanId)
+            try {
+                ActivityScenario.launch<ResultActivity>(intent).use { scenario ->
+                    // The card is laid out only after the Room read finishes.
+                    val ready = CountDownLatch(1)
+                    scenario.onActivity { activity ->
+                        activity.findViewById<MaterialCardView>(R.id.card_status).doOnLayout { ready.countDown() }
+                    }
+                    assertTrue("Result card did not load", ready.await(5, TimeUnit.SECONDS))
+                    onView(withId(R.id.tv_inline_confidence_body)).check(matches(withEffectiveVisibility(VISIBLE)))
+                    onView(withId(R.id.tv_inline_confidence_body)).check(matches(withText(R.string.inline_confidence_retake)))
+                    scenario.onActivity { activity ->
+                        val card = activity.findViewById<MaterialCardView>(R.id.card_status)
+                        val color = if (healthy) R.color.healthy_green_bg else R.color.disease_red_bg
+                        assertEquals(activity.getColor(color), card.cardBackgroundColor.defaultColor)
+                    }
+                }
+            } finally {
+                runBlocking { repository.deleteScan(scanId) }
+            }
         }
     }
 
