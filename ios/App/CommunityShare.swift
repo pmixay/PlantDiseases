@@ -183,7 +183,7 @@ struct ShareScanSheet: View {
         s.t(
           "Your position is asked only now, rounded to about 1 km and never stored on this phone.",
           "Местоположение запрашивается только сейчас, округляется примерно до 1 км и не сохраняется на телефоне."))
-        .font(.caption.bold())
+        .inkFooter()
     }
   }
 
@@ -205,7 +205,7 @@ struct ShareScanSheet: View {
         s.t(
           "A question shows your nickname, the photo and the diagnosis, so others can say whether the AI is right.",
           "Вопрос показывает ваш ник, фото и диагноз, чтобы другие могли сказать, права ли нейросеть."))
-        .font(.caption.bold())
+        .inkFooter()
     }
   }
 }

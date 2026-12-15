@@ -361,15 +361,24 @@ struct ResultView: View {
         NavigationLink {
           Assignment(scan: scan)
         } label: {
-          Label(ResultCopy.addToGarden(s), systemImage: "leaf").frame(maxWidth: .infinity)
+          Label(ResultCopy.addToGarden(s), systemImage: "leaf").lineLimit(1)
+            .frame(maxWidth: .infinity)
         }.glassButton(prominent: true).accessibilityIdentifier("assign")
       }
       Button {
         dismiss()
         s.tab = 2
       } label: {
-        Label(ResultCopy.newScan(s), systemImage: "camera").frame(maxWidth: .infinity)
-      }.glassButton(prominent: !state.canAssign)
+        // Beside "Add to garden" there is room for one label only: the camera stands alone.
+        if state.canAssign {
+          Image(systemName: "camera").frame(minWidth: 28, minHeight: 28)
+        } else {
+          Label(ResultCopy.newScan(s), systemImage: "camera").lineLimit(1)
+            .frame(maxWidth: .infinity)
+        }
+      }
+      .glassButton(prominent: !state.canAssign).accessibilityLabel(ResultCopy.newScan(s))
+      .accessibilityIdentifier("newScan")
       if state.showsShare {
         ShareLink(item: s.photo(scan), message: Text(ShareText.make(d, russian: s.russian))) {
           Image(systemName: "square.and.arrow.up").frame(minWidth: 28, minHeight: 28)

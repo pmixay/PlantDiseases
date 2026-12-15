@@ -26,7 +26,7 @@ struct Guide: View {
                 GuideTopicView(topic: topic)
               } label: {
                 HStack(spacing: 12) {
-                  Image(topic.photoName).resizable().scaledToFill()
+                  BundledPhoto(name: topic.photoName).scaledToFill()
                     .frame(width: Metrics.thumb, height: Metrics.thumb)
                     .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
                   Text(topic.name(s.russian)).font(.body.bold())
@@ -52,7 +52,7 @@ struct GuideTopicView: View {
   var body: some View {
     ScrollView {
       VStack(alignment: .leading, spacing: Metrics.gap) {
-        Image(topic.photoName).resizable().scaledToFit().frame(maxWidth: .infinity)
+        BundledPhoto(name: topic.photoName).scaledToFit().frame(maxWidth: .infinity)
           .clipShape(RoundedRectangle(cornerRadius: Metrics.corner, style: .continuous))
         Text(topic.name(s.russian)).font(.title.bold())
         if let card = AndroidContent.bundled?.cards[topic.id] {

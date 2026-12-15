@@ -138,7 +138,6 @@ extension PlantUITests {
     tap(name)
     name.typeText("Monstera\n")
     screenshot("Plant-editor")
-    if !app.buttons["savePlant"].isHittable { app.swipeUp() }
     tap(app.buttons["savePlant"])
     tap(app.descendants(matching: .any)["plant.Monstera"].firstMatch)
     title("Monstera")
@@ -163,8 +162,13 @@ extension PlantUITests {
     screenshot("Rules")
     back()
     app.swipeDown()
-    // A guest's sign-in opens in place, as a sheet.
+    // A guest's sign-in opens in place, as a sheet: the account disclosure first, then the
+    // email form. Demo mode forgets the acceptance, so every run starts at the disclosure.
     tap(app.buttons["Sign in"])
+    XCTAssertTrue(app.buttons["Accept and continue"].waitForExistence(timeout: 8))
+    screenshot("Sign-in-disclosure")
+    if !app.buttons["Accept and continue"].isHittable { app.swipeUp() }
+    tap(app.buttons["Accept and continue"])
     XCTAssertTrue(app.secureTextFields.firstMatch.waitForExistence(timeout: 8))
     screenshot("Sign-in")
   }

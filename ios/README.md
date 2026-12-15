@@ -77,6 +77,10 @@ client has not been tried. To build with it:
 PLANT_FLAGS=YANDEX_SIGN_IN ./package.sh
 ```
 
+Without a Mac: run the `iOS` workflow by hand (Actions, iOS, Run workflow) with the `yandex`
+box ticked; its `ipa` job then packs the app with Yandex ID. Every ordinary run compiles this
+variant once after the upload, so it cannot rot unseen.
+
 Without Yandex an account that was created with Yandex on Android cannot sign in or be
 deleted from the iPhone app; the app says so on the delete screen.
 

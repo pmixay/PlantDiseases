@@ -17,11 +17,17 @@ struct PlantEditor: View {
       WateringEstimate(plant: $plant)
       feeding
       PlantRemindersSection(plant: $plant)
-      Button(s.t("Save", "Сохранить"), action: save)
-        .accessibilityIdentifier("savePlant").disabled(!valid)
     }
     .navigationTitle(existing ? plant.name : s.t("Add plant", "Добавить растение"))
     .navigationBarTitleDisplayMode(.inline)
+    // Save stays in the bar: the form is long, and a button at its end is out of reach
+    // while the keyboard is up.
+    .toolbar {
+      ToolbarItem(placement: .confirmationAction) {
+        Button(s.t("Save", "Сохранить"), action: save)
+          .accessibilityIdentifier("savePlant").disabled(!valid)
+      }
+    }
   }
 
   var basics: some View {
@@ -42,7 +48,7 @@ struct PlantEditor: View {
         s.t("Last watered", "Последний полив"), selection: $plant.lastWatered, in: ...Date(),
         displayedComponents: .date)
       LabeledContent(s.t("Next watering", "Следующий полив")) {
-        Text(plant.nextWatering(), style: .date)
+        Text(plant.nextWatering(), style: .date).foregroundStyle(.primary)
       }
       Toggle(
         s.t("Remind me at 9 AM", "Напомнить в 9 утра"),
@@ -76,7 +82,9 @@ struct PlantEditor: View {
           selection: Binding(get: { plant.lastFed ?? Date() }, set: { plant.lastFed = $0 }),
           in: ...Date(), displayedComponents: .date)
         if let next = plant.nextFeeding() {
-          LabeledContent(s.t("Next feeding", "Следующая подкормка")) { Text(next, style: .date) }
+          LabeledContent(s.t("Next feeding", "Следующая подкормка")) {
+            Text(next, style: .date).foregroundStyle(.primary)
+          }
         }
         Toggle(
           s.t("Remind me at 9 AM", "Напомнить в 9 утра"),

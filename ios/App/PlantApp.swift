@@ -120,6 +120,7 @@ struct PlantApp: App {
       .environmentObject(session)
       .environment(\.locale, Locale(identifier: s.locale))
       .tint(leaf)
+      .inkSectionTitles()
       .alert(
         "PlantDiseases",
         isPresented: Binding(get: { s.message != nil }, set: { if !$0 { s.message = nil } })
@@ -188,7 +189,7 @@ struct Intro: View {
           s.t(
             "Check what could be causing leaf spots and save the result to your garden.",
             "Узнайте возможную причину пятен по фото и сохраните результат в своём саду."))
-        Image("leaf_spot.jpg").resizable().scaledToFit().frame(maxHeight: 240).clipShape(
+        BundledPhoto(name: "leaf_spot.jpg").scaledToFit().frame(maxHeight: 240).clipShape(
           RoundedRectangle(cornerRadius: 22))
         Label(s.t("Example: leaf spot", "Пример: пятнистость листьев"), systemImage: "viewfinder")
         Text(

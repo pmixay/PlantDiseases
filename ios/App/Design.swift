@@ -97,6 +97,12 @@ extension View {
     }
   }
 
+  /// List section titles in the page ink, bold, instead of the system's grey small caps.
+  func inkSectionTitles() -> some View { headerProminence(.increased) }
+
+  /// The system draws a section footer grey: this keeps it a caption in the page ink.
+  func inkFooter() -> some View { font(.caption.bold()).foregroundStyle(.primary) }
+
   /// The tab bar shrinks while the page scrolls down and comes back on the way up.
   @ViewBuilder
   func tabBarShrinksOnScroll() -> some View {
@@ -189,6 +195,22 @@ struct StateNote: View {
       Text(text).multilineTextAlignment(.center)
       if let action, let run { Button(action, action: run).glassButton() }
     }.padding(28).frame(maxWidth: .infinity)
+  }
+}
+
+/// A photo shipped in the app bundle as a loose file (the class photos of the guide).
+/// SwiftUI's `Image(_:)` looks only in asset catalogs, so the file is read through UIKit.
+struct BundledPhoto: View {
+  let name: String
+  var body: some View {
+    if let photo = UIImage(named: name) {
+      Image(uiImage: photo).resizable()
+    } else {
+      ZStack {
+        soft
+        Image(systemName: "leaf").foregroundStyle(leaf)
+      }
+    }
   }
 }
 

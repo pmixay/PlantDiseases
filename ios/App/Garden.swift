@@ -166,20 +166,24 @@ struct GardenView: View {
   }
 
   var empty: some View {
-    ContentUnavailableView {
-      Label(s.t("Your garden is ready", "Ваш сад готов"), systemImage: "leaf")
-    } description: {
+    // Not `ContentUnavailableView`: it draws its description grey.
+    VStack(spacing: 12) {
+      Image(systemName: "leaf").font(.system(size: 44)).foregroundStyle(leaf)
+      Text(s.t("Your garden is ready", "Ваш сад готов")).font(.title3.bold())
       Text(
         s.t(
           "Add your first plant to keep scans, care notes and watering history together.",
-          "Добавьте первое растение, чтобы хранить сканы, заметки и полив вместе."))
-    } actions: {
+          "Добавьте первое растение, чтобы хранить сканы, заметки и полив вместе.")
+      ).multilineTextAlignment(.center)
       NavigationLink {
         PlantEditor(plant: Plant(name: ""))
       } label: {
-        Text(s.t("Add your first plant", "Добавить первое растение"))
-      }.glassButton(prominent: true).accessibilityIdentifier("addPlant")
+        Text(s.t("Add your first plant", "Добавить первое растение")).padding(.horizontal, 8)
+      }
+      .glassButton(prominent: true).controlSize(.large).padding(.top, 8)
+      .accessibilityIdentifier("addPlant")
     }
+    .padding(28).frame(maxWidth: .infinity, maxHeight: .infinity)
   }
 
   var list: some View {
@@ -188,7 +192,10 @@ struct GardenView: View {
       CalendarLink()
       HomeCare()
       if plants.isEmpty {
-        ContentUnavailableView.search(text: query)
+        StateNote(
+          icon: "magnifyingglass",
+          text: s.t("No plants match \"\(query)\".", "Нет растений по запросу \"\(query)\"."))
+          .listRowBackground(Color.clear)
       }
       ForEach(Garden.groups(plants)) { group in
         Section(group.room.isEmpty ? s.t("Unassigned", "Без комнаты") : group.room) {

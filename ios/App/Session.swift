@@ -73,7 +73,8 @@ final class Session: ObservableObject {
       demo = false
     #endif
     disclosureAccepted =
-      UserDefaults.standard.string(forKey: Session.disclosureKey) == Session.disclosureVersion
+      !demo
+      && UserDefaults.standard.string(forKey: Session.disclosureKey) == Session.disclosureVersion
     if demo {
       engine = nil
       phase = .guest
@@ -144,7 +145,7 @@ final class Session: ObservableObject {
   }
 
   func acceptDisclosure() {
-    UserDefaults.standard.set(Session.disclosureVersion, forKey: Session.disclosureKey)
+    if !demo { UserDefaults.standard.set(Session.disclosureVersion, forKey: Session.disclosureKey) }
     disclosureAccepted = true
   }
 

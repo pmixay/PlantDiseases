@@ -105,7 +105,7 @@ private struct AccountPhotoSection: View {
     } header: {
       Text(s.t("Profile picture", "Фото профиля"))
     } footer: {
-      Text(s.t("Shown to everyone in Community.", "Видно всем в Сообществе.")).font(.caption)
+      Text(s.t("Shown to everyone in Community.", "Видно всем в Сообществе.")).inkFooter()
     }
     .onChange(of: item) { _, picked in
       guard let picked else { return }
@@ -202,7 +202,7 @@ private struct AccountNicknameSection: View {
     } header: {
       Text(s.t("Nickname", "Псевдоним"))
     } footer: {
-      Text(caption).font(.caption)
+      Text(caption).inkFooter()
     }
     .onAppear { if nickname.isEmpty { nickname = session.member?.nickname ?? "" } }
     .onChange(of: session.member?.nickname) { _, value in nickname = value ?? nickname }
