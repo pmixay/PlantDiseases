@@ -139,8 +139,8 @@ final class CommunityDecodingTests: XCTestCase {
        "unread": 2}
       """)
     XCTAssertEqual(activity.unread, 2)
-    XCTAssertEqual(ForumLabels.activity(activity.items[0]).en, "ann answered “Help”")
-    XCTAssertEqual(ForumLabels.activity(activity.items[1]).ru, "Ваш ответ приняли в «Ficus»")
+    XCTAssertEqual(activity.items[0].nickname, "ann")
+    XCTAssertEqual(activity.items[1].type, "answer_accepted")
   }
 
   func testAchievements() throws {
@@ -160,8 +160,8 @@ final class CommunityDecodingTests: XCTestCase {
     XCTAssertEqual(profile.stats?.accepted_answers, 3)
     XCTAssertEqual(profile.achievements?.first?.tiers?.first?.awarded_at, 1_733_990_400)
     XCTAssertEqual(profile.discount?.percent, 4)
-    XCTAssertEqual(ForumLabels.level(profile.level).ru, "Росток")
-    XCTAssertEqual(ForumLabels.achievement("first_aid").title.en, "First Aid")
+    XCTAssertEqual(HelperProgress.levelPercent(leaves: profile.leaves ?? 0, next: profile.next_level_leaves), 25)
+    XCTAssertEqual(HelperProgress.badge(try XCTUnwrap(profile.achievements?.first)), .complete)
   }
 
   func testNotices() throws {
@@ -175,8 +175,8 @@ final class CommunityDecodingTests: XCTestCase {
       """)
     XCTAssertEqual(notices.active_sanction?.kind, "mute")
     let notice = try XCTUnwrap(notices.items.first)
-    XCTAssertEqual(ForumLabels.modHeading(notice).en, "Your answer was removed: Spam")
-    XCTAssertNil(ForumLabels.appealState(notice.appeal_state))
+    XCTAssertEqual(notice.reason_code, "spam")
+    XCTAssertNil(notice.appeal_state)
     XCTAssertEqual(
       try decode(ModNotices.self, "{\"active_sanction\": null, \"items\": []}").items, [])
   }

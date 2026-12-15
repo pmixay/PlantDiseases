@@ -1,7 +1,244 @@
 import SwiftUI
 
-// Blocked authors, moderation notices with appeals, the member's activity and helper
-// profiles. All need an account except a helper profile.
+// The community's safety tools and the member's activity: the rules dialog with blocked
+// authors and the moderation contact, leaving the community (Android's
+// `ScanCommunitySafety`), the blocked-authors list, and the answers to the member's posts.
+
+extension Store {
+  /// Android's `ForumUi.errorMessage`: one sentence for any failure of a community call.
+  func moderationErrorText(_ error: Error) -> String {
+    if error is URLError { return r("forum_error_offline") }
+    guard let api = error as? APIError else { return r("forum_error_generic") }
+    switch api {
+    case .signInRequired: return r("community_sign_in_required")
+    case .quota: return r("forum_error_quota")
+    case .server(_, let code): return moderationErrorText(code: code)
+    default: return r("forum_error_generic")
+    }
+  }
+
+  private func moderationErrorText(code: String?) -> String {
+    switch code {
+    case "muted": return r("forum_error_muted")
+    case "banned": return r("forum_error_banned")
+    case "level_required": return r("forum_error_level_required")
+    case "links_not_allowed_yet": return r("forum_error_links")
+    case "blocked_terms": return r("forum_error_blocked_terms")
+    case "image_not_allowed", "invalid_image": return r("forum_error_image")
+    case "daily_quota_reached", "report_limit": return r("forum_error_quota")
+    case "post_locked": return r("forum_error_locked")
+    case "post_not_found", "answer_not_found": return r("forum_error_not_found")
+    case "blocked_interaction": return r("forum_error_blocked")
+    case "self_like", "self_reaction", "self_accept", "self_target": return r("forum_error_self")
+    case "title_required": return r("forum_error_title_required")
+    case "body_required", "body_or_photo_required": return r("forum_error_body_required")
+    case "scan_already_posted": return r("forum_error_scan_posted")
+    case "scan_unknown", "scan_image_mismatch", "scan_taken", "scan_photo_required":
+      return r("forum_error_scan")
+    case "account_deleted": return r("forum_error_account_deleted")
+    case "forbidden", "admin_required", "global_moderator_required":
+      return r("forum_error_forbidden")
+    case "roles_unavailable": return r("forum_error_roles_unavailable")
+    case "already_appealed": return r("forum_error_already_appealed")
+    case "same_moderator": return r("forum_error_same_moderator")
+    default: return r("forum_error_generic")
+    }
+  }
+}
+
+// MARK: rules, blocked authors, leaving
+
+/// The safety dialogs of the community map: the rules (Close, Blocked authors, Contact
+/// moderation), the blocked authors as a list to pick from, the unblock confirmation, and
+/// leaving the community. `changed` runs after an unblock or after leaving.
+struct ShareSafetyDialogs: ViewModifier {
+  @EnvironmentObject private var s: Store
+  @EnvironmentObject private var session: Session
+  @Environment(\.openURL) private var openURL
+  @ObservedObject private var membership = ShareMembership.shared
+  @Binding var rules: Bool
+  @Binding var leaving: Bool
+  @Binding var note: String?
+  let changed: () -> Void
+  @State private var blocks = [CommunityBlock]()
+  @State private var picking = false
+  @State private var unblocking: CommunityBlock?
+
+  init(rules: Binding<Bool>, leaving: Binding<Bool>, note: Binding<String?>, changed: @escaping () -> Void) {
+    _rules = rules
+    _leaving = leaving
+    _note = note
+    self.changed = changed
+  }
+
+  func body(content: Content) -> some View {
+    content
+      .alert(s.r("community_rules_title"), isPresented: $rules) {
+        Button(s.r("community_contact_moderation")) { contact() }
+        Button(s.r("community_manage_blocks")) { Task { await showBlocks() } }
+        Button(s.r("close"), role: .cancel) {}
+      } message: {
+        Text(s.r("community_rules_body"))
+      }
+      .confirmationDialog(
+        s.r("community_manage_blocks"), isPresented: $picking, titleVisibility: .visible
+      ) {
+        ForEach(blocks) { block in
+          Button(label(block)) { unblocking = block }
+        }
+        Button(s.r("close"), role: .cancel) {}
+      }
+      .alert(
+        unblocking.map { s.r("community_unblock_title", label($0)) } ?? "",
+        isPresented: Binding(get: { unblocking != nil }, set: { if !$0 { unblocking = nil } }),
+        presenting: unblocking
+      ) { block in
+        Button(s.r("cancel"), role: .cancel) {}
+        Button(s.r("community_unblock_confirm")) { Task { await unblock(block) } }
+      }
+      .alert(s.r("community_disable_title"), isPresented: $leaving) {
+        Button(s.r("cancel"), role: .cancel) {}
+        Button(s.r("community_disable_confirm"), role: .destructive) {
+          membership.leave()
+          changed()
+        }
+      } message: {
+        Text(s.r("community_disable_body"))
+      }
+  }
+
+  private func label(_ block: CommunityBlock) -> String {
+    let nick = (block.nickname ?? "").trimmingCharacters(in: .whitespaces)
+    return nick.isEmpty ? s.r("community_unknown_author") : nick
+  }
+
+  private func contact() {
+    guard let url = URL(string: s.r("community_moderation_url")) else {
+      note = s.r("community_safety_error")
+      return
+    }
+    openURL(url) { accepted in
+      if !accepted { note = s.r("community_safety_error") }
+    }
+  }
+
+  private func showBlocks() async {
+    guard await session.requireAccount() else { return }
+    guard !s.demo else {
+      note = s.r("community_blocks_empty")
+      return
+    }
+    do {
+      let reply: CommunityBlocks = try await API.fetch(CommunityAPI.blocks())
+      if reply.items.isEmpty {
+        note = s.r("community_blocks_empty")
+      } else {
+        blocks = reply.items
+        picking = true
+      }
+    } catch {
+      note = s.r("community_safety_error")
+    }
+  }
+
+  private func unblock(_ block: CommunityBlock) async {
+    do {
+      try await API.send(CommunityAPI.unblock(block.block_id))
+      CommunityBlocklist.shared.remove(block: block.block_id)
+      note = s.r("community_author_unblocked")
+      changed()
+    } catch {
+      note = s.r("community_safety_error")
+    }
+  }
+}
+
+/// The authors the member blocked, each with Unblock (Android lists them in a dialog from
+/// the rules; this is the same list as a screen, for the places that open it).
+struct BlockedAuthorsView: View {
+  @EnvironmentObject var s: Store
+  @State private var blocks = [CommunityBlock]()
+  @State private var loaded = false
+  @State private var failed = false
+  @State private var unblocking: CommunityBlock?
+  @State private var note: String?
+
+  var body: some View {
+    ScrollView {
+      VStack(alignment: .leading, spacing: Space.sm) {
+        if failed {
+          ErrorNotice(text: s.r("community_safety_error"), retry: { Task { await load() } })
+        } else if !loaded {
+          ProgressView().tint(tone("primary")).frame(maxWidth: .infinity).padding(Space.xl)
+        } else if blocks.isEmpty {
+          Text(s.r("community_blocks_empty")).appFont(.body).foregroundStyle(ink)
+            .multilineTextAlignment(.center)
+            .frame(maxWidth: .infinity)
+            .padding(Space.xl)
+        }
+        ForEach(blocks) { block in row(block) }
+      }
+      .padding(.horizontal, Space.gutter).padding(.vertical, Space.md)
+    }
+    .pageTitle(s.r("community_manage_blocks"))
+    .task { await load() }
+    .refreshable { await load() }
+    .alert(
+      unblocking.map { s.r("community_unblock_title", label($0)) } ?? "",
+      isPresented: Binding(get: { unblocking != nil }, set: { if !$0 { unblocking = nil } }),
+      presenting: unblocking
+    ) { block in
+      Button(s.r("cancel"), role: .cancel) {}
+      Button(s.r("community_unblock_confirm")) { Task { await unblock(block) } }
+    }
+    .snackbar($note)
+  }
+
+  private func row(_ block: CommunityBlock) -> some View {
+    HStack(spacing: Space.md) {
+      Avatar(name: block.nickname, size: 40)
+      Text(label(block)).appFont(.bodyMedium).foregroundStyle(ink).lineLimit(1)
+        .frame(maxWidth: .infinity, alignment: .leading)
+      Button(s.r("community_unblock_confirm")) { unblocking = block }
+        .appButton(.text)
+        .accessibilityIdentifier("unblock.\(block.block_id)")
+    }
+    .surfaceCard(padding: Space.md)
+  }
+
+  private func label(_ block: CommunityBlock) -> String {
+    let nick = (block.nickname ?? "").trimmingCharacters(in: .whitespaces)
+    return nick.isEmpty ? s.r("community_unknown_author") : nick
+  }
+
+  private func load() async {
+    guard !s.demo else {
+      loaded = true
+      return
+    }
+    do {
+      let reply: CommunityBlocks = try await API.fetch(CommunityAPI.blocks())
+      blocks = reply.items
+      failed = false
+    } catch {
+      if !CommunityFeedModel.cancelled(error) { failed = true }
+    }
+    loaded = true
+  }
+
+  private func unblock(_ block: CommunityBlock) async {
+    do {
+      try await API.send(CommunityAPI.unblock(block.block_id))
+      CommunityBlocklist.shared.remove(block: block.block_id)
+      blocks.removeAll { $0.block_id == block.block_id }
+      note = s.r("community_author_unblocked")
+    } catch {
+      note = s.r("community_safety_error")
+    }
+  }
+}
+
+// MARK: activity
 
 /// New answers on the member's posts, replies to their answers and their accepted
 /// answers (`GET /api/community/activity`). There is no push on iPhone: the app calls
@@ -72,392 +309,89 @@ final class CommunityActivity: ObservableObject {
   }
 }
 
+/// The member's community activity as Android's notification centre shows it
+/// (`item_notification` rows: the type icon on its tinted disc, the title, the text, the
+/// time and a red dot while unread). A tap opens the post.
 struct ForumActivityView: View {
   @EnvironmentObject var s: Store
   @EnvironmentObject var session: Session
   @ObservedObject private var activity = CommunityActivity.shared
 
   var body: some View {
-    List {
-      if activity.items.isEmpty {
-        StateNote(
-          icon: "bell",
-          text: s.t(
-            "No new answers to your posts yet.", "Новых ответов на ваши публикации пока нет."))
-      }
-      ForEach(activity.items) { item in
-        NavigationLink(value: ForumRoute.post(item.post_id)) {
-          HStack(alignment: .top, spacing: 10) {
-            Image(systemName: item.type == "answer_accepted" ? "checkmark.seal" : "bubble.left")
-              .foregroundStyle(leaf)
-            VStack(alignment: .leading, spacing: 4) {
-              Text(s.t(ForumLabels.activity(item)))
-                .fontWeight(activity.unreadItems.contains(item) ? .bold : .regular)
-              Text(s.ago(item.created_at)).font(.caption.bold())
-            }
+    ScrollView {
+      LazyVStack(spacing: 0) {
+        if activity.items.isEmpty {
+          Text(s.r("notifications_empty")).appFont(.body).foregroundStyle(ink)
+            .multilineTextAlignment(.center)
+            .frame(maxWidth: .infinity)
+            .padding(Space.xl)
+        }
+        ForEach(activity.items) { item in
+          NavigationLink(value: ForumRoute.post(item.post_id)) {
+            row(item)
           }
+          .buttonStyle(.plain)
         }
       }
     }
-    .navigationTitle(s.t("Answers to my posts", "Ответы на мои посты"))
+    .pageTitle(s.r("notifications_title"))
     .toolbar {
       if activity.unread > 0 {
         ToolbarItem(placement: .topBarTrailing) {
-          Button(s.t("Mark all read", "Прочитать все")) { activity.markAllSeen() }
+          Button(s.r("notifications_mark_all_read")) { activity.markAllSeen() }
         }
       }
     }
     .task { await activity.refresh(signedIn: session.signedIn) }
     .refreshable { await activity.refresh(signedIn: session.signedIn) }
   }
-}
 
-// MARK: blocked authors
-
-struct BlockedAuthorsView: View {
-  @EnvironmentObject var s: Store
-  @State private var blocks = [CommunityBlock]()
-  @State private var loaded = false
-  @State private var failure: ForumRefusal?
-  @State private var unblocking: CommunityBlock?
-
-  var body: some View {
-    List {
-      if let failure {
-        StateNote(icon: "wifi.exclamationmark", text: s.t(failure.phrase))
-      } else if loaded && blocks.isEmpty {
-        StateNote(
-          icon: "hand.raised", text: s.t("You haven't blocked any authors.", "Вы не блокировали авторов."))
-      }
-      ForEach(blocks) { block in
-        HStack {
-          Label(name(block), systemImage: "person.crop.circle.badge.xmark")
-          Spacer()
-          Button(s.t("Unblock", "Разблокировать")) { unblocking = block }
-            .buttonStyle(.borderless)
-        }
-        .swipeActions {
-          Button(s.t("Unblock", "Разблокировать")) { unblocking = block }.tint(leaf)
+  private func row(_ item: ForumActivityItem) -> some View {
+    let accepted = item.type == "answer_accepted"
+    return HStack(spacing: Space.md) {
+      Group {
+        if accepted {
+          Icon("ic_check", size: 22).foregroundStyle(tone("primary"))
+        } else {
+          Icon("ic_comment", size: 22).foregroundStyle(tone("warning_amber"))
         }
       }
-    }
-    .navigationTitle(s.t("Blocked authors", "Заблокированные авторы"))
-    .task { await load() }
-    .refreshable { await load() }
-    .confirmationDialog(
-      unblocking.map { s.t("Unblock \(name($0))?", "Разблокировать \(name($0))?") } ?? "",
-      isPresented: Binding(get: { unblocking != nil }, set: { if !$0 { unblocking = nil } }),
-      titleVisibility: .visible, presenting: unblocking
-    ) { block in
-      Button(s.t("Unblock", "Разблокировать")) { Task { await unblock(block) } }
-      Button(s.t("Cancel", "Отмена"), role: .cancel) {}
-    }
-  }
-
-  private func name(_ block: CommunityBlock) -> String {
-    let nick = (block.nickname ?? "").trimmingCharacters(in: .whitespaces)
-    return nick.isEmpty ? s.t("Unknown author", "Неизвестный автор") : nick
-  }
-
-  private func load() async {
-    guard !s.demo else {
-      loaded = true
-      return
-    }
-    do {
-      let reply: CommunityBlocks = try await API.fetch(CommunityAPI.blocks())
-      blocks = reply.items
-      failure = nil
-    } catch {
-      if !CommunityFeedModel.cancelled(error) { failure = ForumRefusal(error) }
-    }
-    loaded = true
-  }
-
-  private func unblock(_ block: CommunityBlock) async {
-    do {
-      try await API.send(CommunityAPI.unblock(block.block_id))
-      CommunityBlocklist.shared.remove(block: block.block_id)
-      blocks.removeAll { $0.block_id == block.block_id }
-    } catch {
-      failure = ForumRefusal(error)
-    }
-  }
-}
-
-// MARK: moderation notices
-
-struct ModerationNoticesView: View {
-  @EnvironmentObject var s: Store
-  @State private var notices: ModNotices?
-  @State private var failure: ForumRefusal?
-  @State private var appealing: ModNotice?
-  @State private var note: String?
-  @State private var route: ForumRoute?
-
-  var body: some View {
-    List {
-      if let sanction = notices?.active_sanction {
-        Label(
-          s.t(ForumLabels.sanction(sanction, until: s.moment(sanction.until))),
-          systemImage: "hand.raised"
-        )
-        .font(.subheadline.bold())
-        .listRowBackground(danger.opacity(0.12))
-      }
-      if let failure {
-        StateNote(icon: "wifi.exclamationmark", text: s.t(failure.phrase))
-      } else if notices?.items.isEmpty == true {
-        StateNote(
-          icon: "checkmark.shield",
-          text: s.t("No moderation decisions about you.", "Модераторы не принимали решений о вас."))
-      } else if notices == nil {
-        ProgressView().frame(maxWidth: .infinity)
-      }
-      ForEach(notices?.items ?? []) { notice in row(notice) }
-    }
-    .navigationTitle(s.t("Moderation notices", "Решения модераторов"))
-    .navigationDestination(item: $route) { ForumRouteView(route: $0) }
-    .task { await load() }
-    .refreshable { await load() }
-    .sheet(item: $appealing) { notice in
-      NavigationStack {
-        AppealSheet(notice: notice) { sent in
-          appealing = nil
-          if sent {
-            note = s.t("Appeal sent.", "Апелляция отправлена.")
-            Task { await load() }
-          }
+      .frame(width: 40, height: 40)
+      .background(Circle().fill(accepted ? tone("primary_light") : tone("warning_amber_bg")))
+      VStack(alignment: .leading, spacing: Space.xxs) {
+        HStack(spacing: Space.sm) {
+          Text(title(item)).appFont(.bodyMedium).foregroundStyle(ink).lineLimit(1)
+            .frame(maxWidth: .infinity, alignment: .leading)
+          Text(s.ago(item.created_at)).appFont(.caption).foregroundStyle(ink)
         }
+        Text(text(item)).appFont(.bodySmall).foregroundStyle(ink).lineLimit(2)
       }
-      .presentationDetents([.medium, .large])
-    }
-    .alert(
-      s.t("Community", "Сообщество"),
-      isPresented: Binding(get: { note != nil }, set: { if !$0 { note = nil } })
-    ) {
-      Button("OK") { note = nil }
-    } message: {
-      Text(note ?? "")
-    }
-  }
-
-  private func row(_ notice: ModNotice) -> some View {
-    VStack(alignment: .leading, spacing: 6) {
-      Text(s.t(ForumLabels.modHeading(notice))).font(.headline)
-      if let title = notice.post_title, !title.isEmpty { Text("“\(title)”") }
-      Text(meta(notice)).font(.caption.bold())
-      HStack(spacing: 20) {
-        if notice.can_appeal == true {
-          Button(s.t("Appeal", "Обжаловать")) { appealing = notice }
-        }
-        if let post = notice.post_id, notice.action != "remove" {
-          Button(s.t("Open", "Открыть")) { route = .post(post) }
-        }
-      }
-      .font(.subheadline.bold())
-      .buttonStyle(.borderless)
-    }
-    .padding(.vertical, 4)
-  }
-
-  private func meta(_ notice: ModNotice) -> String {
-    [
-      s.ago(notice.created_at),
-      notice.automatic == true ? s.t("automatic", "автоматически") : nil,
-      ForumLabels.appealState(notice.appeal_state).map { s.t($0) },
-    ].compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: ", ")
-  }
-
-  private func load() async {
-    guard !s.demo else {
-      notices = ModNotices(items: [])
-      return
-    }
-    do {
-      notices = try await API.fetch(CommunityAPI.notices())
-      failure = nil
-    } catch {
-      if !CommunityFeedModel.cancelled(error) { failure = ForumRefusal(error) }
-    }
-  }
-}
-
-struct AppealSheet: View {
-  @EnvironmentObject var s: Store
-  let notice: ModNotice
-  let done: (Bool) -> Void
-  @State private var text = ""
-  @State private var sending = false
-  @State private var refusal: ForumRefusal?
-
-  var body: some View {
-    Form {
-      Section {
-        Text(
-          s.t(
-            "Tell the moderators why this decision is wrong. You can appeal each decision once, and a different moderator reviews it.",
-            "Объясните модераторам, почему решение неверно. Каждое решение можно обжаловать один раз, и рассмотрит его другой модератор."
-          ))
-        TextField(
-          s.t("Your message (optional)", "Ваше сообщение (необязательно)"), text: $text,
-          axis: .vertical
-        )
-        .lineLimit(3...8)
-        Text("\(text.count) / \(ForumLimits.appeal)").font(.caption.bold())
-        if let refusal {
-          Label(s.t(refusal.phrase), systemImage: "exclamationmark.triangle")
-            .font(.subheadline.bold()).foregroundStyle(danger)
-        }
+      if activity.unreadItems.contains(item) {
+        Circle().fill(tone("disease_red")).frame(width: 8, height: 8)
+          .accessibilityHidden(true)
       }
     }
-    .navigationTitle(s.t("Appeal", "Обжаловать"))
-    .navigationBarTitleDisplayMode(.inline)
-    .toolbar {
-      ToolbarItem(placement: .cancellationAction) {
-        Button(s.t("Cancel", "Отмена")) { done(false) }
-      }
-      ToolbarItem(placement: .confirmationAction) {
-        Button(s.t("Send appeal", "Отправить")) { Task { await send() } }
-          .disabled(sending || text.count > ForumLimits.appeal)
-      }
-    }
-  }
-
-  private func send() async {
-    sending = true
-    defer { sending = false }
-    do {
-      let _: ModAppealReply = try await API.fetch(
-        try CommunityAPI.appeal(notice.action_id, text: text.trimmingCharacters(in: .whitespacesAndNewlines)))
-      done(true)
-    } catch {
-      refusal = ForumRefusal(error)
-    }
-  }
-}
-
-// MARK: helper profiles and achievements
-
-/// A member's level, helper stats and achievements. `token` nil shows the signed-in
-/// member's own (`/me/achievements`).
-struct HelperProfileView: View {
-  @EnvironmentObject var s: Store
-  let token: String?
-  @State private var profile: HelperProfile?
-  @State private var failure: ForumRefusal?
-
-  var body: some View {
-    List {
-      if let profile {
-        Section { header(profile) }
-        Section(
-          s.t(
-            "Achievements: \(profile.earned ?? 0) of \(profile.total ?? 0)",
-            "Достижения: \(profile.earned ?? 0) из \(profile.total ?? 0)")
-        ) {
-          ForEach(profile.achievements ?? []) { AchievementRow(achievement: $0) }
-        }
-      } else if let failure {
-        StateNote(icon: "wifi.exclamationmark", text: s.t(failure.phrase))
-      } else {
-        ProgressView().frame(maxWidth: .infinity)
-      }
-    }
-    .navigationTitle(
-      token == nil ? s.t("My achievements", "Мои достижения") : s.t("Helper profile", "Профиль помощника")
-    )
-    .task { await load() }
-  }
-
-  private func header(_ profile: HelperProfile) -> some View {
-    VStack(alignment: .leading, spacing: 12) {
-      HStack(spacing: 12) {
-        ForumAvatar(
-          author: ForumAuthor(
-            nickname: profile.nickname, author_token: profile.author_token,
-            avatar_version: profile.avatar_version), size: 56)
-        VStack(alignment: .leading, spacing: 2) {
-          Text(profile.nickname ?? "").font(.title3.bold())
-          Text(
-            s.t(
-              "\(s.t(ForumLabels.level(profile.level))), level \(profile.level ?? 1)",
-              "\(s.t(ForumLabels.level(profile.level))), уровень \(profile.level ?? 1)")
-          ).font(.subheadline.bold())
-        }
-      }
-      Text(levelLine(profile)).font(.subheadline)
-      HStack(spacing: 8) {
-        stat(profile.stats?.accepted_answers, s.t("accepted", "принято"))
-        stat(profile.stats?.plants_saved, s.t("plants saved", "спасли"))
-        stat(profile.stats?.labels_taught, s.t("labels taught", "меток для ИИ"))
-      }
-    }
-    .padding(.vertical, 4)
-  }
-
-  private func levelLine(_ profile: HelperProfile) -> String {
-    let leaves = profile.leaves ?? 0
-    guard let next = profile.next_level_leaves else {
-      return s.t("Highest level reached", "Достигнут высший уровень")
-    }
-    let nextName = s.t(ForumLabels.level((profile.level ?? 1) + 1))
-    let left = max(0, next - leaves)
-    return s.t("\(left) leaves to \(nextName)", "ещё \(left) листиков до уровня «\(nextName)»")
-  }
-
-  private func stat(_ value: Int?, _ label: String) -> some View {
-    VStack(spacing: 2) {
-      Text(String(value ?? 0)).font(.title3.bold())
-      Text(label).font(.caption.bold()).multilineTextAlignment(.center)
-    }
-    .frame(maxWidth: .infinity)
-    .card(corner: Metrics.control)
-  }
-
-  private func load() async {
-    guard !s.demo else { return }
-    do {
-      if let token {
-        profile = try await API.fetch(CommunityAPI.helper(token))
-      } else {
-        profile = try await API.fetch(CommunityAPI.myAchievements())
-      }
-      failure = nil
-    } catch {
-      if !CommunityFeedModel.cancelled(error) { failure = ForumRefusal(error) }
-    }
-  }
-}
-
-struct AchievementRow: View {
-  @EnvironmentObject var s: Store
-  let achievement: AchievementProgress
-
-  var body: some View {
-    let info = ForumLabels.achievement(achievement.key)
-    let tiers = achievement.tiers ?? []
-    let earned = achievement.earned_tiers ?? 0
-    let next = tiers.first { $0.awarded_at == nil }
-    return HStack(alignment: .top, spacing: 12) {
-      Image(systemName: info.symbol)
-        .font(.title2)
-        .foregroundStyle(earned > 0 ? leaf : Color.gray)
-        .frame(width: 32)
-      VStack(alignment: .leading, spacing: 4) {
-        Text(s.t(info.title)).font(.headline)
-        if !info.detail.en.isEmpty { Text(s.t(info.detail)).font(.subheadline) }
-        if let next {
-          ProgressView(value: Double(min(achievement.value ?? 0, next.threshold)), total: Double(max(1, next.threshold)))
-            .tint(leaf)
-          Text("\(achievement.value ?? 0) / \(next.threshold)").font(.caption.bold())
-        } else if !tiers.isEmpty {
-          Label(s.t("Complete", "Получено"), systemImage: "checkmark.seal.fill")
-            .font(.caption.bold()).labelStyle(TintedIconLabel())
-        }
-      }
-    }
-    .padding(.vertical, 4)
+    .padding(.horizontal, Space.lg).padding(.vertical, Space.md)
+    .contentShape(Rectangle())
     .accessibilityElement(children: .combine)
+  }
+
+  private func title(_ item: ForumActivityItem) -> String {
+    switch item.type {
+    case "answer_accepted": return s.r("forum_notif_accepted_title")
+    case "reply_to_answer": return s.r("forum_notif_reply_title")
+    default: return s.r("forum_notif_answer_title")
+    }
+  }
+
+  private func text(_ item: ForumActivityItem) -> String {
+    let given = (item.post_title ?? "").trimmingCharacters(in: .whitespaces)
+    let post = given.isEmpty ? s.r("forum_kind_scan") : given
+    let nick = item.nickname ?? ""
+    switch item.type {
+    case "answer_accepted": return s.r("forum_activity_accepted", post)
+    case "reply_to_answer": return s.r("forum_activity_reply", nick, post)
+    default: return s.r("forum_activity_answer", nick, post)
+    }
   }
 }
