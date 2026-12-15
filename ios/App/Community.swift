@@ -316,31 +316,31 @@ struct Community: View {
           route = .achievements
         }
       } label: {
-        Label { Text(s.r("forum_my_achievements")) } icon: { Icon("ic_trophy") }
+        MenuLabel(s.r("forum_my_achievements"), icon: "ic_trophy")
       }
       if staff?.isStaff == true {
         Button {
           route = .moderation
         } label: {
-          Label { Text(s.r("forum_moderation_tools")) } icon: { Icon("ic_flag") }
+          MenuLabel(s.r("forum_moderation_tools"), icon: "ic_flag")
         }
         .accessibilityIdentifier("moderationTools")
       }
       Button {
         route = .map
       } label: {
-        Label { Text(s.r("community_map_title")) } icon: { Icon("ic_world_map") }
+        MenuLabel(s.r("community_map_title"), icon: "ic_world_map")
       }
       if session.signedIn {
         Button {
           route = .notices
         } label: {
-          Label { Text(s.r("forum_moderation_notices")) } icon: { Icon("ic_shield_check") }
+          MenuLabel(s.r("forum_moderation_notices"), icon: "ic_shield_check")
         }
         Button {
           route = .blocks
         } label: {
-          Label { Text(s.r("community_manage_blocks")) } icon: { Icon("ic_ban") }
+          MenuLabel(s.r("community_manage_blocks"), icon: "ic_ban")
         }
       }
     } label: {

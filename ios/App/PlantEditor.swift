@@ -88,11 +88,7 @@ struct PlantEditor: View {
       Button {
         addingRoom = true
       } label: {
-        Label {
-          Text(s.r("room_add"))
-        } icon: {
-          Icon("ic_add", size: 18)
-        }
+        MenuLabel(s.r("room_add"), icon: "ic_add")
       }
     } label: {
       HStack(spacing: 10) {

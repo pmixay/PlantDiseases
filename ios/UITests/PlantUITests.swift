@@ -286,7 +286,10 @@ extension PlantUITests {
     screenshot("Community-search")
     back()
     tap(app.buttons["communityMore"])
-    tap(app.buttons["Community map"])
+    // A menu row is a button on some systems and a cell on others: its name is what counts.
+    tap(
+      app.descendants(matching: .any)
+        .matching(NSPredicate(format: "label == %@", "Community map")).firstMatch)
     XCTAssertTrue(app.navigationBars["Community map"].waitForExistence(timeout: 8))
     screenshot("Community-map")
     back()

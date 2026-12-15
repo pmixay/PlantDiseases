@@ -62,6 +62,27 @@ struct Icon: View {
   }
 }
 
+/// The label of a menu row: the text and an Android icon before it. `Icon` hides itself
+/// from accessibility, and a menu takes that for the whole row, which then has no name for
+/// VoiceOver or a UI test. A menu row therefore uses the picture as it is.
+struct MenuLabel: View {
+  let text: String
+  let icon: String
+
+  init(_ text: String, icon: String) {
+    self.text = text
+    self.icon = icon
+  }
+
+  var body: some View {
+    Label {
+      Text(text)
+    } icon: {
+      Image(icon).renderingMode(.template)
+    }
+  }
+}
+
 /// An Android colour by its name in colors.xml, with its night value in dark mode.
 func tone(_ name: String) -> Color {
   Color("color_" + name)

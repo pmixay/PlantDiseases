@@ -72,6 +72,7 @@ import UIKit
 //  .appButton(.filled)    App.Button.Filled: primary, 48 high, 24 corners, 14 medium.
 //  .appButton(.tonal / .outlined / .text / .dangerOutlined / .dangerFilled, fullWidth:)
 //  ButtonLabel(text, icon:)  a button label with Android's 18pt leading icon.
+//  MenuLabel(text, icon:)    the label of a menu row (never `Icon` there: it hides the row).
 //  .glassButton(prominent:)  a glass button (floating controls only).
 //  FilterChip(text, selected:, icon:, check:) { }   Material filter chip (chip_bg_color).
 //  AssistChip(text, icon:) { }              Material assist / suggestion chip.
