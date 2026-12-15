@@ -456,6 +456,7 @@ private struct AccountDevicesCard: View {
 
 /// A sign-in provider's name (`account_provider_*`).
 enum AccountProviderName {
+  @MainActor
   static func of(_ provider: String, _ s: Store) -> String {
     switch provider {
     case "yandex": return s.r("account_provider_yandex")

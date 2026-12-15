@@ -99,6 +99,7 @@ enum GuideRecentSearches {
 }
 
 extension GuideArticle.Category {
+  @MainActor
   func title(_ s: Store) -> String {
     switch self {
     case .diseases: return s.r("cat_diseases")
