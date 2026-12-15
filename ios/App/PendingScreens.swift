@@ -7,18 +7,6 @@ struct NotificationsView: View {
   var body: some View { PendingScreen() }
 }
 
-struct SpeciesIdentifyView: View {
-  var body: some View { PendingScreen() }
-}
-
-struct LightMeterView: View {
-  var body: some View { PendingScreen() }
-}
-
-struct WaterCalculatorView: View {
-  var body: some View { PendingScreen() }
-}
-
 struct MyScansView: View {
   var body: some View { PendingScreen() }
 }
