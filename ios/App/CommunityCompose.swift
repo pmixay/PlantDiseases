@@ -15,7 +15,7 @@ enum ComposerMode {
 }
 
 /// Writes, uploads and publishes a post. The draft is kept in `ForumDrafts` on every
-/// change, so the sheet can close and open again without losing anything.
+/// change, so the screen can close and open again without losing anything.
 @MainActor
 final class ForumComposerModel: ObservableObject {
   let mode: ComposerMode
@@ -92,8 +92,8 @@ final class ForumComposerModel: ObservableObject {
 
   func add(_ data: Data) async {
     guard draft.mediaIDs.count < ForumLimits.postPhotos else { return }
-    guard let jpeg = ForumPhoto.prepare(data) else {
-      problems[.photos] = ForumRefusal.image
+    guard let jpeg = ForumPhotoPrep.prepare(data) else {
+      refusal = ForumRefusal(field: .photos, phrase: ForumRefusal.image, key: .image)
       return
     }
     uploading += 1
@@ -104,9 +104,7 @@ final class ForumComposerModel: ObservableObject {
       draft.mediaIDs.append(upload.media_id)
       problems[.photos] = nil
     } catch {
-      let refusal = ForumRefusal(error)
-      problems[.photos] = refusal.phrase
-      if refusal.sanction { self.refusal = refusal }
+      refusal = ForumRefusal(error)
     }
   }
 
@@ -155,12 +153,44 @@ final class ForumComposerModel: ObservableObject {
   }
 }
 
+extension Store {
+  /// A check's text: Android's string where it has one, else the iPhone's own wording
+  /// (a length limit Android's fields enforce as they are typed).
+  func forumPhrase(_ phrase: Phrase) -> String {
+    switch phrase {
+    case ForumRefusal.titleRequired: return r("forum_error_title_required")
+    case ForumRefusal.bodyRequired: return r("forum_error_body_required")
+    case ForumRefusal.image: return r("forum_error_image")
+    case ForumRefusal.scan: return r("forum_error_scan")
+    case ForumRefusal.generic: return r("forum_error_generic")
+    case ForumRefusal.offline: return r("forum_error_offline")
+    case ForumRefusal.quota: return r("forum_error_quota")
+    case ForumRefusal.muted: return r("forum_error_muted")
+    case ForumRefusal.banned: return r("forum_error_banned")
+    case ForumRefusal.signIn: return r("community_sign_in_required")
+    default: return t(phrase)
+    }
+  }
+
+  /// A refusal's text: Android's string for a known error code, else `forumPhrase`.
+  func forumProblem(_ refusal: ForumRefusal) -> String {
+    refusal.key != .generic ? forumError(refusal) : forumPhrase(refusal.phrase)
+  }
+}
+
+/// Writing a post (`activity_forum_compose.xml`, `ComposePostActivity`): the kind, title
+/// and text, solved questions that look alike, photos, the space, the condition and the
+/// plant, and Post at the bottom. Editing changes the text and tags only; an update is
+/// a recovery post under the original question.
 struct ForumComposer: View {
   @EnvironmentObject var s: Store
   @Environment(\.dismiss) private var dismiss
   @StateObject private var model: ForumComposerModel
   @State private var picked = [PhotosPickerItem]()
   @State private var route: ForumRoute?
+  @State private var note: String?
+  @State private var pickingSpace = false
+  @State private var pickingCondition = false
   let posted: (ForumPost) -> Void
 
   init(mode: ComposerMode, posted: @escaping (ForumPost) -> Void) {
@@ -170,136 +200,265 @@ struct ForumComposer: View {
 
   private var title: String {
     switch model.mode {
-    case .new, .scan: return s.t("Ask the community", "Спросить сообщество")
-    case .edit: return s.t("Edit post", "Редактирование")
-    case .update: return s.t("Post a recovery update", "Как дела у растения")
+    case .new, .scan: return s.r("forum_compose_title")
+    case .edit: return s.r("forum_compose_edit_title")
+    case .update: return s.r("forum_compose_update_title")
     }
   }
 
   var body: some View {
-    Form {
-      if case .new = model.mode {
-        Picker(s.t("Kind", "Тип"), selection: $model.draft.kind) {
-          Text(s.t("Question", "Вопрос")).tag("question")
-          Text(s.t("Tip", "Совет")).tag("tip")
+    ScrollView {
+      VStack(alignment: .leading, spacing: Space.lg) {
+        kinds
+        OutlinedField(
+          label: s.r("forum_field_title"), text: $model.draft.title,
+          error: model.problems[.title].map { s.forumPhrase($0) }, limit: ForumLimits.title,
+          identifier: "forumComposeTitle")
+        OutlinedField(
+          label: s.r("forum_field_body"), text: $model.draft.body,
+          error: model.problems[.body].map { s.forumPhrase($0) }, multiline: true,
+          identifier: "forumComposeBody")
+        similarCard
+        if !model.editing { photos }
+        scanPill
+        pickerRow(
+          icon: "ic_leaf",
+          text: s.r("forum_field_space", s.forumSpace(model.draft.space, model.spaces))
+        ) { pickingSpace = true }
+        pickerRow(icon: "ic_first_aid", text: s.r("forum_field_condition", conditionLabel)) {
+          pickingCondition = true
         }
-        .pickerStyle(.segmented)
+        OutlinedField(
+          label: s.r("forum_field_species"), text: $model.draft.species,
+          error: model.problems[.species].map { s.forumPhrase($0) }, limit: ForumLimits.species,
+          identifier: "forumComposeSpecies")
+        // Android's hint says the photos may train PlantVision; the iPhone app sends
+        // `training_consent: false`, so it says what does happen to them instead.
+        Text(
+          s.t(
+            "Anyone can read Community. Location and camera details are removed from your photos.",
+            "Сообщество может читать любой. Местоположение и данные камеры удаляются из фото."))
+          .appFont(.caption).foregroundStyle(ink)
       }
-      textSection
-      tagsSection
-      if !model.editing { photosSection }
-      similarSection
-      noteSection
+      .padding(.horizontal, Space.gutter).padding(.vertical, Space.lg)
     }
-    .navigationTitle(title)
-    .navigationBarTitleDisplayMode(.inline)
-    .toolbar { toolbar }
+    .scrollDismissesKeyboard(.interactively)
+    .pageTitle(title)
+    .toolbar {
+      ToolbarItem(placement: .topBarLeading) {
+        Button {
+          dismiss()
+        } label: {
+          Icon("ic_close", size: 22).foregroundStyle(ink)
+        }
+        .accessibilityLabel(Text(s.r("close")))
+        .accessibilityIdentifier("forumComposeClose")
+      }
+    }
+    .bottomBar {
+      ActionBar {
+        Button {
+          publish()
+        } label: {
+          Group {
+            if model.publishing {
+              ProgressView().tint(tone("on_primary"))
+            } else {
+              Text(model.editing ? s.r("save") : s.r("forum_publish"))
+            }
+          }
+          .frame(maxWidth: .infinity)
+        }
+        .appButton(.filled, fullWidth: true)
+        .disabled(model.busy)
+        .accessibilityIdentifier("forumComposePost")
+      }
+    }
+    .snackbar($note)
     .task { await model.start(demo: s.demo) }
     .task(id: model.draft.title) { if !s.demo { await model.suggest() } }
     .onChange(of: picked) { _, items in load(items) }
+    .onChange(of: model.refusal) { _, refusal in
+      if let refusal { note = s.forumProblem(refusal) }
+    }
     .navigationDestination(item: $route) { ForumRouteView(route: $0) }
     .interactiveDismissDisabled(model.publishing)
-  }
-
-  private var textSection: some View {
-    Section {
-      TextField(s.t("Title", "Заголовок"), text: $model.draft.title, axis: .vertical)
-        .lineLimit(1...3)
-        .font(.headline)
-      FieldNote(phrase: model.problems[.title])
-      TextField(
-        s.t("What do you see? What changed recently?", "Что вы видите? Что недавно изменилось?"),
-        text: $model.draft.body, axis: .vertical
-      )
-      .lineLimit(4...12)
-      FieldNote(phrase: model.problems[.body])
-    }
-  }
-
-  private var tagsSection: some View {
-    Section {
-      Picker(s.t("Space", "Раздел"), selection: $model.draft.space) {
-        if !model.spaces.contains(where: { $0.slug == model.draft.space }) {
-          Text(s.t(ForumLabels.space(model.draft.space, in: model.spaces))).tag(model.draft.space)
-        }
-        ForEach(model.spaces) { space in
-          Text(s.t(ForumLabels.space(space.slug, in: model.spaces))).tag(space.slug)
-        }
+    .confirmationDialog(s.r("forum_spaces"), isPresented: $pickingSpace, titleVisibility: .visible) {
+      ForEach(model.spaces) { space in
+        Button(s.forumSpace(space.slug, model.spaces)) { model.draft.space = space.slug }
       }
-      FieldNote(phrase: model.problems[.space])
-      Picker(s.t("What do you think it is?", "Как вы думаете, что это?"), selection: $model.draft.condition) {
-        Text(s.t("Not sure", "Не знаю")).tag(String?.none)
-        ForEach(ForumLabels.diagnosisKeys, id: \.self) { key in
-          Text(s.t(ForumLabels.condition(key))).tag(Optional(key))
-        }
+      Button(s.r("forum_cancel"), role: .cancel) {}
+    }
+    .confirmationDialog(
+      s.r("forum_field_condition_title"), isPresented: $pickingCondition,
+      titleVisibility: .visible
+    ) {
+      Button(s.r("forum_condition_unknown")) { model.draft.condition = nil }
+      ForEach(ForumLabels.diagnosisKeys, id: \.self) { key in
+        Button(s.forumCondition(key)) { model.draft.condition = key }
       }
-      FieldNote(phrase: model.problems[.condition])
-      TextField(s.t("Plant (optional)", "Растение (необязательно)"), text: $model.draft.species)
-        .textInputAutocapitalization(.words)
-      FieldNote(phrase: model.problems[.species])
+      Button(s.r("forum_cancel"), role: .cancel) {}
     }
   }
 
-  private var photosSection: some View {
-    // Read here: the picker builds its label outside the main actor.
-    let add = s.t("Add a photo", "Добавить фото")
-    return Section {
-      ComposerPhotos(ids: model.draft.mediaIDs, fixed: model.scanMedia) { model.remove($0) }
-      if model.uploading > 0 { ProgressView() }
-      if model.draft.mediaIDs.count < ForumLimits.postPhotos {
-        PhotosPicker(
-          selection: $picked,
-          maxSelectionCount: ForumLimits.postPhotos - model.draft.mediaIDs.count,
-          matching: .images
-        ) {
-          Label(add, systemImage: "photo.badge.plus")
-        }
-      }
-      FieldNote(phrase: model.problems[.photos])
-    } header: {
-      Text(s.t("Photos (up to 4)", "Фото (до 4)"))
-    }
+  private var conditionLabel: String {
+    model.draft.condition.map { s.forumCondition($0) } ?? s.r("forum_condition_unknown")
   }
 
-  @ViewBuilder private var similarSection: some View {
-    if !model.similar.isEmpty {
-      Section(s.t("Similar questions already solved", "Похожие вопросы уже решены")) {
-        ForEach(model.similar) { post in
-          Button(s.t(ForumLabels.title(post))) { route = .post(post.id) }
-        }
-      }
-    }
-  }
+  // MARK: parts
 
-  private var noteSection: some View {
-    Section {
-      if let refusal = model.refusal {
-        Label(s.t(refusal.phrase), systemImage: refusal.sanction ? "hand.raised" : "exclamationmark.triangle")
-          .font(.subheadline.bold())
-          .foregroundStyle(danger)
-      }
-      Text(
-        s.t(
-          "Anyone can read Community. Location and camera details are removed from your photos.",
-          "Сообщество может читать любой. Местоположение и данные камеры удаляются из фото.")
-      ).font(.caption.bold())
-    }
-  }
-
-  @ToolbarContentBuilder private var toolbar: some ToolbarContent {
-    ToolbarItem(placement: .cancellationAction) {
-      Button(s.t("Close", "Закрыть")) { dismiss() }
-    }
-    ToolbarItem(placement: .confirmationAction) {
-      if model.publishing {
-        ProgressView()
-      } else {
-        Button(model.editing ? s.t("Save", "Сохранить") : s.t("Post", "Опубликовать")) {
-          Task {
-            if let post = await model.publish(locale: s.locale) { posted(post) }
+  /// Question and Tip for a new post, Scan when a scan is attached, Recovery alone for
+  /// an update; none when editing.
+  @ViewBuilder private var kinds: some View {
+    if !model.editing {
+      ForumFlow {
+        switch model.mode {
+        case .update:
+          FilterChip(s.r("forum_kind_recovery"), selected: true) {}
+        default:
+          FilterChip(s.r("forum_kind_question"), selected: model.draft.kind == "question") {
+            model.draft.kind = "question"
+          }
+          if model.scanMedia != nil {
+            FilterChip(s.r("forum_kind_scan"), selected: model.draft.kind == "scan") {
+              model.draft.kind = "scan"
+            }
+          }
+          FilterChip(s.r("forum_kind_tip"), selected: model.draft.kind == "tip") {
+            model.draft.kind = "tip"
           }
         }
-        .disabled(model.busy)
+      }
+    }
+  }
+
+  @ViewBuilder private var similarCard: some View {
+    if !model.similar.isEmpty {
+      VStack(alignment: .leading, spacing: Space.sm) {
+        HStack(spacing: Space.sm) {
+          Icon("ic_search", size: 18).foregroundStyle(tone("warning_amber"))
+          Text(s.r("forum_similar_title"))
+            .appFont(size: TextSize.bodySmall, weight: .semibold).foregroundStyle(ink)
+        }
+        ForEach(model.similar) { post in
+          Button {
+            route = .post(post.id)
+          } label: {
+            Text(s.forumTitle(post)).appFont(size: TextSize.body, weight: .medium)
+              .foregroundStyle(tone("primary")).lineLimit(2)
+              .frame(maxWidth: .infinity, minHeight: 32, alignment: .leading)
+              .contentShape(Rectangle())
+          }
+          .buttonStyle(.plain)
+        }
+      }
+      .padding(Space.md)
+      .background(
+        tone("warning_amber_bg"),
+        in: RoundedRectangle(cornerRadius: Radius.md, style: .continuous))
+    }
+  }
+
+  private var photos: some View {
+    // Read here: the picker builds its label outside the main actor.
+    let add = s.r("forum_add_photo")
+    return VStack(alignment: .leading, spacing: Space.sm) {
+      Text(s.r("forum_field_photos")).appFont(size: TextSize.bodySmall, weight: .medium)
+        .foregroundStyle(ink)
+      ScrollView(.horizontal, showsIndicators: false) {
+        HStack(spacing: Space.sm) {
+          ForEach(model.draft.mediaIDs, id: \.self) { id in
+            Button {
+              model.remove(id)
+            } label: {
+              ComposerThumb(id: id, size: 72)
+            }
+            .buttonStyle(.plain)
+            .disabled(id == model.scanMedia)
+            .accessibilityLabel(Text(s.r("forum_remove_photo")))
+          }
+          if model.uploading > 0 { ProgressView().frame(width: 72, height: 72) }
+          if model.draft.mediaIDs.count < ForumLimits.postPhotos {
+            PhotosPicker(
+              selection: $picked,
+              maxSelectionCount: ForumLimits.postPhotos - model.draft.mediaIDs.count,
+              matching: .images
+            ) {
+              addTile
+            }
+            .accessibilityLabel(Text(add))
+            .accessibilityIdentifier("forumComposeAddPhoto")
+          }
+        }
+      }
+    }
+  }
+
+  /// `bg_forum_add_photo`: a dashed tile in PlantVision's green.
+  private var addTile: some View {
+    let shape = RoundedRectangle(cornerRadius: Radius.small, style: .continuous)
+    return Icon("ic_add", size: 28).foregroundStyle(tone("forum_ai_fg"))
+      .frame(width: 72, height: 72)
+      .background(tone("forum_ai_bg"), in: shape)
+      .overlay(
+        shape.strokeBorder(
+          tone("forum_ai_stroke"), style: StrokeStyle(lineWidth: Stroke.selected, dash: [6, 4])))
+  }
+
+  /// "Scan attached: Leaf spot, 82%".
+  @ViewBuilder private var scanPill: some View {
+    if case .scan(let scan) = model.mode, model.scanMedia != nil {
+      HStack(spacing: Space.sm) {
+        Icon("ic_sparkle", size: 18).foregroundStyle(tone("forum_ai_fg"))
+        Text(
+          s.r(
+            "forum_scan_attached", s.forumCondition(scan.share.disease),
+            ForumLabels.percent(scan.share.confidence))
+        )
+        .appFont(size: TextSize.bodySmall, weight: .medium).foregroundStyle(ink)
+      }
+      .padding(.horizontal, Space.md).padding(.vertical, 10)
+      .frame(maxWidth: .infinity, alignment: .leading)
+      .background(
+        tone("forum_ai_bg"), in: RoundedRectangle(cornerRadius: Radius.small, style: .continuous)
+      )
+      .overlay(
+        RoundedRectangle(cornerRadius: Radius.small, style: .continuous)
+          .strokeBorder(tone("forum_ai_stroke"), lineWidth: Stroke.hairline))
+    }
+  }
+
+  /// `Forum.PickerRow`: an icon, the current choice and a chevron.
+  private func pickerRow(icon: String, text: String, action: @escaping () -> Void) -> some View {
+    let shape = RoundedRectangle(cornerRadius: 14, style: .continuous)
+    return Button(action: action) {
+      HStack(spacing: Space.md) {
+        Icon(icon, size: 20).foregroundStyle(tone("primary"))
+        Text(text).appFont(size: TextSize.body, weight: .medium).foregroundStyle(ink)
+          .lineLimit(1)
+          .frame(maxWidth: .infinity, alignment: .leading)
+        Icon("ic_chevron_right", size: 20).foregroundStyle(tone("on_surface_secondary"))
+      }
+      .padding(.horizontal, Space.lg)
+      .frame(minHeight: 52)
+      .background(tone("surface_container_low"), in: shape)
+      .overlay(shape.strokeBorder(tone("forum_card_stroke"), lineWidth: Stroke.hairline))
+      .contentShape(shape)
+    }
+    .buttonStyle(.plain)
+  }
+
+  // MARK: actions
+
+  private func publish() {
+    Task {
+      if let post = await model.publish(locale: s.locale) {
+        posted(post)
+      } else if model.refusal == nil, let problem = model.problems.first(where: { $0.key == .form })
+      {
+        note = s.forumPhrase(problem.value)
+      } else if model.refusal == nil, let photos = model.problems[.photos] {
+        note = s.forumPhrase(photos)
       }
     }
   }
@@ -315,225 +474,24 @@ struct ForumComposer: View {
   }
 }
 
-/// The photos of a draft, from the local previews. A tap removes one, except `fixed`.
-struct ComposerPhotos: View {
-  @EnvironmentObject var s: Store
-  let ids: [String]
-  var fixed: String? = nil
-  let remove: (String) -> Void
+/// A draft's photo from the local preview, as a rounded square.
+struct ComposerThumb: View {
+  let id: String
+  let size: CGFloat
 
   var body: some View {
-    if !ids.isEmpty {
-      ScrollView(.horizontal, showsIndicators: false) {
-        HStack(spacing: 8) {
-          ForEach(ids, id: \.self) { id in
-            Button {
-              remove(id)
-            } label: {
-              thumb(id)
-                .overlay(alignment: .topTrailing) {
-                  if id != fixed {
-                    Image(systemName: "xmark.circle.fill").foregroundStyle(Color.white, danger)
-                      .padding(4)
-                  }
-                }
-            }
-            .buttonStyle(.borderless)
-            .accessibilityLabel(s.t("Photo; tap to remove", "Фото; нажмите, чтобы убрать"))
-          }
-        }
-      }
-    }
-  }
-
-  @ViewBuilder private func thumb(_ id: String) -> some View {
-    if let data = ForumDrafts.shared.previews[id], let image = UIImage(data: data) {
-      Image(uiImage: image).resizable().scaledToFill()
-        .frame(width: 84, height: 84)
-        .clipShape(RoundedRectangle(cornerRadius: Metrics.control, style: .continuous))
-    } else {
-      ZStack {
-        soft
-        Image(systemName: "photo").foregroundStyle(leaf)
-      }
-      .frame(width: 84, height: 84)
-      .clipShape(RoundedRectangle(cornerRadius: Metrics.control, style: .continuous))
-    }
-  }
-}
-
-// MARK: answers
-
-@MainActor
-final class AnswerComposerModel: ObservableObject {
-  let postID: String
-  let mode: AnswerSheet
-  private let key: String?
-  @Published var draft: AnswerDraft {
-    didSet { if let key { ForumDrafts.shared.answers[key] = draft } }
-  }
-  @Published var problems = [ForumField: Phrase]()
-  @Published var refusal: ForumRefusal?
-  @Published private(set) var uploading = 0
-  @Published private(set) var sending = false
-
-  init(postID: String, mode: AnswerSheet) {
-    self.postID = postID
-    self.mode = mode
-    switch mode {
-    case .new(let parent):
-      let key = postID + "." + (parent?.id ?? "")
-      self.key = key
-      var start = AnswerDraft()
-      start.parentID = parent?.id
-      draft = ForumDrafts.shared.answers[key] ?? start
-    case .edit(let answer):
-      key = nil
-      draft = AnswerDraft(editing: answer)
-    }
-  }
-
-  var editing: Bool {
-    if case .edit = mode { return true }
-    return false
-  }
-
-  var busy: Bool { sending || uploading > 0 }
-
-  func add(_ data: Data) async {
-    guard draft.mediaIDs.count < ForumLimits.answerPhotos else { return }
-    guard let jpeg = ForumPhoto.prepare(data) else {
-      problems[.photos] = ForumRefusal.image
-      return
-    }
-    uploading += 1
-    defer { uploading -= 1 }
-    do {
-      let upload: ForumMediaUpload = try await API.fetch(CommunityAPI.uploadMedia(jpeg))
-      ForumDrafts.shared.previews[upload.media_id] = jpeg
-      draft.mediaIDs.append(upload.media_id)
-      problems[.photos] = nil
-    } catch {
-      let refusal = ForumRefusal(error)
-      problems[.photos] = refusal.phrase
-      if refusal.sanction { self.refusal = refusal }
-    }
-  }
-
-  func send() async -> Bool {
-    problems = draft.problems()
-    refusal = nil
-    guard problems.isEmpty, !busy else { return false }
-    sending = true
-    defer { sending = false }
-    do {
-      if case .edit(let answer) = mode {
-        let _: ForumAnswer = try await API.fetch(try CommunityAPI.editAnswer(answer.id, draft))
+    let shape = RoundedRectangle(cornerRadius: Radius.small, style: .continuous)
+    Group {
+      if let data = ForumDrafts.shared.previews[id], let image = UIImage(data: data) {
+        Image(uiImage: image).resizable().scaledToFill()
       } else {
-        let _: ForumAnswer = try await API.fetch(try CommunityAPI.answer(postID, draft))
-      }
-      if let key { ForumDrafts.shared.answers[key] = nil }
-      for id in draft.mediaIDs { ForumDrafts.shared.previews[id] = nil }
-      return true
-    } catch {
-      let refusal = ForumRefusal(error)
-      self.refusal = refusal
-      if refusal.field != .form { problems[refusal.field] = refusal.phrase }
-      return false
-    }
-  }
-}
-
-struct AnswerComposer: View {
-  @EnvironmentObject var s: Store
-  @Environment(\.dismiss) private var dismiss
-  @StateObject private var model: AnswerComposerModel
-  @State private var picked = [PhotosPickerItem]()
-  let sent: () -> Void
-
-  init(postID: String, mode: AnswerSheet, sent: @escaping () -> Void) {
-    _model = StateObject(wrappedValue: AnswerComposerModel(postID: postID, mode: mode))
-    self.sent = sent
-  }
-
-  private var replyingTo: String? {
-    guard case .new(let parent) = model.mode, let parent else { return nil }
-    let name =
-      parent.ai ? "PlantVision" : (parent.author?.nickname ?? s.t("Plant grower", "Цветовод"))
-    return s.t("Replying to ", "Ответ для ") + name
-  }
-
-  var body: some View {
-    Form {
-      if let replyingTo {
-        Label(replyingTo, systemImage: "arrowshape.turn.up.left").font(.subheadline.bold())
-      }
-      Section {
-        TextField(
-          s.t("Explain what to do…", "Объясните, что делать…"), text: $model.draft.body,
-          axis: .vertical
-        )
-        .lineLimit(3...10)
-        FieldNote(phrase: model.problems[.body])
-        TextField(
-          s.t("Steps, one per line", "Шаги, по одному на строку"), text: $model.draft.steps,
-          axis: .vertical
-        )
-        .lineLimit(2...8)
-        FieldNote(phrase: model.problems[.steps])
-        Picker(s.t("Add a diagnosis", "Указать диагноз"), selection: $model.draft.diagnosis) {
-          Text(s.t("Not sure", "Не знаю")).tag(String?.none)
-          ForEach(ForumLabels.diagnosisKeys, id: \.self) { key in
-            Text(s.t(ForumLabels.condition(key))).tag(Optional(key))
-          }
-        }
-      }
-      if !model.editing { photos }
-      if let refusal = model.refusal {
-        Label(s.t(refusal.phrase), systemImage: "exclamationmark.triangle")
-          .font(.subheadline.bold()).foregroundStyle(danger)
-      }
-    }
-    .navigationTitle(model.editing ? s.t("Edit", "Редактировать") : s.t("Answer", "Ответ"))
-    .navigationBarTitleDisplayMode(.inline)
-    .toolbar {
-      ToolbarItem(placement: .cancellationAction) {
-        Button(s.t("Close", "Закрыть")) { dismiss() }
-      }
-      ToolbarItem(placement: .confirmationAction) {
-        Button(model.editing ? s.t("Save", "Сохранить") : s.t("Send", "Отправить")) {
-          Task { if await model.send() { sent() } }
-        }
-        .disabled(model.busy)
-      }
-    }
-    .onChange(of: picked) { _, items in
-      guard !items.isEmpty else { return }
-      picked = []
-      Task {
-        for item in items {
-          if let data = try? await item.loadTransferable(type: Data.self) { await model.add(data) }
+        ZStack {
+          tone("surface_container")
+          Icon("ic_image", size: 24).foregroundStyle(tone("on_surface_secondary"))
         }
       }
     }
-    .interactiveDismissDisabled(model.sending)
-  }
-
-  private var photos: some View {
-    let add = s.t("Add a photo", "Добавить фото")
-    return Section {
-      ComposerPhotos(ids: model.draft.mediaIDs) { id in model.draft.mediaIDs.removeAll { $0 == id } }
-      if model.uploading > 0 { ProgressView() }
-      if model.draft.mediaIDs.count < ForumLimits.answerPhotos {
-        PhotosPicker(
-          selection: $picked,
-          maxSelectionCount: ForumLimits.answerPhotos - model.draft.mediaIDs.count,
-          matching: .images
-        ) {
-          Label(add, systemImage: "photo.badge.plus")
-        }
-      }
-      FieldNote(phrase: model.problems[.photos])
-    }
+    .frame(width: size, height: size)
+    .clipShape(shape)
   }
 }

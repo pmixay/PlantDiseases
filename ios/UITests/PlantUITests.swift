@@ -139,7 +139,7 @@ extension PlantUITests {
     back()
 
     tap(app.tabBars.buttons["Community"])
-    title("Community")
+    XCTAssertTrue(app.buttons["forumSearch"].waitForExistence(timeout: 8), "Community")
     screenshot("Community")
 
     tap(app.tabBars.buttons["Scan"])

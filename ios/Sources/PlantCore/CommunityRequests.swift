@@ -121,11 +121,11 @@ enum CommunityAPI {
 
   static func search(_ search: ForumSearch, cursor: String? = nil, limit: Int = 20) -> URLRequest {
     var query = ["limit": String(limit)]
-    let text = search.text.trimmingCharacters(in: .whitespacesAndNewlines)
-    if !text.isEmpty { query["q"] = String(text.prefix(200)) }
+    if let text = search.query { query["q"] = text }
     if search.solvedOnly { query["solved"] = "true" }
     if search.withPhotos { query["with_photos"] = "true" }
     if let condition = search.condition { query["condition"] = condition }
+    if let species = search.species { query["species"] = species }
     if let space = search.space { query["space"] = space }
     if let cursor { query["cursor"] = cursor }
     return API.request(base + "search", query: query)

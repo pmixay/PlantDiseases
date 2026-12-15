@@ -192,8 +192,28 @@ final class CommunityLogicTests: XCTestCase {
       query(CommunityAPI.search(search)), ["q": "мучнистый", "solved": "true", "limit": "20"])
     search.text = ""
     XCTAssertFalse(search.runnable)
+    search.text = " a "
+    XCTAssertFalse(search.runnable, "one letter is not a search, as on Android")
     search.condition = "pests"
     XCTAssertTrue(search.runnable)
+    XCTAssertNil(query(CommunityAPI.search(search))["q"])
+    search.condition = nil
+    search.species = "Ficus elastica"
+    XCTAssertTrue(search.runnable)
+    XCTAssertEqual(query(CommunityAPI.search(search))["species"], "Ficus elastica")
+  }
+
+  func testRefusalsCarryAndroidsErrorText() {
+    XCTAssertEqual(ForumRefusal(APIError.server(403, "muted")).key, .muted)
+    XCTAssertEqual(ForumRefusal(APIError.server(409, "scan_already_posted")).key, .scanPosted)
+    XCTAssertEqual(ForumRefusal(APIError.server(404, "post_not_found")).key, .notFound)
+    XCTAssertEqual(ForumRefusal(APIError.quota).key, .quota)
+    XCTAssertEqual(ForumRefusal(APIError.signInRequired).key, .signIn)
+    XCTAssertEqual(ForumRefusal(URLError(.timedOut)).key, .offline)
+    // Codes Android does not single out read as its generic error, the field stays.
+    let steps = ForumRefusal(APIError.server(422, "too_many_steps"))
+    XCTAssertEqual(steps.key, .generic)
+    XCTAssertEqual(steps.field, .steps)
   }
 
   func testSafetyRequests() throws {

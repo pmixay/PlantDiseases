@@ -48,73 +48,44 @@ enum ForumLabels {
     return Phrase(name, name)
   }
 
-  /// SF Symbol for a space's `icon` (Android's `ForumUi.spaceIcon`).
-  static func spaceSymbol(_ icon: String?) -> String {
-    switch icon {
-    case "bug": return "ant"
-    case "spores": return "aqi.medium"
-    case "flower": return "camera.macro"
-    case "sprout", "succulent", "fern", "palm": return "leaf.circle"
-    default: return "leaf"
-    }
+  /// What a post's title is made of; a shared scan may have none (Android
+  /// `ForumUi.postTitle`). The screen words the fallbacks from Android's strings.
+  enum TitleSource: Equatable {
+    case text(String)
+    /// "Is the AI right? It says ..." with this condition key.
+    case scanFallback(String)
+    /// The kind's own name ("Question", "Tip"...), by its kind key.
+    case kind(String)
   }
 
-  static func kind(_ kind: String?) -> Phrase {
-    switch kind {
-    case "scan": return Phrase("Scan", "Скан")
-    case "recovery": return Phrase("Recovery update", "Как дела у растения")
-    case "tip": return Phrase("Tip", "Совет")
-    default: return Phrase("Question", "Вопрос")
-    }
-  }
-
-  /// A post's title; a shared scan may have none.
-  static func title(_ post: ForumPost) -> Phrase {
+  static func titleSource(_ post: ForumPost) -> TitleSource {
     let title = (post.title ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
-    if !title.isEmpty { return Phrase(title, title) }
+    if !title.isEmpty { return .text(title) }
     if post.postKind == "scan", let disease = post.ai?.disease, !disease.isEmpty {
-      let label = condition(disease)
-      return Phrase(
-        "Is the AI right? It says \(label.en)", "Прав ли ИИ? Он говорит: \(label.ru)")
+      return .scanFallback(disease)
     }
-    return kind(post.kind)
+    return .kind(post.postKind)
   }
 
-  /// "PlantVision: Leaf Spot, 82%".
-  static func verdict(_ ai: ForumAIVerdict?) -> Phrase? {
+  /// PlantVision's verdict on a post: the condition key and the whole percent.
+  static func verdict(_ ai: ForumAIVerdict?) -> (disease: String, percent: Int)? {
     guard let ai, !ai.disease.isEmpty else { return nil }
-    let label = condition(ai.disease)
-    let percent = Int(((ai.confidence ?? 0) * 100).rounded(.down))
-    return Phrase("PlantVision: \(label.en), \(percent)%", "PlantVision: \(label.ru), \(percent)%")
+    return (ai.disease, percent(ai.confidence))
   }
 
+  /// A confidence as a whole percent, rounded down as Android's `toInt()` does.
+  static func percent(_ confidence: Double?) -> Int {
+    Int(((confidence ?? 0) * 100).rounded(.down))
+  }
+
+  /// A post's state pill. The screen takes its text, icon and colours from Android.
   enum Status: String {
     case solved, urgent, unanswered, pinned, locked, hidden
-    var label: Phrase {
-      switch self {
-      case .solved: return Phrase("Solved", "Решено")
-      case .urgent: return Phrase("Urgent", "Срочно")
-      case .unanswered: return Phrase("No answers yet", "Пока без ответов")
-      case .pinned: return Phrase("Pinned", "Закреплено")
-      case .locked: return Phrase("Locked", "Ответы закрыты")
-      case .hidden: return Phrase("Hidden while reviewed", "Скрыто на проверку")
-      }
-    }
-    var symbol: String {
-      switch self {
-      case .solved: return "checkmark"
-      case .urgent: return "clock"
-      case .unanswered: return "questionmark.bubble"
-      case .pinned: return "pin"
-      case .locked: return "lock"
-      case .hidden: return "eye.slash"
-      }
-    }
   }
 
-  /// Feed order of importance (Android `ForumViews.feedStatus`).
+  /// Feed order of importance (Android `ForumViews.feedStatus`): solved, urgent, waiting
+  /// for a first answer, pinned.
   static func feedStatus(_ post: ForumPost) -> Status? {
-    if post.state == "hidden" { return .hidden }
     if post.solved == true { return .solved }
     if post.urgent == true { return .urgent }
     if (post.answer_count ?? 0) == 0 && ["question", "scan"].contains(post.postKind) {
@@ -137,20 +108,6 @@ enum ForumLabels {
   static func needsHelp(_ post: ForumPost) -> Bool {
     ["question", "scan"].contains(post.postKind) && post.solved != true && post.locked != true
       && (post.answer_count ?? 0) == 0 && !post.mine
-  }
-
-  static func answers(_ count: Int) -> Phrase {
-    let mod10 = count % 10
-    let mod100 = count % 100
-    let ru: String
-    if mod10 == 1 && mod100 != 11 {
-      ru = "\(count) ответ"
-    } else if (2...4).contains(mod10) && !(12...14).contains(mod100) {
-      ru = "\(count) ответа"
-    } else {
-      ru = "\(count) ответов"
-    }
-    return Phrase(count == 1 ? "1 answer" : "\(count) answers", ru)
   }
 
   // MARK: shared scans
