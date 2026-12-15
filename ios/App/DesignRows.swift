@@ -455,7 +455,8 @@ struct RemotePhoto: View {
 
 /// A member's avatar (`Forum.Avatar`, `ShapeAppearance.App.Avatar`): the monogram in white
 /// on `primary`, the photo over it when there is one. Without a name it is the profile
-/// placeholder (`ic_avatar_placeholder` in `primary` on `icon_bg`).
+/// placeholder (`ic_avatar_placeholder`: `ic_profile` inset by a quarter, in `primary` on
+/// `icon_bg`).
 struct Avatar: View {
   var name: String? = nil
   var url: URL? = nil
@@ -470,7 +471,7 @@ struct Avatar: View {
           .foregroundStyle(tone("forum_on_photo"))
       } else {
         Circle().fill(tone("icon_bg"))
-        Icon("ic_avatar_placeholder", size: size * 0.6).foregroundStyle(leaf)
+        Icon("ic_profile", size: size * 0.5).foregroundStyle(leaf)
       }
       if let url {
         AsyncImage(url: url) { phase in

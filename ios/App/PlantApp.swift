@@ -7,6 +7,9 @@ final class Store: ObservableObject {
   @Published var tab = 0
   @Published var message: String?
   @Published var selected: Scan?
+  /// A result was saved since the Profile tab was last opened (Android's new-result badge
+  /// on Profile, where My scans lives).
+  @Published var newResult = false
   @Published var busy = false
   @Published var frontier = false
   @Published var russian =
@@ -72,6 +75,7 @@ final class Store: ObservableObject {
       return
     }
     selected = scan
+    newResult = true
   }
 
   func report(_ error: Error) {
@@ -106,12 +110,18 @@ final class Store: ObservableObject {
 struct PlantApp: App {
   @StateObject private var s = Store()
   @StateObject private var session = Session()
+  /// The first-launch pages were finished (Android's `onboarding_done`).
   @AppStorage("introSeen") private var introSeen = false
   var body: some Scene {
     WindowGroup {
       Group {
         if !introSeen && !s.demo {
-          Intro { introSeen = true }
+          Onboarding {
+            // A new install is offered an account next, as Android opens its account
+            // screen after onboarding.
+            UserDefaults.standard.set(true, forKey: RootTabs.offerAccountKey)
+            introSeen = true
+          }
         } else {
           RootTabs()
         }
@@ -122,7 +132,7 @@ struct PlantApp: App {
       .tint(leaf)
       .inkSectionTitles()
       .alert(
-        "PlantDiseases",
+        s.r("app_name"),
         isPresented: Binding(get: { s.message != nil }, set: { if !$0 { s.message = nil } })
       ) {
         Button("OK") { s.message = nil }
@@ -133,34 +143,40 @@ struct PlantApp: App {
   }
 }
 
-/// The five tabs. The scanner is the prominent one: from iOS 27 the tab bar shows it as its
-/// own button.
+/// The five tabs in Android's order (`bottom_nav_menu.xml`): Home, Community, Scan in the
+/// middle, Garden, Profile, with Android's labels and icons. The tab bar is the system's
+/// Liquid Glass bar. Home carries the count of unread notifications (Android puts a dot
+/// there and the number on Home's bell); Profile shows 1 after a new result, until opened.
 struct RootTabs: View {
   @EnvironmentObject var s: Store
   @EnvironmentObject var session: Session
   @ObservedObject private var activity = CommunityActivity.shared
   @Environment(\.scenePhase) private var phase
+  static let offerAccountKey = "offerAccountAfterIntro"
 
   var body: some View {
     TabView(selection: $s.tab) {
-      Tab(s.t("Home", "Главная"), systemImage: "house", value: 0) {
+      Tab(s.r("tab_home"), image: "ic_home", value: 0) {
         NavigationStack { Home() }
       }
-      Tab(s.t("Community", "Сообщество"), systemImage: "person.2", value: 1) {
+      .badge(activity.unread)
+      Tab(s.r("tab_community"), image: "ic_community", value: 1) {
         NavigationStack { Community() }
-      }.badge(activity.unread)
-      Tab(s.t("Scan", "Сканер"), systemImage: "viewfinder", value: 2, role: scannerTabRole) {
+      }
+      Tab(s.r("tab_scan"), image: "ic_scan", value: 2) {
         NavigationStack { ScannerView() }
       }
-      Tab(s.t("Garden", "Сад"), systemImage: "leaf", value: 3) {
+      Tab(s.r("tab_garden"), image: "ic_garden", value: 3) {
         NavigationStack { GardenView() }
       }
-      Tab(s.t("Profile", "Профиль"), systemImage: "person.crop.circle", value: 4) {
+      Tab(s.r("tab_profile"), image: "ic_profile", value: 4) {
         NavigationStack { Profile() }
       }
+      .badge(s.newResult ? 1 : 0)
     }
     .tabBarShrinksOnScroll()
     .task { await s.refresh() }
+    .task { await offerAccount() }
     // New answers for the member: asked at launch, after sign-in or sign-out and each time
     // the app comes back to the front. There is no push on iPhone.
     .task(id: session.signedIn) { await activity.refresh(signedIn: session.signedIn) }
@@ -168,44 +184,21 @@ struct RootTabs: View {
       guard now == .active else { return }
       Task { await activity.refresh(signedIn: session.signedIn) }
     }
+    .onChange(of: s.tab) { _, tab in
+      if tab == 4 { s.newResult = false }
+    }
     .sheet(item: $s.selected) { scan in
       NavigationStack { ResultView(scan: scan) }.signInGate()
     }
     .signInGate()
   }
-}
 
-struct Intro: View {
-  @EnvironmentObject var s: Store
-  let start: () -> Void
-  var body: some View {
-    ScrollView {
-      VStack(alignment: .leading, spacing: 22) {
-        Label("PlantDiseases", systemImage: "leaf.fill").foregroundStyle(
-          Color(red: 0.74, green: 0.95, blue: 0.51)
-        ).bold()
-        Text(s.t("What’s wrong with my plant?", "Что с моим растением?")).font(.largeTitle.bold())
-        Text(
-          s.t(
-            "Check what could be causing leaf spots and save the result to your garden.",
-            "Узнайте возможную причину пятен по фото и сохраните результат в своём саду."))
-        BundledPhoto(name: "leaf_spot.jpg").scaledToFit().frame(maxHeight: 240).clipShape(
-          RoundedRectangle(cornerRadius: 22))
-        Label(s.t("Example: leaf spot", "Пример: пятнистость листьев"), systemImage: "viewfinder")
-        Text(
-          s.t(
-            "Online analysis sends the photo to the server. Training and public sharing are off.",
-            "Для онлайн-анализа фото отправляется на сервер. Обучение и публикация отключены.")
-        ).font(.callout)
-        Link(
-          s.t("Privacy policy", "Политика конфиденциальности"),
-          destination: URL(string: "https://pdis.arbuz.lol/privacy.html")!
-        ).foregroundStyle(.mint)
-        Button(action: start) { Text(s.t("Continue", "Продолжить")).frame(maxWidth: .infinity) }
-          .glassButton(prominent: true).controlSize(.large)
-      }.padding(24)
-    }.background(Color(red: 0.047, green: 0.11, blue: 0.078).ignoresSafeArea()).foregroundStyle(
-      .white)
+  /// Right after the first-launch pages, once: the sign-in sheet, which the person can
+  /// close to stay a guest.
+  private func offerAccount() async {
+    guard !s.demo, UserDefaults.standard.bool(forKey: RootTabs.offerAccountKey) else { return }
+    UserDefaults.standard.set(false, forKey: RootTabs.offerAccountKey)
+    _ = await session.requireAccount(.general)
   }
 }
 

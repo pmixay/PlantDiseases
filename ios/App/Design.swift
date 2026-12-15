@@ -4,7 +4,7 @@ import UIKit
 // THE DESIGN SYSTEM: Android's design system (values/themes.xml, styles*.xml, dimens.xml,
 // colors.xml, drawable/bg_*.xml, ui/common) on Liquid Glass. Screens build only from these
 // pieces and never restyle them locally. Colours, icons and texts come from the Android
-// resources bridge: tone("name"), Icon("name"), s.r("name").
+// resources bridge by their Android names: tone(_:), Icon(_:size:tinted:), s.r(_:).
 //
 // CONTENT OR CONTROL, the one rule:
 //  - Content is opaque, in Android's colours: cards, lists, rows, text, photos, and every
@@ -18,7 +18,7 @@ import UIKit
 //    before iOS 26.
 //
 // TOKENS (DesignTokens.swift)
-//  tone("...")            Android colour by name, light and night (the bridge).
+//  tone(_:)               Android colour by name, light and night (the bridge).
 //  leaf / soft / danger   `primary` / `surface_container` / `disease_red`.
 //  ink / mutedInk         `on_surface` (all text) / `on_surface_secondary` (icon tints only).
 //  Space.xxs...xl4        space_xxs 2, xs 4, sm 8, md 12, lg 16, xl 20, xl2 24, xl3 32, xl4 40.
@@ -107,7 +107,7 @@ import UIKit
 //
 // PHOTOS (DesignRows.swift)
 //  BundledPhoto(name:), RemotePhoto(url:corner:), PhotoPlaceholder(): ic_plant_placeholder.
-//  Avatar(name:url:size:) Forum.Avatar monogram or photo; no name: ic_avatar_placeholder.
+//  Avatar(name:url:size:) Forum.Avatar monogram or photo; no name: the ic_profile placeholder.
 
 /// Liquid Glass behind a floating control group. A material stands in before iOS 26.
 extension View {
