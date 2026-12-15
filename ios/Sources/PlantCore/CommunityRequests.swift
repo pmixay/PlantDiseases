@@ -285,14 +285,19 @@ enum CommunityAPI {
 
   /// Publishes a scan to the community map (`POST /community/scan`). The photo must be the
   /// exact bytes the server analysed for `share.token`.
-  static func shareScan(_ share: ScanShare, jpeg: Data, location: CoarseLocation?, locale: String)
-    -> URLRequest
-  {
+  static func shareScan(
+    _ share: ScanShare, jpeg: Data, location: CoarseLocation?, locale: String,
+    species: String? = nil, speciesScore: Double? = nil
+  ) -> URLRequest {
     var form = Multipart()
     form.field("scan_id", share.token)
     form.field("disease", share.disease)
     if let confidence = share.confidence {
       form.field("confidence", String(format: "%.4f", min(1, max(0, confidence))))
+    }
+    if let species, !species.isEmpty { form.field("species", String(species.prefix(120))) }
+    if let speciesScore, speciesScore > 0 {
+      form.field("species_score", String(format: "%.4f", min(1, speciesScore)))
     }
     if let location {
       if let country = location.country { form.field("country", country) }

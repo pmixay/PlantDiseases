@@ -1,19 +1,53 @@
 import CoreLocation
 import MapKit
+import Network
 import SwiftUI
+
+// The community scans map (Android's `CommunityMapActivity`, `activity_community_map`).
+// Zoomed out it paints the k-anonymous density heat (`/community/heatmap`); zoomed in one
+// pin per scan (`/community/map`), grouped where pins would overlap. A tap on a scan opens
+// its photo, a tap on a group lists its scans. The map is members-only: opening it asks to
+// join, declining closes it. Positions are the server's, rounded to about 1 km; the
+// person's own position is asked only for "Near me" and rounded the same way.
 
 // MARK: approximate location
 
 /// Asks for the phone's position only when a person taps a location feature, rounds it to
-/// about 1 km and keeps nothing: every answer is used once and dropped.
+/// about 1 km (two decimals, as Android's `RegionResolver`) and keeps nothing: every answer
+/// is used once and dropped.
 final class CoarseLocator: NSObject, CLLocationManagerDelegate {
   private let manager = CLLocationManager()
   private var waiting: CheckedContinuation<CLLocation?, Never>?
+  private var asking: CheckedContinuation<Bool, Never>?
 
   override init() {
     super.init()
     manager.delegate = self
     manager.desiredAccuracy = kCLLocationAccuracyReduced
+  }
+
+  /// Whether the person allowed location for this app.
+  static var authorized: Bool {
+    switch CLLocationManager().authorizationStatus {
+    case .authorizedWhenInUse, .authorizedAlways: return true
+    default: return false
+    }
+  }
+
+  /// Shows the system prompt when the person has not answered yet. True when location is
+  /// allowed.
+  @MainActor
+  func authorize() async -> Bool {
+    switch manager.authorizationStatus {
+    case .authorizedWhenInUse, .authorizedAlways: return true
+    case .notDetermined:
+      guard asking == nil else { return false }
+      return await withCheckedContinuation { (continuation: CheckedContinuation<Bool, Never>) in
+        asking = continuation
+        manager.requestWhenInUseAuthorization()
+      }
+    default: return false
+    }
   }
 
   /// Nil when the person declines, location is off or the fix fails.
@@ -45,8 +79,13 @@ final class CoarseLocator: NSObject, CLLocationManagerDelegate {
   }
 
   func locationManagerDidChangeAuthorization(_ manager: CLLocationManager) {
+    let status = manager.authorizationStatus
+    if status != .notDetermined, let asking {
+      self.asking = nil
+      asking.resume(returning: status == .authorizedWhenInUse || status == .authorizedAlways)
+    }
     guard waiting != nil else { return }
-    switch manager.authorizationStatus {
+    switch status {
     case .notDetermined: return
     case .authorizedWhenInUse, .authorizedAlways: manager.requestLocation()
     default: finish(nil)
@@ -68,9 +107,24 @@ final class CoarseLocator: NSObject, CLLocationManagerDelegate {
   }
 }
 
-private let locationDenied = Phrase(
-  "Location is off for PlantDiseases. You can turn it on in Settings.",
-  "Доступ к местоположению выключен. Его можно включить в Настройках.")
+// MARK: connection
+
+/// Whether the phone has a network path, for the screens that need the server (Android's
+/// `ConnectivityObserver`): the offline strip, and no request while offline.
+@MainActor
+final class CommunityMapNetwork: ObservableObject {
+  static let shared = CommunityMapNetwork()
+  @Published private(set) var online = true
+  private let monitor = NWPathMonitor()
+
+  init() {
+    monitor.pathUpdateHandler = { [weak self] path in
+      let up = path.status == .satisfied
+      Task { @MainActor in self?.online = up }
+    }
+    monitor.start(queue: DispatchQueue(label: "community.network"))
+  }
+}
 
 // MARK: map
 
@@ -80,14 +134,12 @@ struct MapQuery: Equatable {
   var lon: Double
   var latDelta: Double
   var lonDelta: Double
-  var disease: String?
 
-  init(_ region: MKCoordinateRegion, disease: String?) {
+  init(_ region: MKCoordinateRegion) {
     lat = region.center.latitude
     lon = region.center.longitude
     latDelta = region.span.latitudeDelta
     lonDelta = region.span.longitudeDelta
-    self.disease = disease
   }
 
   var box: GeoBox { GeoBox(centerLat: lat, centerLon: lon, latDelta: latDelta, lonDelta: lonDelta) }
@@ -106,14 +158,18 @@ struct HeatSquare: Identifiable {
   let heat: Double
 }
 
+/// The hint over the map (`tv_map_hint`).
+enum CommunityMapHint {
+  case zoomIn, truncated, empty
+}
+
 @MainActor
 final class CommunityMapModel: ObservableObject {
   @Published private(set) var scans = [CommunityScanItem]()
   @Published private(set) var heat: CommunityHeatmap?
   @Published private(set) var markers = false
-  @Published private(set) var truncated = false
   @Published private(set) var loading = false
-  @Published private(set) var failed = false
+  @Published private(set) var hint: CommunityMapHint?
   private var generation = 0
 
   func load(_ query: MapQuery) async {
@@ -121,30 +177,28 @@ final class CommunityMapModel: ObservableObject {
     let mine = generation
     loading = true
     defer { if mine == generation { loading = false } }
-    do {
-      if query.markers {
-        let page: CommunityScans = try await API.fetch(
-          CommunityAPI.map(query.box, disease: query.disease))
-        guard mine == generation else { return }
-        scans = page.items
-        truncated = page.truncated ?? false
-        heat = nil
+    if query.markers {
+      let page: CommunityScans? = try? await API.fetch(CommunityAPI.map(query.box))
+      guard mine == generation, !Task.isCancelled else { return }
+      scans = page?.items ?? []
+      heat = nil
+      markers = true
+      if page?.truncated == true {
+        hint = .truncated
       } else {
-        let grid: CommunityHeatmap = try await API.fetch(
-          CommunityAPI.heatmap(query.box, disease: query.disease))
-        guard mine == generation else { return }
-        heat = grid
-        scans = []
-        truncated = false
+        hint = scans.isEmpty ? .empty : nil
       }
-      markers = query.markers
-      failed = false
-    } catch {
-      if mine == generation && !CommunityFeedModel.cancelled(error) { failed = true }
+    } else {
+      let grid: CommunityHeatmap? = try? await API.fetch(CommunityAPI.heatmap(query.box))
+      guard mine == generation, !Task.isCancelled else { return }
+      heat = grid
+      scans = []
+      markers = false
+      hint = (grid?.cells.isEmpty ?? true) ? .empty : .zoomIn
     }
   }
 
-  var empty: Bool { markers ? scans.isEmpty : (heat?.cells.isEmpty ?? true) }
+  func stop() { loading = false }
 
   func clusters(_ query: MapQuery, size: CGSize) -> [ScanCluster] {
     let groups = MapClusters.group(
@@ -160,7 +214,7 @@ final class CommunityMapModel: ObservableObject {
 
   var squares: [HeatSquare] {
     guard let heat else { return [] }
-    let size = heat.cell_size_deg ?? 0.05
+    let size = heat.cell_size_deg ?? 0
     return heat.cells.enumerated().map { index, cell in
       // The server sends each cell's south-west corner.
       let corners = [
@@ -172,30 +226,30 @@ final class CommunityMapModel: ObservableObject {
       return HeatSquare(id: index, corners: corners, heat: MapClusters.heat(cell, max: heat.max_count))
     }
   }
-
-  /// Counts a view of the scans a member opened; guests' views are not counted.
-  func countViews(_ items: [CommunityScanItem]) {
-    let ids = items.compactMap(\.scan_id)
-    guard !ids.isEmpty, let request = try? CommunityAPI.view(ids) else { return }
-    Task { _ = try? await API.send(request) }
-  }
 }
 
 /// The scans people shared, on a map: a heat layer far out, photos close in.
 struct CommunityMapView: View {
   @EnvironmentObject var s: Store
-  @EnvironmentObject var session: Session
+  @Environment(\.dismiss) private var dismiss
   @StateObject private var model = CommunityMapModel()
+  @ObservedObject private var membership = ShareMembership.shared
+  @ObservedObject private var network = CommunityMapNetwork.shared
   @State private var locator = CoarseLocator()
+  /// Android opens on zoom 4 over (20, 0).
   @State private var position = MapCameraPosition.region(
     MKCoordinateRegion(
-      center: CLLocationCoordinate2D(latitude: 55.75, longitude: 37.62),
-      span: MKCoordinateSpan(latitudeDelta: 30, longitudeDelta: 30)))
+      center: CLLocationCoordinate2D(latitude: 20, longitude: 0),
+      span: MKCoordinateSpan(latitudeDelta: 40, longitudeDelta: 36)))
   @State private var query: MapQuery?
-  @State private var disease: String?
-  @State private var opened: [CommunityScanItem]?
-  @State private var note: String?
+  @State private var group: CommunityMapGroup?
+  @State private var photo: ShareSimilarPhoto?
   @State private var size = CGSize.zero
+  @State private var asking = false
+  @State private var opened = false
+  @State private var rules = false
+  @State private var leaving = false
+  @State private var note: String?
 
   var body: some View {
     GeometryReader { proxy in
@@ -204,23 +258,72 @@ struct CommunityMapView: View {
         .onChange(of: proxy.size) { _, new in size = new }
     }
     .ignoresSafeArea(edges: .bottom)
-    .safeAreaInset(edge: .top) { hint }
-    .overlay(alignment: .bottomTrailing) { locateButton }
-    .navigationTitle(s.t("Community map", "Карта сообщества"))
-    .navigationBarTitleDisplayMode(.inline)
-    .toolbar { ToolbarItem(placement: .topBarTrailing) { filterMenu } }
+    .safeAreaInset(edge: .top, spacing: 0) {
+      if !network.online { OfflineNotice() }
+    }
+    .overlay(alignment: .top) { hint }
+    .overlay(alignment: .topTrailing) { progress }
+    .floatingButton(
+      icon: "ic_my_location", accessibilityLabel: s.r("community_map_near_me"),
+      identifier: "mapNearMe"
+    ) {
+      Task { await nearMe() }
+    }
+    .pageTitle(s.r("community_map_title"))
+    .toolbar { toolbar }
     .task(id: query) {
       guard let query, !s.demo else { return }
-      try? await Task.sleep(for: .milliseconds(400))
+      try? await Task.sleep(nanoseconds: 400_000_000)
       guard !Task.isCancelled else { return }
+      // Offline, every pan would queue a request that cannot succeed: the strip says why.
+      guard network.online else {
+        model.stop()
+        return
+      }
       await model.load(query)
     }
-    .onChange(of: disease) { _, new in query?.disease = new }
-    .sheet(item: Binding(get: { opened.map(ScanGroup.init) }, set: { opened = $0?.items })) {
-      ScanGroupSheet(items: $0.items)
+    .onChange(of: network.online) { _, online in
+      if online, let current = query { Task { await model.load(current) } }
     }
-    .alert(note ?? "", isPresented: Binding(get: { note != nil }, set: { if !$0 { note = nil } })) {
-      Button("OK", role: .cancel) {}
+    .onAppear(perform: open)
+    .shareJoinDialog(asking: $asking) { joined in
+      if joined { Task { await center() } } else { dismiss() }
+    }
+    .modifier(
+      ShareSafetyDialogs(rules: $rules, leaving: $leaving, note: $note) {
+        if !membership.sharing { dismiss() } else if let current = query {
+          Task { await model.load(current) }
+        }
+      }
+    )
+    .sheet(item: $group) { group in
+      CommunityMapGroupSheet(items: group.items)
+    }
+    .fullScreenCover(item: $photo) { item in
+      CommunityPhotoViewer(urls: [item.url], start: 0)
+    }
+    .snackbar($note)
+  }
+
+  @ToolbarContentBuilder private var toolbar: some ToolbarContent {
+    ToolbarItem(placement: .topBarTrailing) {
+      Button {
+        rules = true
+      } label: {
+        Icon("ic_shield_check").foregroundStyle(tone("toolbar_title"))
+      }
+      .accessibilityLabel(Text(s.r("community_rules_action")))
+      .accessibilityIdentifier("mapRules")
+    }
+    if membership.sharing {
+      ToolbarItem(placement: .topBarTrailing) {
+        Menu {
+          Button(s.r("nearby_action_disable")) { leaving = true }
+        } label: {
+          Image(systemName: "ellipsis").foregroundStyle(tone("toolbar_title"))
+        }
+        .accessibilityIdentifier("mapMenu")
+      }
     }
   }
 
@@ -229,12 +332,11 @@ struct CommunityMapView: View {
     return Map(position: $position) {
       if let current, model.markers {
         ForEach(model.clusters(current, size: size)) { cluster in
-          Annotation("", coordinate: cluster.coordinate) {
+          Annotation("", coordinate: cluster.coordinate, anchor: .center) {
             Button {
-              opened = cluster.items
-              if session.signedIn { model.countViews(cluster.items) }
+              tap(cluster.items)
             } label: {
-              ScanPin(items: cluster.items)
+              CommunityMapPin(items: cluster.items)
             }
             .buttonStyle(.plain)
           }
@@ -248,384 +350,243 @@ struct CommunityMapView: View {
     }
     .mapStyle(.standard(pointsOfInterest: .excludingAll))
     .onMapCameraChange(frequency: .onEnd) { context in
-      query = MapQuery(context.region, disease: disease)
+      query = MapQuery(context.region)
     }
   }
 
-  /// Green when sparse, through amber, to red when dense, as on Android.
+  /// Android's `heatColor`: green when sparse, through amber, to red when dense, the
+  /// alpha rising with density.
   private func heatColor(_ heat: Double) -> Color {
-    Color(red: heat, green: 0.78 * (1 - heat), blue: 0.16).opacity(0.35 + 0.47 * heat)
+    let t = min(1, max(0, heat))
+    return Color(red: t, green: 200 * (1 - t) / 255, blue: 40.0 / 255)
+      .opacity((90 + 120 * t) / 255)
   }
 
+  /// `tv_map_hint` on `bg_species_chip`: a chip over the map, so a glass capsule.
   @ViewBuilder private var hint: some View {
-    if let text = hintText {
-      Text(s.t(text))
-        .font(.subheadline.bold())
-        .padding(.horizontal, 14)
-        .padding(.vertical, 8)
+    if let text = hintText, !model.loading {
+      Text(text)
+        .appFont(.bodySmall).foregroundStyle(ink)
+        .padding(.horizontal, Space.md).padding(.vertical, Space.sm)
         .glassCapsule()
-        .padding(.top, 8)
+        .padding(.top, Space.md)
+        .accessibilityIdentifier("mapHint")
     }
   }
 
-  private var hintText: Phrase? {
-    guard query != nil, !model.loading else { return nil }
-    if model.failed {
-      return Phrase("Couldn't load the map. Try again.", "Не удалось загрузить карту. Повторите.")
+  private var hintText: String? {
+    switch model.hint {
+    case .zoomIn: return s.r("community_map_zoom_in")
+    case .truncated: return s.r("community_map_truncated")
+    case .empty: return s.r("community_map_empty")
+    case nil: return nil
     }
-    if model.empty {
-      return Phrase("No community scans in this area yet", "В этой области пока нет сканов сообщества")
-    }
-    if !model.markers {
-      return Phrase("Zoom in to see individual scans", "Приблизьте, чтобы увидеть отдельные сканы")
-    }
-    if model.truncated {
-      return Phrase(
-        "Showing the latest scans - zoom in to see all",
-        "Показаны последние сканы - приблизьте, чтобы увидеть все")
-    }
-    return nil
   }
 
-  private var locateButton: some View {
-    Button {
-      Task { await locate() }
-    } label: {
-      Image(systemName: "location.fill")
-        .font(.title3.bold())
-        .frame(width: 52, height: 52)
+  @ViewBuilder private var progress: some View {
+    if model.loading {
+      ProgressView().tint(tone("primary"))
+        .frame(width: 36, height: 36)
+        .padding(Space.md)
     }
-    .glassButton(prominent: true)
-    .accessibilityLabel(s.t("Near me", "Рядом со мной"))
-    .padding(20)
-    .padding(.bottom, 24)
   }
 
-  private var filterMenu: some View {
-    Menu {
-      Picker(s.t("Diagnosis", "Диагноз"), selection: $disease) {
-        Text(s.t("All diagnoses", "Все диагнозы")).tag(String?.none)
-        ForEach(mapDiseases, id: \.self) { key in
-          Text(s.t(ForumLabels.condition(key))).tag(String?.some(key))
-        }
-      }
-    } label: {
-      Image(systemName: disease == nil
-        ? "line.3.horizontal.decrease.circle" : "line.3.horizontal.decrease.circle.fill")
+  private func open() {
+    guard !opened else { return }
+    opened = true
+    membership.refresh()
+    if membership.isMember {
+      Task { await center() }
+    } else {
+      asking = true
     }
-    .accessibilityLabel(s.t("Filter", "Фильтр"))
   }
 
-  private var mapDiseases: [String] {
-    ForumLabels.diagnosisKeys.filter { $0 != "not_a_plant" && $0 != "other" }
+  /// A lone scan opens its photo; a group lists its scans.
+  private func tap(_ items: [CommunityScanItem]) {
+    if items.count == 1 {
+      guard let url = CommunityAPI.thumbURL(items[0].thumb_path) else { return }
+      photo = ShareSimilarPhoto(url: url)
+    } else {
+      group = CommunityMapGroup(items: items)
+    }
   }
 
-  private func locate() async {
-    guard let here = await locator.locate() else {
-      note = s.t(locationDenied)
+  private func nearMe() async {
+    guard await locator.authorize() else {
+      note = s.r("community_join_needs_location")
       return
     }
+    await center()
+  }
+
+  /// Centres on the coarse position at about Android's zoom 11, where single scans show.
+  private func center() async {
+    guard !s.demo, let here = await locator.locate() else { return }
     withAnimation {
       position = .region(
         MKCoordinateRegion(
           center: CLLocationCoordinate2D(latitude: here.lat, longitude: here.lon),
-          span: MKCoordinateSpan(latitudeDelta: 0.15, longitudeDelta: 0.15)))
+          span: MKCoordinateSpan(latitudeDelta: 0.25, longitudeDelta: 0.3)))
     }
   }
 }
 
-/// Shared scans only have their thumbnail public; scans without one open nothing.
-enum ScanPhotos {
-  static func urls(_ items: [CommunityScanItem]) -> [URL] {
-    items.compactMap { CommunityAPI.thumbURL($0.thumb_path) }
-  }
-
-  static func index(of row: Int, in items: [CommunityScanItem]) -> PhotoIndex? {
-    guard items.indices.contains(row), CommunityAPI.thumbURL(items[row].thumb_path) != nil
-    else { return nil }
-    return PhotoIndex(id: urls(Array(items.prefix(row))).count)
-  }
-}
-
-struct ScanGroup: Identifiable {
+struct CommunityMapGroup: Identifiable {
   let items: [CommunityScanItem]
   var id: String { items.map(\.id).joined(separator: "|") }
 }
 
-/// A map pin: the scan's thumbnail, with a count when several scans share the spot.
-struct ScanPin: View {
+/// A map pin, 40 across: a lone scan is its photo in a white ring (the disease icon in
+/// `disease_red` until the photo loads); a group is its count in white on `primary`.
+struct CommunityMapPin: View {
   let items: [CommunityScanItem]
-  var side: CGFloat = 40
+
   var body: some View {
-    ZStack(alignment: .topTrailing) {
-      thumb
-        .frame(width: side, height: side)
-        .clipShape(RoundedRectangle(cornerRadius: 10))
-        .overlay(RoundedRectangle(cornerRadius: 10).stroke(Color.white, lineWidth: 2))
-        .shadow(radius: 2)
-      if items.count > 1 {
-        Text("\(items.count)")
-          .font(.caption.bold())
+    if items.count > 1 {
+      ZStack {
+        Circle().fill(tone("primary"))
+        Circle().strokeBorder(Color.white, lineWidth: 2)
+        Text(items.count > 99 ? "99+" : "\(items.count)")
+          .font(.system(size: items.count > 99 ? 12 : 15, weight: .bold))
           .foregroundStyle(Color.white)
-          .padding(.horizontal, 6)
-          .padding(.vertical, 2)
-          .background(Capsule().fill(leaf))
-          .offset(x: 8, y: -8)
       }
+      .frame(width: 40, height: 40)
+      .accessibilityElement()
+      .accessibilityLabel(Text("\(items.count)"))
+    } else {
+      single.frame(width: 40, height: 40)
     }
   }
 
-  @ViewBuilder private var thumb: some View {
+  @ViewBuilder private var single: some View {
     if let url = CommunityAPI.thumbURL(items.first?.thumb_path) {
-      AsyncImage(url: url) { image in
-        image.resizable().scaledToFill()
-      } placeholder: {
-        leaf.opacity(0.3)
+      AsyncImage(url: url) { phase in
+        if let image = phase.image {
+          image.resizable().scaledToFill()
+            .frame(width: 36, height: 36)
+            .clipShape(Circle())
+            .padding(2)
+            .background(Circle().fill(Color.white))
+        } else {
+          diseaseIcon
+        }
       }
     } else {
-      Image(systemName: "leaf.fill")
-        .foregroundStyle(Color.white)
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .background(leaf)
+      diseaseIcon
     }
+  }
+
+  private var diseaseIcon: some View {
+    CommunityMapDiseaseIcon(disease: items.first?.disease)
+      .foregroundStyle(tone("disease_red"))
   }
 }
 
-/// The scans behind one pin.
-struct ScanGroupSheet: View {
-  @EnvironmentObject var s: Store
-  @Environment(\.dismiss) private var dismiss
-  let items: [CommunityScanItem]
-  @State private var photo: PhotoIndex?
+/// The guide icon of a diagnosis (`DiseaseCatalog.guideItemForClass`), tinted by the caller;
+/// `ic_plant_placeholder` for a diagnosis the guide has no page for.
+struct CommunityMapDiseaseIcon: View {
+  let disease: String?
 
   var body: some View {
-    NavigationStack {
-      List {
-        ForEach(Array(items.enumerated()), id: \.element.id) { index, item in
-          Button {
-            photo = ScanPhotos.index(of: index, in: items)
-          } label: {
-            SharedScanRow(item: item)
-          }
-          .buttonStyle(.plain)
-        }
-      }
-      .listStyle(.plain)
-      .navigationTitle(
-        items.count == 1
-          ? s.t("Scan", "Скан") : s.t("\(items.count) scans here", "Сканов здесь: \(items.count)"))
-      .navigationBarTitleDisplayMode(.inline)
-      .toolbar {
-        ToolbarItem(placement: .cancellationAction) {
-          Button(s.t("Close", "Закрыть")) { dismiss() }
-        }
-      }
-      .fullScreenCover(item: $photo) { index in
-        CommunityPhotoViewer(urls: urls, start: index.id)
-      }
+    switch disease {
+    case "powdery_mildew": Icon("ic_disease_powdery_mildew", size: 40, tinted: true)
+    case "leaf_spot": Icon("ic_disease_leaf_spot", size: 40, tinted: true)
+    case "gray_mold_botrytis": Icon("ic_disease_botrytis", size: 40, tinted: true)
+    case "viral_disease": Icon("ic_disease_viral", size: 40, tinted: true)
+    case "pests", "mealybugs", "mealybug", "scale", "scale_insects": Icon("ic_pest", size: 40)
+    default: Icon("ic_plant_placeholder", size: 40)
     }
-    .presentationDetents([.medium, .large])
   }
-
-  private var urls: [URL] { ScanPhotos.urls(items) }
 }
 
-/// One shared scan: photo, diagnosis, area and age. Never an author.
-struct SharedScanRow: View {
+/// The scans behind one pin (Android's bottom sheet: the `Title` "N scans here" and the
+/// `item_nearby_scan` rows). A row's photo opens full screen.
+struct CommunityMapGroupSheet: View {
+  @EnvironmentObject var s: Store
+  let items: [CommunityScanItem]
+  @State private var photo: ShareSimilarPhoto?
+
+  var body: some View {
+    ScrollView {
+      VStack(alignment: .leading, spacing: 0) {
+        Text(s.r("community_map_group_title", items.count))
+          .appFont(.title).foregroundStyle(ink)
+          .padding(.leading, Space.xl2).padding(.trailing, Space.md)
+          .padding(.vertical, Space.xl2)
+          .accessibilityAddTraits(.isHeader)
+        LazyVStack(spacing: 0) {
+          ForEach(items) { item in
+            NearbyScanRow(item: item) {
+              if let url = CommunityAPI.thumbURL(item.thumb_path) {
+                photo = ShareSimilarPhoto(url: url)
+              }
+            }
+          }
+        }
+        .padding(.bottom, Space.md)
+      }
+    }
+    .background(tone("background").ignoresSafeArea())
+    .presentationDetents([.medium, .large])
+    .presentationDragIndicator(.visible)
+    .fullScreenCover(item: $photo) { item in
+      CommunityPhotoViewer(urls: [item.url], start: 0)
+    }
+  }
+}
+
+/// One shared scan (`item_nearby_scan`): the diagnosis, the place, the distance and time,
+/// the views at the end, then the photo full width, 260 high. Never an author.
+struct NearbyScanRow: View {
   @EnvironmentObject var s: Store
   let item: CommunityScanItem
+  let open: () -> Void
 
   var body: some View {
-    HStack(spacing: 12) {
-      ScanPin(items: [item], side: 52)
-      VStack(alignment: .leading, spacing: 4) {
-        Text(s.t(ForumLabels.condition(item.disease)))
-          .font(.headline)
-        if let confidence = item.confidence {
-          Text("PlantVision: \(Int((confidence * 100).rounded()))%")
-            .font(.caption.bold())
+    VStack(alignment: .leading, spacing: 0) {
+      HStack(alignment: .center, spacing: Space.sm) {
+        VStack(alignment: .leading, spacing: 0) {
+          Text(s.t(ForumLabels.condition(item.disease)))
+            .appFont(size: TextSize.bodySmall, weight: .medium).foregroundStyle(ink).lineLimit(1)
+          let place = ForumLabels.place(item, ru: s.russian)
+          if !place.isEmpty {
+            Text(place).appFont(.caption).foregroundStyle(ink).lineLimit(1)
+          }
+          if !when.isEmpty {
+            Text(when).appFont(.caption).foregroundStyle(ink).lineLimit(1)
+          }
         }
-        Text(details)
-          .font(.caption.bold())
+        .frame(maxWidth: .infinity, alignment: .leading)
+        HStack(spacing: Space.xs) {
+          Icon("ic_eye", size: 18).foregroundStyle(mutedInk)
+          Text("\(item.view_count ?? 0)").appFont(.bodySmall).foregroundStyle(ink)
+        }
+        .accessibilityElement(children: .combine)
       }
-      Spacer(minLength: 0)
+      Button(action: open) {
+        ShareScanPhoto(url: CommunityAPI.thumbURL(item.thumb_path))
+          .frame(maxWidth: .infinity)
+          .frame(height: 260)
+          .clipShape(RoundedRectangle(cornerRadius: Radius.md, style: .continuous))
+      }
+      .buttonStyle(.plain)
+      .padding(.top, Space.sm)
+      Rectangle().fill(tone("surface_variant")).frame(height: 1)
+        .padding(.top, Space.md)
+        .accessibilityHidden(true)
     }
-    .padding(.vertical, 4)
-    .contentShape(Rectangle())
+    .padding(Space.md)
   }
 
-  private var details: String {
+  /// "≈ 3 km, 2 hr. ago": the distance (nearby scope only) and the time.
+  private var when: String {
     var parts = [String]()
-    let place = ForumLabels.place(item, ru: s.locale == "ru")
-    if !place.isEmpty { parts.append(place) }
-    if let km = item.distance_km { parts.append(s.t("≈ \(Int(km.rounded())) km", "≈ \(Int(km.rounded())) км")) }
+    if let km = ShareSimilar.kilometres(item.distance_km) {
+      parts.append(s.r("community_distance_near", km))
+    }
     let age = s.ago(item.created_at)
     if !age.isEmpty { parts.append(age) }
-    if let views = item.view_count, views > 0 {
-      parts.append(s.t("\(views) views", "Просмотров: \(views)"))
-    }
     return parts.joined(separator: ", ")
-  }
-}
-
-// MARK: nearby
-
-@MainActor
-final class NearbyScansModel: ObservableObject {
-  @Published var scope = NearbyScope.worldwide
-  @Published private(set) var items = [CommunityScanItem]()
-  @Published private(set) var summary: CommunityRegionSummary?
-  @Published private(set) var cursor: String?
-  @Published private(set) var loading = false
-  @Published private(set) var failed = false
-  @Published private(set) var needsLocation = false
-  var location: CoarseLocation?
-  private var generation = 0
-
-  func reload() async {
-    generation += 1
-    cursor = nil
-    items = []
-    summary = nil
-    await page(generation)
-  }
-
-  func loadMore() async {
-    guard !loading, cursor != nil else { return }
-    await page(generation)
-  }
-
-  private func page(_ mine: Int) async {
-    if scope.needsLocation && location == nil {
-      needsLocation = true
-      return
-    }
-    needsLocation = false
-    loading = true
-    defer { if mine == generation { loading = false } }
-    do {
-      let reply: CommunityScans = try await API.fetch(
-        CommunityAPI.nearby(scope: scope, location: location, cursor: cursor))
-      guard mine == generation else { return }
-      if reply.location_required == true {
-        needsLocation = true
-        return
-      }
-      var seen = Set(items.map(\.id))
-      items += reply.items.filter { seen.insert($0.id).inserted }
-      if summary == nil { summary = reply.summary }
-      cursor = reply.items.isEmpty ? nil : reply.next_cursor
-      failed = false
-    } catch {
-      if mine == generation && !CommunityFeedModel.cancelled(error) { failed = true }
-    }
-  }
-}
-
-/// Recent scans near the person, in their country, or worldwide.
-struct NearbyScansView: View {
-  @EnvironmentObject var s: Store
-  @EnvironmentObject var session: Session
-  @StateObject private var model = NearbyScansModel()
-  @State private var locator = CoarseLocator()
-  @State private var photo: PhotoIndex?
-  @State private var note: String?
-
-  var body: some View {
-    List {
-      Section {
-        Picker(s.t("Where", "Где"), selection: $model.scope) {
-          Text(s.t("Near me", "Рядом")).tag(NearbyScope.nearby)
-          Text(s.t("My country", "Моя страна")).tag(NearbyScope.country)
-          Text(s.t("Worldwide", "Весь мир")).tag(NearbyScope.worldwide)
-        }
-        .pickerStyle(.segmented)
-        .listRowSeparator(.hidden)
-        if let summary = model.summary { summaryRow(summary) }
-      }
-      ForEach(Array(model.items.enumerated()), id: \.element.id) { index, item in
-        Button {
-          photo = ScanPhotos.index(of: index, in: model.items)
-          if session.signedIn, let id = item.scan_id, let request = try? CommunityAPI.view([id]) {
-            Task { _ = try? await API.send(request) }
-          }
-        } label: {
-          SharedScanRow(item: item)
-        }
-        .buttonStyle(.plain)
-        .onAppear {
-          if index == model.items.count - 1 { Task { await model.loadMore() } }
-        }
-      }
-      footer
-    }
-    .listStyle(.plain)
-    .navigationTitle(s.t("Scans nearby", "Сканы рядом"))
-    .refreshable { await model.reload() }
-    .task(id: model.scope) {
-      guard !s.demo else { return }
-      if model.scope.needsLocation && model.location == nil {
-        model.location = await locator.locate()
-      }
-      await model.reload()
-    }
-    .fullScreenCover(item: $photo) { index in
-      CommunityPhotoViewer(urls: urls, start: index.id)
-    }
-    .alert(note ?? "", isPresented: Binding(get: { note != nil }, set: { if !$0 { note = nil } })) {
-      Button("OK", role: .cancel) {}
-    }
-  }
-
-  private var urls: [URL] { ScanPhotos.urls(model.items) }
-
-  private func summaryRow(_ summary: CommunityRegionSummary) -> some View {
-    VStack(alignment: .leading, spacing: 4) {
-      if let total = summary.total {
-        Text(s.t("\(total) scans, \(summary.last_7d ?? 0) this week", "Сканов: \(total), за неделю: \(summary.last_7d ?? 0)"))
-          .font(.subheadline.bold())
-      }
-      let top = (summary.top_diseases ?? []).prefix(3).compactMap { entry -> String? in
-        guard let disease = entry.disease else { return nil }
-        return s.t(ForumLabels.condition(disease)) + " (\(entry.count ?? 0))"
-      }
-      if !top.isEmpty {
-        Text(top.joined(separator: ", ")).font(.caption.bold())
-      }
-    }
-  }
-
-  @ViewBuilder private var footer: some View {
-    if model.loading {
-      HStack { Spacer(); ProgressView(); Spacer() }.listRowSeparator(.hidden)
-    } else if model.needsLocation {
-      StateNote(
-        icon: "location.slash",
-        text: s.t(
-          "Location is needed for scans near you. Your position is rounded to about 1 km and never stored.",
-          "Для сканов рядом нужно местоположение. Оно округляется примерно до 1 км и не сохраняется."),
-        action: s.t("Allow location", "Разрешить"),
-        run: { Task { await retryLocation() } })
-      .listRowSeparator(.hidden)
-    } else if model.failed {
-      StateNote(
-        icon: "wifi.exclamationmark", text: s.t(ForumRefusal.offline),
-        action: s.t("Retry", "Повторить"), run: { Task { await model.reload() } })
-      .listRowSeparator(.hidden)
-    } else if model.items.isEmpty {
-      StateNote(
-        icon: "map", text: s.t("No community scans in this area yet", "В этой области пока нет сканов сообщества"),
-        action: nil, run: nil)
-      .listRowSeparator(.hidden)
-    }
-  }
-
-  private func retryLocation() async {
-    model.location = await locator.locate()
-    if model.location == nil {
-      note = s.t(locationDenied)
-      return
-    }
-    await model.reload()
   }
 }
