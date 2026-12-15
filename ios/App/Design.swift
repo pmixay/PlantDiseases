@@ -73,7 +73,7 @@ import UIKit
 //  .appButton(.tonal / .outlined / .text / .dangerOutlined / .dangerFilled, fullWidth:)
 //  ButtonLabel(text, icon:)  a button label with Android's 18pt leading icon.
 //  .glassButton(prominent:)  a glass button (floating controls only).
-//  FilterChip(text, selected:, icon:) { }   Material filter chip (chip_bg_color).
+//  FilterChip(text, selected:, icon:, check:) { }   Material filter chip (chip_bg_color).
 //  AssistChip(text, icon:) { }              Material assist / suggestion chip.
 //  StatusPill(text, icon:, status:)         Forum.Pill / Forum.Badge status label.
 //  CountBadge(count:)     the red count on an icon (tv_notifications_badge).

@@ -210,7 +210,7 @@ private struct ProfileSettingsCard: View {
       Text(s.r("theme_setting")).appFont(.bodyMedium).foregroundStyle(ink)
       HStack(spacing: Space.sm) {
         ForEach(ProfileTheme.allCases, id: \.self) { option in
-          FilterChip(label(option), selected: theme == option.rawValue) {
+          FilterChip(label(option), selected: theme == option.rawValue, check: false) {
             theme = option.rawValue
             ProfileTheme.apply()
           }

@@ -314,17 +314,23 @@ struct ForumComposer: View {
       ForumFlow {
         switch model.mode {
         case .update:
-          FilterChip(s.r("forum_kind_recovery"), selected: true) {}
+          FilterChip(s.r("forum_kind_recovery"), selected: true, check: false) {}
         default:
-          FilterChip(s.r("forum_kind_question"), selected: model.draft.kind == "question") {
+          FilterChip(
+            s.r("forum_kind_question"), selected: model.draft.kind == "question", check: false
+          ) {
             model.draft.kind = "question"
           }
           if model.scanMedia != nil {
-            FilterChip(s.r("forum_kind_scan"), selected: model.draft.kind == "scan") {
+            FilterChip(
+              s.r("forum_kind_scan"), selected: model.draft.kind == "scan", check: false
+            ) {
               model.draft.kind = "scan"
             }
           }
-          FilterChip(s.r("forum_kind_tip"), selected: model.draft.kind == "tip") {
+          FilterChip(
+            s.r("forum_kind_tip"), selected: model.draft.kind == "tip", check: false
+          ) {
             model.draft.kind = "tip"
           }
         }

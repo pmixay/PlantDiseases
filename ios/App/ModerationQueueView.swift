@@ -24,7 +24,7 @@ struct ModerationQueueView: View {
         ScrollView(.horizontal, showsIndicators: false) {
           HStack(spacing: Space.sm) {
             ForEach(staff.queues) { queue in
-              FilterChip(title(queue), selected: queue == kind) {
+              FilterChip(title(queue), selected: queue == kind, check: false) {
                 guard queue != kind else { return }
                 kind = queue
                 Task { await load() }

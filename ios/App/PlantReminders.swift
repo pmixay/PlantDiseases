@@ -70,18 +70,6 @@ extension Store {
   }
 }
 
-/// The plant's reminders as Android's ReminderScheduleSheet lists them, on a plant being
-/// edited: the rows, the empty note and "Add reminder". Changes go into the binding; the
-/// screen that owns it saves them.
-struct PlantRemindersSection: View {
-  @EnvironmentObject var s: Store
-  @Binding var plant: Plant
-
-  var body: some View {
-    ReminderList(plant: $plant, saved: { _ in })
-  }
-}
-
 /// Android's ReminderScheduleSheet as an iPhone sheet: the header with the care icon and the
 /// plant's name, the subtitle, the reminder rows and "Add reminder". Every change is saved
 /// at once and the plant's notifications are scheduled again. Present it with `.sheet`.

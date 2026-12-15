@@ -95,7 +95,7 @@ struct PlantDetail: View {
       }
       .presentationDetents([.medium])
     }
-    .sheet(isPresented: $schedule) { PlantCareSchedule(plantID: plantID) }
+    .sheet(isPresented: $schedule) { ReminderScheduleSheet(plantID: plantID) }
     .sheet(item: $logging) { kind in
       PlantLogSheet(plantID: plantID, kind: kind) { text in logged(kind, text) }
     }

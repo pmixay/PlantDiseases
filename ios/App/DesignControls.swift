@@ -167,12 +167,18 @@ struct FilterChip: View {
   let text: String
   let selected: Bool
   var icon: String? = nil
+  /// `app:checkedIconEnabled`: false where Android's chip only changes colour when chosen.
+  var check = true
   let action: () -> Void
 
-  init(_ text: String, selected: Bool, icon: String? = nil, action: @escaping () -> Void) {
+  init(
+    _ text: String, selected: Bool, icon: String? = nil, check: Bool = true,
+    action: @escaping () -> Void
+  ) {
     self.text = text
     self.selected = selected
     self.icon = icon
+    self.check = check
     self.action = action
   }
 
@@ -180,7 +186,7 @@ struct FilterChip: View {
     let shape = RoundedRectangle(cornerRadius: Radius.chip, style: .continuous)
     Button(action: action) {
       HStack(spacing: Space.sm) {
-        if selected {
+        if selected && check {
           Icon("ic_check", size: 18)
         } else if let icon {
           Icon(icon, size: 18)

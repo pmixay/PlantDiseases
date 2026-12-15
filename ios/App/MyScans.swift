@@ -98,7 +98,7 @@ struct MyScansView: View {
   }
 
   private func chip(_ value: MyScansModel.Filter, _ text: String) -> some View {
-    FilterChip(text, selected: filter == value) { filter = value }
+    FilterChip(text, selected: filter == value, check: false) { filter = value }
   }
 
   /// Removes scans from the garden and their photos from the phone.

@@ -6,7 +6,7 @@ import SwiftUI
 /// species row falls back to the bundled list and says so.
 struct Home: View {
   @EnvironmentObject var s: Store
-  @ObservedObject private var activity = CommunityActivity.shared
+  @ObservedObject private var notifications = NotificationsCenter.shared
   @State private var popular: PopularBundle?
   @State private var live = false
   @State private var failed = false
@@ -16,7 +16,7 @@ struct Home: View {
   var body: some View {
     ScrollView {
       VStack(alignment: .leading, spacing: 0) {
-        HomeHeader(unread: activity.unread) { showNotifications = true }
+        HomeHeader(unread: notifications.unread) { showNotifications = true }
         primaryActions.padding(.top, Space.lg).padding(.horizontal, Space.gutter)
         HomeTools().padding(.top, Space.md).padding(.horizontal, Space.gutter)
         speciesSection.padding(.top, Space.xl)

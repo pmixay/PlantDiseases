@@ -153,6 +153,7 @@ struct RootTabs: View {
   @EnvironmentObject var s: Store
   @EnvironmentObject var session: Session
   @ObservedObject private var activity = CommunityActivity.shared
+  @ObservedObject private var notifications = NotificationsCenter.shared
   @Environment(\.scenePhase) private var phase
   static let offerAccountKey = "offerAccountAfterIntro"
 
@@ -161,7 +162,7 @@ struct RootTabs: View {
       Tab(s.r("tab_home"), image: "ic_home", value: 0) {
         NavigationStack { Home() }
       }
-      .badge(activity.unread)
+      .badge(notifications.unread)
       Tab(s.r("tab_community"), image: "ic_community", value: 1) {
         NavigationStack { Community() }
       }
@@ -181,10 +182,10 @@ struct RootTabs: View {
     .task { await offerAccount() }
     // New answers for the member: asked at launch, after sign-in or sign-out and each time
     // the app comes back to the front. There is no push on iPhone.
-    .task(id: session.signedIn) { await activity.refresh(signedIn: session.signedIn) }
+    .task(id: session.signedIn) { await refreshActivity() }
     .onChange(of: phase) { _, now in
       guard now == .active else { return }
-      Task { await activity.refresh(signedIn: session.signedIn) }
+      Task { await refreshActivity() }
     }
     .onChange(of: s.tab) { _, tab in
       if tab == 4 { s.newResult = false }
@@ -193,6 +194,13 @@ struct RootTabs: View {
       NavigationStack { ResultView(scan: scan) }.signInGate()
     }
     .signInGate()
+  }
+
+  /// The Community's unread answers and the notification centre's rows (due care reminders,
+  /// answers, moderators' decisions), which Home's bell and tab badge count.
+  private func refreshActivity() async {
+    await activity.refresh(signedIn: session.signedIn)
+    await notifications.sync(s, signedIn: session.signedIn)
   }
 
   /// Right after the first-launch pages, once: the sign-in sheet, which the person can
@@ -219,8 +227,9 @@ extension Store {
         else { return }
         guard allowed else { throw APIError.unavailable }
         let content = UNMutableNotificationContent()
-        content.title = plant.name
-        content.body = t("Check the soil before watering.", "Перед поливом проверьте почву.")
+        // Android's PlantReminderWorker: "Time to water Ficus!" under the reminder's name.
+        content.title = r("reminder_notif_watering", plant.name)
+        content.body = r("reminder_watering")
         content.sound = .default
         let parts = Calendar.current.dateComponents(
           [.year, .month, .day, .hour, .minute, .second], from: date)
@@ -233,9 +242,7 @@ extension Store {
             g.plants[i].wateringReminder = false
           }
         }
-        message = t(
-          "Watering reminder unavailable. Check notification permissions in Settings.",
-          "Напоминание не создано. Проверьте разрешение на уведомления в настройках.")
+        message = r("reminder_notifications_permission")
       }
     }
   }
