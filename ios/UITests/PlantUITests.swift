@@ -204,3 +204,94 @@ extension PlantUITests {
     screenshot("Sign-in")
   }
 }
+
+extension PlantUITests {
+  /// The screens behind the main ones, each opened and photographed: Home's tools and
+  /// notification centre, the community's filters, search and map, the plant doctor on a
+  /// result, my scans, and the plant page's tabs and reminder sheet. Demo mode: no network
+  /// and no account, so lists are empty and nothing is sent.
+  func testTourMore() {
+    continueAfterFailure = false
+    let app = XCUIApplication()
+    app.launchArguments = ["-UITest", "-AppleLanguages", "(en)", "-AppleLocale", "en_US"]
+    app.launch()
+    func screenshot(_ name: String) {
+      let attachment = XCTAttachment(screenshot: app.screenshot())
+      attachment.name = "More-" + name
+      attachment.lifetime = .keepAlways
+      add(attachment)
+    }
+    func tap(_ element: XCUIElement) {
+      XCTAssertTrue(element.waitForExistence(timeout: 10), element.description)
+      element.tap()
+    }
+    func back() { tap(app.navigationBars.buttons.firstMatch) }
+    func seen(_ id: String) {
+      XCTAssertTrue(app.descendants(matching: .any)[id].firstMatch.waitForExistence(timeout: 8), id)
+    }
+
+    tap(app.buttons["notifications"])
+    seen("notificationsEmpty")
+    screenshot("Notifications")
+    back()
+    tap(app.buttons["waterCalculator"])
+    seen("waterAmount")
+    screenshot("Water-calculator")
+    back()
+    tap(app.buttons["lightMeter"])
+    seen("lightLux")
+    screenshot("Light-meter")
+    back()
+
+    tap(app.tabBars.buttons["Community"])
+    tap(app.buttons["forumFilters"])
+    seen("forumFiltersApply")
+    screenshot("Community-filters")
+    tap(app.buttons["sheetClose"])
+    tap(app.buttons["forumSearch"])
+    seen("forumSearchField")
+    screenshot("Community-search")
+    back()
+    tap(app.buttons["communityMore"])
+    tap(app.buttons["Community map"])
+    XCTAssertTrue(app.navigationBars["Community map"].waitForExistence(timeout: 8))
+    screenshot("Community-map")
+    back()
+
+    tap(app.tabBars.buttons["Scan"])
+    tap(app.buttons["demoScan"])
+    seen("verdict")
+    tap(app.buttons["askDoctor"])
+    seen("doctorInput")
+    screenshot("Doctor")
+    tap(app.buttons["doctorClose"])
+    tap(app.buttons["assign"])
+    let name = app.textFields["plantName"]
+    tap(name)
+    let suggested = (name.value as? String) ?? ""
+    name.typeText(String(repeating: XCUIKeyboardKey.delete.rawValue, count: suggested.count))
+    name.typeText("Aloe\n")
+    tap(app.buttons["savePlant"])
+    tap(app.buttons["done"])
+
+    tap(app.tabBars.buttons["Profile"])
+    tap(app.buttons["profileMyScans"])
+    XCTAssertTrue(app.navigationBars["My scans"].waitForExistence(timeout: 8))
+    screenshot("My-scans")
+    back()
+
+    tap(app.tabBars.buttons["Garden"])
+    tap(app.descendants(matching: .any)["room.unassigned"].firstMatch)
+    tap(app.descendants(matching: .any)["plant.Aloe"].firstMatch)
+    tap(app.buttons["Care"].firstMatch)
+    screenshot("Plant-tab-care")
+    tap(app.buttons["History"].firstMatch)
+    screenshot("Plant-tab-history")
+    tap(app.buttons["Gallery"].firstMatch)
+    screenshot("Plant-tab-gallery")
+    tap(app.buttons["plantMore"])
+    tap(app.buttons["Reminders"].firstMatch)
+    seen("reminderAdd")
+    screenshot("Reminders")
+  }
+}
