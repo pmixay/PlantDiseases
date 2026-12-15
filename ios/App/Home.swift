@@ -139,8 +139,8 @@ struct Home: View {
   }
 }
 
-/// The top of Home: the page title with the bell (its count of unread notifications), the
-/// greeting of the hour and the subtitle.
+/// The top of Home: the page title with the bell (its count of unread notifications) and
+/// the greeting of the hour.
 struct HomeHeader: View {
   @EnvironmentObject var s: Store
   let unread: Int
@@ -158,8 +158,6 @@ struct HomeHeader: View {
       Text(greeting).appFont(size: TextSize.headline, weight: .medium).foregroundStyle(ink)
         .padding(.top, Space.xs).padding(.horizontal, Space.gutter)
         .accessibilityIdentifier("homeGreeting")
-      Text(s.r("home_subtitle")).appFont(.body).foregroundStyle(ink)
-        .padding(.top, Space.xxs).padding(.horizontal, Space.gutter)
     }
   }
 

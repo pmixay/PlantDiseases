@@ -91,7 +91,7 @@ struct Profile: View {
       introSeen = false
       s.tab = 0
     } label: {
-      LinkRow(icon: "ic_rotate", title: s.r("replay_guidance_title"), subtitle: s.r("replay_guidance_subtitle"))
+      LinkRow(icon: "ic_rotate", title: s.r("replay_guidance_title"))
     }
     .buttonStyle(.plain)
     .padding(.top, Space.md)
@@ -99,7 +99,7 @@ struct Profile: View {
     Button {
       privacy = true
     } label: {
-      LinkRow(icon: "ic_shield_check", title: s.r("privacy_policy_title"), subtitle: s.r("privacy_policy_subtitle"))
+      LinkRow(icon: "ic_shield_check", title: s.r("privacy_policy_title"))
     }
     .buttonStyle(.plain)
     .padding(.top, Space.md)
@@ -339,9 +339,6 @@ private struct ProfileStatsSection: View {
         Text(s.r("no_scans_yet")).appFont(.headline).foregroundStyle(ink)
           .multilineTextAlignment(.center)
           .padding(.top, Space.lg)
-        Text(s.r("start_scanning_hint")).appFont(.body).foregroundStyle(ink)
-          .multilineTextAlignment(.center)
-          .padding(.top, Space.sm)
         Button {
           s.tab = 2
         } label: {

@@ -260,12 +260,13 @@ struct ResultView: View {
   private func advisoryView(_ advisory: ResultState.Advisory) -> some View {
     VStack(alignment: .leading, spacing: Space.xs) {
       HStack(spacing: Space.sm) {
-        Icon("ic_warning", size: 18, tinted: true).foregroundStyle(tone("warning_amber"))
+        // In ink, as on Android: the card keeps its verdict colour under the advice.
+        Icon("ic_warning", size: 20, tinted: true).foregroundStyle(ink)
         Text(
           advisory == .veryLow
             ? s.r("warning_very_low_confidence_title") : s.r("warning_low_confidence_title")
         )
-        .appFont(.bodyMedium).foregroundStyle(tone("warning_amber"))
+        .appFont(.bodyMedium).foregroundStyle(ink)
       }
       Text(s.r("inline_confidence_retake")).appFont(.bodySmall).foregroundStyle(ink)
     }
@@ -284,7 +285,7 @@ struct ResultView: View {
             Icon("ic_scan", size: 18, tinted: true)
             Text(s.r("frontier_recheck")).appFont(.bodyMedium)
           }
-          .foregroundStyle(s.frontier ? tone("warning_amber") : tone("guest_locked"))
+          .foregroundStyle(s.frontier ? ink : tone("guest_locked"))
           .frame(minHeight: 48)
           .contentShape(Rectangle())
         }

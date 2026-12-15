@@ -3,7 +3,7 @@ import UIKit
 
 /// First launch, as Android's `OnboardingActivity`: the nine-second product preview
 /// (`activity_onboarding_intro.xml`, shown until it has been seen once), then the privacy
-/// page (`activity_onboarding.xml`) with "Start using the app". Demo mode skips it unless
+/// page (`activity_onboarding.xml`) with "Agree and start". Demo mode skips it unless
 /// a UI test asks for it (`-FirstLaunch`), and then keeps nothing.
 struct Onboarding: View {
   @EnvironmentObject var s: Store
@@ -294,8 +294,9 @@ struct IntroArtwork: View {
   }
 }
 
-/// The privacy page (`activity_onboarding.xml`): the leaf badge, the welcome title, the
-/// rows on how photos are handled, the privacy policy link and "Start using the app".
+/// The privacy page (`activity_onboarding.xml`): the leaf badge, the title, the rows on
+/// how photos are handled, the privacy policy link, the agreement line and "Agree and
+/// start". Android's model-training row is left out: this app sends no photo for training.
 struct OnboardingDisclosure: View {
   @EnvironmentObject var s: Store
   let finish: () -> Void
@@ -325,6 +326,9 @@ struct OnboardingDisclosure: View {
         .buttonStyle(.plain)
         .accessibilityIdentifier("privacyPolicy")
         .padding(.top, Space.lg)
+        Text(s.r("onboarding_agree_note")).appFont(size: TextSize.bodySmall, weight: .bold)
+          .foregroundStyle(ink).multilineTextAlignment(.center)
+          .padding(.top, Space.md)
       }
       .padding(.horizontal, Space.xl2).padding(.top, Space.xl3).padding(.bottom, Space.lg)
       .frame(maxWidth: .infinity)
