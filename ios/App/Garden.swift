@@ -145,137 +145,154 @@ struct CalendarLink: View {
   }
 }
 
-/// The Garden tab: plants by room with what is due, search once the list is long.
+/// The Garden tab (GardenFragment, fragment_garden.xml): the plain header with the search
+/// action and the summary, the care calendar and "Add room" pair, the "Do today" card, the
+/// search field when it is open, the room cards with the unassigned bucket last, the empty
+/// state of a garden with nothing in it, and the "Add plant" button floating above.
 struct GardenView: View {
   @EnvironmentObject var s: Store
+  @State private var searching = false
   @State private var query = ""
-  static let searchFrom = 8
+  @State private var adding = false
+  @State private var addingRoom = false
+  @State private var renaming: String?
+  @State private var deleting: String?
 
-  var plants: [Plant] { query.isEmpty ? s.garden.plants : s.garden.plants(matching: query) }
+  /// Rooms or plants: the empty state shows only for a garden with neither.
+  var hasContent: Bool { !s.garden.plants.isEmpty || !s.garden.roomNames.isEmpty }
 
   var body: some View {
-    Group {
-      if s.garden.plants.isEmpty {
-        empty
-      } else {
-        list
-      }
-    }
-    .navigationTitle(s.t("My Garden", "Мой сад"))
-    .modifier(LongListSearch(enabled: s.garden.plants.count >= Self.searchFrom, text: $query))
-  }
-
-  var empty: some View {
-    // Not `ContentUnavailableView`: it draws its description grey.
-    VStack(spacing: 12) {
-      Image(systemName: "leaf").font(.system(size: 44)).foregroundStyle(leaf)
-      Text(s.t("Your garden is ready", "Ваш сад готов")).font(.title3.bold())
-      Text(
-        s.t(
-          "Add your first plant to keep scans, care notes and watering history together.",
-          "Добавьте первое растение, чтобы хранить сканы, заметки и полив вместе.")
-      ).multilineTextAlignment(.center)
-      NavigationLink {
-        PlantEditor(plant: Plant(name: ""))
-      } label: {
-        Text(s.t("Add your first plant", "Добавить первое растение")).padding(.horizontal, 8)
-      }
-      .glassButton(prominent: true).controlSize(.large).padding(.top, 8)
-      .accessibilityIdentifier("addPlant")
-    }
-    .padding(28).frame(maxWidth: .infinity, maxHeight: .infinity)
-  }
-
-  var list: some View {
-    List {
-      summary
-      CalendarLink()
-      HomeCare()
-      if plants.isEmpty {
-        StateNote(
-          icon: "magnifyingglass",
-          text: s.t("No plants match \"\(query)\".", "Нет растений по запросу \"\(query)\"."))
-          .listRowBackground(Color.clear)
-      }
-      ForEach(Garden.groups(plants)) { group in
-        Section(group.room.isEmpty ? s.t("Unassigned", "Без комнаты") : group.room) {
-          ForEach(group.plantIDs, id: \.self) { id in
-            if let plant = s.garden.plant(id) { GardenRow(plant: plant) }
+    ScrollView {
+      VStack(alignment: .leading, spacing: 0) {
+        PageHeader(s.r("garden_title"), subtitle: hasContent ? summary : nil) {
+          HeaderIconButton(icon: "ic_search", label: s.r("garden_search_hint")) {
+            searching.toggle()
+            if !searching { query = "" }
+          }
+          .accessibilityIdentifier("gardenSearchToggle")
+        }
+        VStack(alignment: .leading, spacing: 0) {
+          if hasContent {
+            actions.padding(.top, Space.lg)
+          }
+          if !s.garden.plants.isEmpty {
+            GardenDoTodayCard().padding(.top, Space.lg)
+          }
+          if searching {
+            SearchField(text: $query, prompt: s.r("garden_search_hint"), identifier: "gardenSearch")
+              .padding(.top, Space.md)
+          }
+          if hasContent {
+            rooms.padding(.top, Space.lg)
+          } else {
+            empty.padding(.top, Space.xl2)
           }
         }
+        .padding(.horizontal, Space.gutter)
       }
-      NavigationLink {
-        PlantEditor(plant: Plant(name: ""))
-      } label: {
-        Label(s.t("Add plant", "Добавить растение"), systemImage: "plus")
-      }.accessibilityIdentifier("addPlant")
+      .padding(.bottom, 96)
     }
-  }
-
-  var summary: some View {
-    let plants = CareText.plants(s.garden.plants.count, russian: s.russian)
-    let scans = CareText.scans(s.garden.scans.count, russian: s.russian)
-    return Text(plants + ", " + scans).font(.subheadline).listRowBackground(Color.clear)
-  }
-}
-
-/// `.searchable` only when the list is long enough to need it.
-struct LongListSearch: ViewModifier {
-  let enabled: Bool
-  @Binding var text: String
-  @EnvironmentObject var s: Store
-  func body(content: Content) -> some View {
-    if enabled {
-      content.searchable(
-        text: $text, prompt: s.t("Search plants", "Поиск растений"))
-    } else {
-      content
-    }
-  }
-}
-
-struct GardenRow: View {
-  @EnvironmentObject var s: Store
-  let plant: Plant
-
-  var body: some View {
-    NavigationLink {
-      PlantDetail(plantID: plant.id)
-    } label: {
-      HStack(spacing: 12) {
-        thumb
-        VStack(alignment: .leading, spacing: 2) {
-          Text(plant.name).bold()
-          if !plant.species.isEmpty { Text(plant.species).font(.caption.bold()) }
-          if let line = next { Text(line).font(.caption.bold()) }
+    .tabPage()
+    .overlay(alignment: .bottomTrailing) {
+      if hasContent {
+        FloatingButton(icon: "ic_garden", label: s.r("add_plant"), identifier: "addPlant") {
+          adding = true
         }
-        Spacer()
-        if let score = s.garden.health(plant.id).score { Chip(text: "\(score)%", icon: "heart") }
+        .padding(.trailing, Space.lg).padding(.bottom, Space.xl)
       }
     }
-    .accessibilityIdentifier("plant." + plant.name)
-    .swipeActions(edge: .leading) {
-      Button {
-        if s.update({ $0.markWatered(plant.id) }) { s.scheduleCare(plant.id) }
+    .sheet(isPresented: $adding) {
+      NavigationStack { PlantEditor(plant: Plant(name: ""), sheet: true) }
+    }
+    .sheet(isPresented: $addingRoom) { RoomNameSheet(existing: nil) }
+    .sheet(item: renamingItem) { item in RoomNameSheet(existing: item.name) }
+    .modifier(RoomDeleteConfirm(room: $deleting))
+  }
+
+  var renamingItem: Binding<GardenRoomName?> {
+    Binding(
+      get: { renaming.map { GardenRoomName(name: $0) } },
+      set: { renaming = $0?.name })
+  }
+
+  /// "2 rooms, 3 plants watched with 5 scans".
+  var summary: String {
+    let rooms = s.garden.roomNames.count
+    let plants = s.garden.plants.count
+    let scans = s.garden.scans.filter { $0.plantID != nil }.count
+    return s.r(
+      "garden_subtitle_combined", s.rq("room_count", rooms),
+      s.rq("garden_summary", plants, plants, s.rq("scan_count", scans)))
+  }
+
+  /// The care calendar and "Add room", paired at a fixed place under the header.
+  var actions: some View {
+    HStack(spacing: Space.sm) {
+      NavigationLink {
+        CalendarView()
       } label: {
-        Label(s.t("Watered", "Полито"), systemImage: "drop")
-      }.tint(leaf)
+        ButtonLabel(s.r("garden_care_calendar"), icon: "ic_calendar")
+      }
+      .appButton(.outlined, fullWidth: true)
+      .accessibilityIdentifier("calendar")
+      Button {
+        addingRoom = true
+      } label: {
+        ButtonLabel(s.r("room_add"), icon: "ic_add")
+      }
+      .appButton(.outlined, fullWidth: true)
+      .accessibilityIdentifier("addRoom")
     }
   }
 
-  @ViewBuilder var thumb: some View {
-    if let scan = s.garden.scans(of: plant.id).first, let image = s.image(scan) {
-      Image(uiImage: image).resizable().scaledToFill().frame(width: 48, height: 48)
-        .clipShape(RoundedRectangle(cornerRadius: 12))
+  @ViewBuilder var rooms: some View {
+    let cards = s.garden.roomCards(matching: searching ? query : "")
+    let needle = searching ? query.trimmingCharacters(in: .whitespacesAndNewlines) : ""
+    if cards.isEmpty && !needle.isEmpty {
+      Text(s.r("garden_search_empty", needle)).appFont(.body).foregroundStyle(ink)
+        .multilineTextAlignment(.center).frame(maxWidth: .infinity)
+        .padding(.horizontal, Space.sm).padding(.vertical, Space.xl2)
     } else {
-      Image(systemName: "leaf.fill").foregroundStyle(leaf).frame(width: 48, height: 48)
-        .background(soft, in: Circle())
+      VStack(alignment: .leading, spacing: Space.md) {
+        if s.garden.roomNames.isEmpty && needle.isEmpty {
+          // Plants but no rooms yet: a nudge, not an error.
+          Text(s.r("room_why_hint")).appFont(.bodySmall).foregroundStyle(ink)
+            .padding(.horizontal, Space.xs)
+        }
+        ForEach(cards) { card in roomCard(card) }
+      }
     }
   }
 
-  var next: String? {
-    guard let item = plant.nextCare() else { return nil }
-    let title = ReminderPresets.preset(forType: item.type).label(ru: s.russian)
-    return CareText.due(title, days: item.days, russian: s.russian)
+  func roomCard(_ card: GardenRoomSummary) -> some View {
+    NavigationLink {
+      RoomDetailView(room: card.name)
+    } label: {
+      GardenRoomCard(room: card)
+    }
+    .buttonStyle(.plain)
+    .accessibilityIdentifier(card.name.map { "room." + $0 } ?? "room.unassigned")
+    .contextMenu {
+      if let name = card.name {
+        Button(s.r("room_rename")) { renaming = name }
+        Button(s.r("room_delete"), role: .destructive) { deleting = name }
+      }
+    }
   }
+
+  /// garden_empty_state: the picture, the title and hint, "Add your first plant" and the
+  /// "Add room" text button.
+  var empty: some View {
+    EmptyState(
+      illustration: "illustration_empty_garden", title: s.r("empty_garden_title"),
+      text: s.r("empty_garden_hint"), action: s.r("empty_garden_cta_add"), actionIcon: "ic_garden",
+      actionIdentifier: "addPlant", run: { adding = true }, secondary: s.r("room_add"),
+      secondaryIcon: "ic_add", runSecondary: { addingRoom = true })
+  }
+}
+
+/// A room name as a sheet item.
+struct GardenRoomName: Identifiable {
+  let name: String
+  var id: String { name }
 }

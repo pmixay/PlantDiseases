@@ -288,3 +288,98 @@ struct PlantProgression: Decodable, Equatable {
   var history_length: Int?
   var alert: Bool?
 }
+
+// MARK: Cure plan and treatment start
+
+/// CarePlanCardView.lightTierLabel: the light tier of a care plan. Anything the app does not
+/// know reads as bright indirect light.
+enum PlantLightTier: Equatable {
+  case low, medium, direct, bright
+
+  init(_ tier: String?) {
+    switch tier {
+    case "low_light", "low": self = .low
+    case "medium_light", "medium": self = .medium
+    case "direct_sun", "direct": self = .direct
+    default: self = .bright
+    }
+  }
+}
+
+extension PlantDetailRules {
+  /// The treatment the scan itself carried (storedTreatment): the language asked for first,
+  /// the other one when that is empty.
+  static func storedTreatment(_ result: Diagnosis, russian: Bool) -> [String] {
+    let first = (russian ? result.treatment_ru : result.treatment) ?? []
+    let clean = first.map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }.filter { !$0.isEmpty }
+    if !clean.isEmpty { return clean }
+    let other = (russian ? result.treatment : result.treatment_ru) ?? []
+    return other.map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }.filter { !$0.isEmpty }
+  }
+
+  /// Whether a scan diagnosed a disease (isHealthyVerdict and isAbstainedScan are false).
+  static func diagnosesDisease(_ result: Diagnosis) -> Bool {
+    guard result.canAssign, let key = result.class_name, !key.isEmpty else { return false }
+    if result.is_healthy == true || key == "healthy" || key == "not_a_plant" { return false }
+    return true
+  }
+
+  /// The treatment course a cure plan starts (CareRepository.ensureTreatmentPlanForScan):
+  /// the served actions, or the scan's own when the server sent none, three days apart, and
+  /// the served checkpoints.
+  static func treatment(
+    served: ScanCarePlan?, stored: [String], source: UUID, started: Date = Date(),
+    calendar: Calendar = .current
+  ) -> Treatment? {
+    let actions = (served?.treatment ?? []).filter {
+      !$0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+    }
+    let checkpoints = (served?.checkpoints ?? []).compactMap { point -> Plan.Checkpoint? in
+      guard let day = point.day, let check = point.check else { return nil }
+      return Plan.Checkpoint(day: day, check: check)
+    }
+    let plan = Plan(
+      checkpoints: checkpoints, key_action: served?.key_action, light_tier: served?.light_tier,
+      humidity_target: served?.humidity_target, treatment: actions.isEmpty ? stored : actions,
+      follow_up_days: served?.follow_up_days, watering_days: nil)
+    return Treatment(plan, source: source, started: started, calendar: calendar)
+  }
+}
+
+extension Garden {
+  /// The newest scan that is a reading (accepted, not abstained): the cure plan's source.
+  func latestReading(of plantID: UUID) -> Scan? { acceptedScans(of: plantID).first }
+
+  /// maybeStartTreatmentPlan's three guards: the scan diagnosed a disease, it is still the
+  /// plant's newest scan, no course was ever started from it, and an open course for the
+  /// same disease is kept rather than restarted.
+  func shouldStartTreatment(for plantID: UUID, from scan: Scan) -> Bool {
+    guard PlantDetailRules.diagnosesDisease(scan.result),
+      scans(of: plantID).first?.id == scan.id, let plant = plant(plantID)
+    else { return false }
+    guard let course = plant.treatment else { return true }
+    if course.source == scan.id { return false }
+    if course.active,
+      let earlier = scans.first(where: { $0.id == course.source }),
+      earlier.result.class_name == scan.result.class_name
+    {
+      return false
+    }
+    return true
+  }
+
+  /// Starts `course` on the plant when the guards still hold (the garden may have changed
+  /// while the care plan loaded).
+  mutating func startTreatment(_ course: Treatment, for plantID: UUID, from scan: Scan) -> Bool {
+    guard shouldStartTreatment(for: plantID, from: scan),
+      let i = plants.firstIndex(where: { $0.id == plantID })
+    else { return false }
+    plants[i].treatment = course
+    return true
+  }
+
+  /// The header's "Waterings" count: watering entries of the journal.
+  func wateringCount(of plantID: UUID) -> Int {
+    (plant(plantID)?.journal ?? []).filter { $0.kind == .watering }.count
+  }
+}

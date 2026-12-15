@@ -158,6 +158,48 @@ final class GardenRoomsTests: XCTestCase {
     XCTAssertEqual(answer.history_length, 3)
   }
 
+  func testCurePlanStartsOneCourseFromTheNewestDiseaseScan() throws {
+    var garden = Garden()
+    let plant = Plant(name: "Ivy")
+    garden.plants = [plant]
+    let old = Scan(date: Date(timeIntervalSince1970: 0), plantID: plant.id, result: Self.result("leaf_spot"))
+    let newer = Scan(
+      date: Date(timeIntervalSince1970: 100), plantID: plant.id, result: Self.result("powdery_mildew"))
+    garden.scans = [old, newer]
+    XCTAssertEqual(garden.latestReading(of: plant.id)?.id, newer.id)
+    XCTAssertFalse(garden.shouldStartTreatment(for: plant.id, from: old))
+    let served = try JSONDecoder().decode(
+      ScanCarePlan.self,
+      from: Data(#"{"treatment":["Remove leaves"," "],"checkpoints":[{"day":7,"check":"Look"}]}"#.utf8))
+    let course = try XCTUnwrap(
+      PlantDetailRules.treatment(served: served, stored: ["Stored"], source: newer.id))
+    XCTAssertEqual(course.steps.map(\.text), ["Remove leaves", "Look"])
+    XCTAssertTrue(garden.startTreatment(course, for: plant.id, from: newer))
+    // Never twice from the same scan, even once the course is finished.
+    XCTAssertFalse(garden.shouldStartTreatment(for: plant.id, from: newer))
+    let fallback = PlantDetailRules.treatment(served: nil, stored: ["Stored"], source: old.id)
+    XCTAssertEqual(fallback?.steps.map(\.text), ["Stored"])
+    XCTAssertNil(PlantDetailRules.treatment(served: nil, stored: [], source: old.id))
+    let healthy = Scan(date: Date(timeIntervalSince1970: 200), plantID: plant.id, result: Self.result("healthy"))
+    garden.scans.append(healthy)
+    XCTAssertFalse(garden.shouldStartTreatment(for: plant.id, from: healthy))
+  }
+
+  func testCurePlanSmallRules() throws {
+    XCTAssertEqual(PlantLightTier("low_light"), .low)
+    XCTAssertEqual(PlantLightTier("direct_sun"), .direct)
+    XCTAssertEqual(PlantLightTier(nil), .bright)
+    let result = try JSONDecoder().decode(
+      Diagnosis.self, from: Data(#"{"class_name":"x","treatment":["A"],"treatment_ru":[" "]}"#.utf8))
+    XCTAssertEqual(PlantDetailRules.storedTreatment(result, russian: true), ["A"])
+    var garden = Garden()
+    let plant = Plant(name: "A")
+    garden.plants = [plant]
+    garden.addJournal(.watering, text: nil, to: plant.id)
+    garden.addJournal(.note, text: "Hi", to: plant.id)
+    XCTAssertEqual(garden.wateringCount(of: plant.id), 1)
+  }
+
   static func result(_ key: String) -> Diagnosis {
     // swiftlint:disable:next force_try
     try! JSONDecoder().decode(
