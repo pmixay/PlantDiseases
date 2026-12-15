@@ -6,4 +6,6 @@ DerivedData/
 *.xcresult/
 Pods/
 App/AndroidContent.json
+App/AndroidStrings.json
+App/Android.xcassets/
 artifacts/

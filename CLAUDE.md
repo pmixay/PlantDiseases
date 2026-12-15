@@ -153,6 +153,9 @@ swiftc -frontend -parse ios/App/*.swift  # syntax only: SwiftUI cannot be type-c
 - `ios/android_content.py` generates `App/AndroidContent.json` from Android, account and
   server sources (questionnaire, offline care cards, plan prices and limits): change the
   source, not a copy in Swift. A new input also goes into the workflow's path list.
+  `ios/android_resources.py` does the same for Android's own resources: texts, vector icons
+  and colours reach the screens by their Android names (`s.r`, `Icon`, `tone`), so a text
+  Android has is never retyped in Swift.
 - The typography rules below apply to the Swift sources too
   (`ios/Tests/PlantCoreTests/TextStyleTests.swift`).
 - UI tests run in demo mode (`-UITest`, debug builds): no network, no Keychain, a separate

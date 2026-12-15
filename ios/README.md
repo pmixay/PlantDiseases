@@ -18,6 +18,7 @@ service under `/id/v1/`). Nothing here has been run on a physical iPhone yet: se
 | `UITests/` | XCUITest on the simulator, in demo mode: no network, no account, a separate garden. |
 | `project.yml` | The XcodeGen spec. The Xcode project is generated, never committed. |
 | `android_content.py` | Writes `App/AndroidContent.json` at generation: the symptom questionnaire, labels and offline care cards from the Android sources, and the plans screen's prices and daily limits from the account service's catalogue and quota policy. |
+| `android_resources.py` | Writes `App/AndroidStrings.json` and `App/Android.xcassets` at generation: every string, plural and string array of Android's `values/` and `values-ru/`, every colour with its night value, and every `<vector>` drawable as an SVG image set. |
 
 ## Build
 
@@ -26,14 +27,14 @@ On a Mac with Xcode 27 (the iOS 27 SDK; Liquid Glass needs the iOS 26 SDK or lat
 ```sh
 brew install xcodegen
 cd ios
-./generate.sh        # AndroidContent.json and PlantDiseases.xcodeproj
+./generate.sh        # the generated Android files and PlantDiseases.xcodeproj
 ./simulator.sh       # portable tests, then the UI tests on an iPhone simulator
 ./package.sh         # artifacts/PlantDiseases-unsigned.ipa for a real iPhone
 ```
 
 For interactive use run `./generate.sh`, open `PlantDiseases.xcodeproj` and choose the
 PlantDiseases scheme. Regenerate after adding a source file or changing anything
-`android_content.py` reads.
+`android_content.py` or `android_resources.py` reads.
 
 On Linux or macOS, `swift test --package-path ios` from the repository root runs the
 `PlantCore` tests with Swift 6 and Python 3. SwiftUI, the camera, MapKit and the model
@@ -43,6 +44,37 @@ The one third-party dependency is Google's on-device runtime,
 [LiteRT](https://github.com/google-ai-edge/LiteRT-Swift) 2.4.1, as a Swift package (its
 `TensorFlowLite` product). It ships arm64 slices only, so the simulator needs an Apple
 silicon Mac. The Aqua model itself is never bundled: the app downloads it on request.
+
+## Android resources
+
+The screens take their texts, icons and colours from Android's own resource files, by their
+Android names. `android_resources.py` reads every XML file in `values/` and `values-ru/`
+(strings, plurals, string arrays and colours, with `values-night/` for the dark colours) and
+the vector drawables in `drawable/` and `drawable-night/`. It applies aapt's text rules
+(quotes, whitespace, escapes, `@string/` references, inline markup dropped), falls back to the
+English text where Russian has none (the strings marked `translatable="false"`), and converts
+each vector drawable to SVG. Shapes, selectors, layer lists and animated vectors are left out:
+`Design.swift` redraws those. A one-ink icon becomes a template image that follows the
+foreground style; a picture with several colours (flags, plan badges, illustrations) keeps its
+own, with a dark variant where Android has one. Anything it cannot convert stops the run and
+names the resource.
+
+In Swift, with `s` the `Store`:
+
+```swift
+s.r("garden_empty_title")        // getString, with format arguments after the name
+s.rq("plants_count", n)          // getQuantityString, the count is the argument by default
+s.ra("weekday_initials")         // getStringArray
+Icon("ic_leaf", size: 20)        // a vector drawable, 24 points by default
+tone("primary")                  // a colour, light or night
+```
+
+A text that Android has is never retyped in Swift: use `s.r`. `s.t(en, ru)` is for the rare
+text that exists only on the iPhone. Pass names as string literals: `AndroidResourceNamesTests`
+scans `App/*.swift` and fails on a name that Android does not have or that is the wrong kind
+(a string used as a plural, an icon that is not a vector drawable). `AndroidStrings` in
+`Sources/PlantCore` holds the lookups and the `java.util.Formatter` subset the strings use
+(`%s`, `%d`, `%1$s`, `%02d`, `%%`), and the plural rules for English and Russian.
 
 ## Install on your own iPhone
 

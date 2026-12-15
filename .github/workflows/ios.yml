@@ -32,8 +32,10 @@ jobs:
         if: github.event_name == 'push'
         with:
           # ios/android_content.py reads the Android, account and server files below at
-          # project generation, so a change to one of them changes the app. The Gradle file
-          # names the Yandex library whose redirect the iPhone sign-in borrows (a core test).
+          # project generation, and ios/android_resources.py reads every values file (texts
+          # and colours) and every vector drawable, so a change to one of them changes the
+          # app. The Gradle file names the Yandex library whose redirect the iPhone sign-in
+          # borrows (a core test).
           filters: |
             ios:
               - 'ios/**'
@@ -42,7 +44,9 @@ jobs:
               - 'android/app/src/main/**/OfflineScanContent.kt'
               - 'android/app/src/main/**/SymptomCheckerActivity.kt'
               - 'android/app/src/main/**/billing/ProUi.kt'
-              - 'android/app/src/main/res/values*/strings.xml'
+              - 'android/app/src/main/res/values*/*.xml'
+              - 'android/app/src/main/res/drawable/*.xml'
+              - 'android/app/src/main/res/drawable-night/*.xml'
               - 'android/app/src/main/assets/community_rules.html'
               - 'account-server/app/billing/subscription_catalog.properties'
               - 'account-server/app/services/entitlements.py'
