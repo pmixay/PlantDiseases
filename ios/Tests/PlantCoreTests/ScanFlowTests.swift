@@ -246,6 +246,11 @@ final class ScanFlowTests: XCTestCase {
     XCTAssertEqual(FeedbackFlow.outcome(APIError.server(409, "feedback_receipt_used")), .finished)
     XCTAssertEqual(FeedbackFlow.outcome(APIError.server(503, "privacy_screen_unavailable")), .unavailable)
     XCTAssertEqual(FeedbackFlow.outcome(APIError.server(500, nil)), .retry)
+    // A refused photo does not use the receipt: the label is sent again without it.
+    XCTAssertTrue(FeedbackFlow.photoRefused(APIError.server(422, "unsafe_training_image")))
+    XCTAssertTrue(FeedbackFlow.photoRefused(APIError.server(503, "privacy_screen_unavailable")))
+    XCTAssertFalse(FeedbackFlow.photoRefused(APIError.server(422, "feedback_receipt_invalid")))
+    XCTAssertFalse(FeedbackFlow.photoRefused(APIError.server(409, "feedback_receipt_used")))
     let known = Set(Diagnosis.labels + FeedbackFlow.outOfHead)
     XCTAssertTrue(FeedbackFlow.choices.allSatisfy { known.contains($0) })
   }

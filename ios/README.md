@@ -114,8 +114,11 @@ plant, the care calendar and the language switch. They use no network and no acc
 
 ## Not checked on a device
 
-The macOS job proves that the app compiles and that the demo-mode UI tests pass on a
-simulator. It proves nothing about the following, which need a signed build on a phone:
+The macOS job proves that the app compiles (the Yandex ID variant included) and that the
+demo-mode UI tests pass on a simulator; its `iPhone-test-results` artifact holds a
+screenshot of every main screen. It proves nothing about the following, which need a
+signed build on a phone (what was checked by hand without one is dated in
+`docs/ROADMAP.md`):
 
 - every screen that talks to the live services: sign-in and registration, token renewal,
   account deletion, community writes, sharing a scan, the map and its location prompt;

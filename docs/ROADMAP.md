@@ -207,6 +207,15 @@ When 2.7.5's successor ships, refresh the README status section and
       community post and a shared scan, the map's location prompt, notifications,
       Aqua on the LiteRT runtime against the Android build on the same photos, and
       the layout with large text. Fix what it shows before anything else on iPhone.
+      Checked by hand off a phone on 2026-12-15, with scratch harnesses that are not in
+      the repository: the app's account engine ran register, code, nickname, relaunch
+      with token rotation, logout, sign-in, password reset and deletion against the
+      account service's test application; every scan and community request the app
+      builds was accepted by the app API's test client and every answer decoded with
+      the app's models; the public production reads (capabilities, feed, a thread,
+      spaces, map, heatmap, a helper profile, the Aqua manifest and its digests)
+      decoded too. Nothing keeps the Swift models in step with the server after that:
+      `tests/app_contract.py` reads only the Kotlin DTOs.
 - [ ] ★ **Yandex ID on iPhone.** The code is there behind the build flag
       `YANDEX_SIGN_IN` (web sign-in with PKCE, then the same `auth/yandex/exchange`).
       It needs the redirect URI `plantdiseases://oauth/yandex` registered on the

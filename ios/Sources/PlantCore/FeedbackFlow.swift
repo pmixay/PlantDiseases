@@ -65,5 +65,14 @@ enum FeedbackFlow {
     }
   }
 
+  /// The server would not take the photo of a correction: it found no leaf crop it may keep,
+  /// or its privacy screen is down. It refuses before it uses the receipt, so the label can
+  /// still be sent without the photo.
+  static func photoRefused(_ error: Error) -> Bool {
+    guard case APIError.server(let status, let code) = error else { return false }
+    return (status == 422 && code == "unsafe_training_image")
+      || (status == 503 && code == "privacy_screen_unavailable")
+  }
+
   static let storageKey = "feedbackSent."
 }

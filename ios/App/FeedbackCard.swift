@@ -69,11 +69,19 @@ struct FeedbackCard: View {
       defer { sending = false }
       do {
         if image, let jpeg = try? Data(contentsOf: s.photo(scan)) {
-          let reply: FeedbackReply = try await API.fetch(
-            ScanRequests.feedbackImage(
-              receipt: receipt, correct: correct, correctedClass: corrected, reason: reason,
-              image: jpeg))
-          note = reply.stored_image == true ? FeedbackFlow.thanksPhoto : FeedbackFlow.thanks
+          do {
+            let reply: FeedbackReply = try await API.fetch(
+              ScanRequests.feedbackImage(
+                receipt: receipt, correct: correct, correctedClass: corrected, reason: reason,
+                image: jpeg))
+            note = reply.stored_image == true ? FeedbackFlow.thanksPhoto : FeedbackFlow.thanks
+          } catch where FeedbackFlow.photoRefused(error) {
+            // The photo was not accepted, the answer still counts: send the label alone.
+            _ = try await API.send(
+              ScanRequests.feedback(
+                receipt: receipt, correct: correct, correctedClass: corrected, reason: reason))
+            note = FeedbackFlow.thanks
+          }
         } else {
           _ = try await API.send(
             ScanRequests.feedback(
