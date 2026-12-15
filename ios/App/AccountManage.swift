@@ -477,9 +477,11 @@ struct AccountAvatarPicker: View {
   @State private var busy = false
 
   var body: some View {
+    // Read here: the picker builds its label outside the main actor.
+    let picture = session.avatarURL
     PhotosPicker(selection: $item, matching: .images) {
       ZStack {
-        Avatar(url: session.avatarURL, size: size)
+        Avatar(url: picture, size: size)
         if busy { ProgressView().tint(tone("primary")) }
       }
     }
