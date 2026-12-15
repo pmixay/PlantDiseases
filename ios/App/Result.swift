@@ -343,8 +343,8 @@ struct ResultView: View {
       HStack(alignment: .top, spacing: Space.sm) {
         Icon("ic_warning", size: 20, tinted: true).foregroundStyle(tone("warning_amber"))
         VStack(alignment: .leading, spacing: Space.xs) {
-          Text(warningTitle(notice)).appFont(.title).foregroundStyle(tone("warning_amber"))
-          Text(warningBody(notice)).appFont(.body).foregroundStyle(tone("warning_amber"))
+          Text(warningTitle(notice)).appFont(.bodyMedium).foregroundStyle(tone("warning_amber"))
+          Text(warningBody(notice)).appFont(.bodySmall).foregroundStyle(tone("warning_amber"))
         }
         .frame(maxWidth: .infinity, alignment: .leading)
       }
@@ -356,7 +356,7 @@ struct ResultView: View {
             Icon("ic_scan", size: 18, tinted: true)
             Text(s.r("improve_online")).appFont(.bodyMedium)
           }
-          .foregroundStyle(tone("primary"))
+          .foregroundStyle(tone("warning_amber"))
           .frame(minHeight: 48)
           .contentShape(Rectangle())
         }

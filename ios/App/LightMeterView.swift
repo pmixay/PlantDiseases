@@ -196,24 +196,46 @@ struct LightMeterBar: View {
   }
 }
 
-/// The ticks under the gauge (1, 10, 100, 1k, 10k, 30k) at their log positions, 12 bold.
+/// The ticks under the gauge (1, 10, 100, 1k, 10k, 30k), 12 bold, placed as Android's
+/// `buildScaleBar` places them.
 struct LightMeterTicks: View {
   var body: some View {
-    GeometryReader { geo in
+    LightMeterTickRow(
+      fractions: LightMeterMath.ticks.map { LightMeterMath.fraction(Double($0)) }
+    ) {
       ForEach(LightMeterMath.ticks, id: \.self) { (lux: Int) in
-        Text(LightMeterMath.tickLabel(lux))
-          .appFont(.caption).foregroundStyle(ink)
-          .fixedSize()
-          .position(x: x(lux, width: geo.size.width), y: 9)
+        Text(LightMeterMath.tickLabel(lux)).appFont(.caption).foregroundStyle(ink).fixedSize()
       }
     }
-    .frame(height: 18)
     .accessibilityHidden(true)
   }
+}
 
-  private func x(_ lux: Int, width: CGFloat) -> CGFloat {
-    let centre = width * CGFloat(LightMeterMath.fraction(Double(lux)))
-    return min(max(centre, 10), width - 12)
+/// Android's scale row: a label follows the one before it after a gap that is its share,
+/// by log distance, of the width the labels leave free. Labels line up with the bar and
+/// never run into each other, however close two ticks are.
+struct LightMeterTickRow: Layout {
+  let fractions: [Double]
+
+  func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+    let height = subviews.map { $0.sizeThatFits(.unspecified).height }.max() ?? 0
+    return CGSize(width: proposal.width ?? 0, height: height)
+  }
+
+  func placeSubviews(
+    in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()
+  ) {
+    let sizes = subviews.map { $0.sizeThatFits(.unspecified) }
+    let free = max(0, bounds.width - sizes.map(\.width).reduce(0, +))
+    let whole = max(fractions.last ?? 1, 0.0001)
+    var used: CGFloat = 0
+    for index in subviews.indices {
+      let share = index < fractions.count ? CGFloat(fractions[index] / whole) : 1
+      subviews[index].place(
+        at: CGPoint(x: bounds.minX + used + free * share, y: bounds.minY),
+        proposal: ProposedViewSize(sizes[index]))
+      used += sizes[index].width
+    }
   }
 }
 
