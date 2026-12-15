@@ -216,12 +216,15 @@ When 2.7.5's successor ships, refresh the README status section and
       spaces, map, heatmap, a helper profile, the Aqua manifest and its digests)
       decoded too. Nothing keeps the Swift models in step with the server after that:
       `tests/app_contract.py` reads only the Kotlin DTOs.
-- [ ] ★ **Yandex ID on iPhone.** The code is there behind the build flag
-      `YANDEX_SIGN_IN` (web sign-in with PKCE, then the same `auth/yandex/exchange`).
-      It needs the redirect URI `plantdiseases://oauth/yandex` registered on the
-      project's Yandex OAuth client; whether Yandex accepts a custom-scheme redirect
-      and a code exchange without the client secret for that client is untried.
-      Until then an account created with Yandex on Android cannot sign in on iPhone.
+- [ ] ★ **Yandex ID on iPhone: try it with a real login.** The app asks Yandex for a
+      token in the system web sheet with the Android app's client id and the
+      custom-scheme redirect of Yandex's Android library
+      (`yx<client id>:///auth/finish?platform=android`), then calls the same
+      `auth/yandex/exchange`. Nothing was registered for iPhone. Untried: whether
+      Yandex accepts that redirect for a request that does not come from the Android
+      app. If it does not, the Yandex OAuth client needs an iOS platform of its own
+      (the App ID: team prefix and bundle id) and the sign-in has to follow Yandex's
+      iOS library.
 - [ ] **iPhone gaps against Android** (each is listed in `ios/README.md`): push
       (answers are asked for when the app opens), the plant journal, the light meter
       and the water-calculator screen, the article guide, model update and

@@ -323,58 +323,59 @@ final class AccountStateTests: XCTestCase {
 }
 
 final class AccountYandexTests: XCTestCase {
-  func testSHA256KnownAnswers() {
-    func hex(_ bytes: [UInt8]) -> String { bytes.map { String(format: "%02x", $0) }.joined() }
-    XCTAssertEqual(
-      hex(PKCEHash.sha256(Array("abc".utf8))),
-      "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad")
-    XCTAssertEqual(
-      hex(PKCEHash.sha256([])), "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855")
-    XCTAssertEqual(
-      hex(PKCEHash.sha256(Array("abcdbcdecdefdefgefghfghighijhijkijkljklmklmnlmnomnopnopq".utf8))),
-      "248d6a61d20638b8e5c026930c3e6039a33ce45964ff2167f6ecedd419db06c1")
-  }
+  private let scheme = "yx2b439944bb4c4e33b85e20290aca6c7f"
 
-  func testPKCEChallengeKnownAnswer() {
-    // RFC 7636, Appendix B.
-    XCTAssertEqual(
-      YandexOAuth.challenge(for: "dBjftJeZ4CVP-mB92K27uhbUJU1p1r_wW1gFWFOEjXk"),
-      "E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM")
-    let attempt = YandexOAuth.Attempt()
-    XCTAssertEqual(attempt.verifier.count, 43)
-    XCTAssertNotEqual(attempt.state, YandexOAuth.Attempt().state)
-  }
-
-  func testAuthorizeAndCallback() throws {
-    let attempt = YandexOAuth.Attempt(verifier: "dBjftJeZ4CVP-mB92K27uhbUJU1p1r_wW1gFWFOEjXk", state: "s1")
+  func testAuthorizeMatchesTheAndroidLibrary() throws {
+    let attempt = YandexOAuth.Attempt(state: "s1")
     let parts = try XCTUnwrap(URLComponents(url: attempt.authorizeURL, resolvingAgainstBaseURL: false))
     let query = Dictionary(uniqueKeysWithValues: (parts.queryItems ?? []).map { ($0.name, $0.value ?? "") })
     XCTAssertEqual(parts.host, "oauth.yandex.ru")
-    XCTAssertEqual(query["response_type"], "code")
+    XCTAssertEqual(parts.path, "/authorize")
+    XCTAssertEqual(query["response_type"], "token")
     XCTAssertEqual(query["client_id"], "2b439944bb4c4e33b85e20290aca6c7f")
-    XCTAssertEqual(query["redirect_uri"], "plantdiseases://oauth/yandex")
-    XCTAssertEqual(query["code_challenge"], "E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM")
-    XCTAssertEqual(query["code_challenge_method"], "S256")
+    // `yx%s:///auth/finish?platform=android` in authsdk 3.2.1, the version in android/app/build.gradle.kts.
+    XCTAssertEqual(query["redirect_uri"], scheme + ":///auth/finish?platform=android")
     XCTAssertEqual(query["state"], "s1")
+    XCTAssertEqual(YandexOAuth.callbackScheme, scheme)
+    XCTAssertEqual(YandexOAuth.Attempt().state.count, 22)
+    XCTAssertNotEqual(YandexOAuth.Attempt().state, YandexOAuth.Attempt().state)
+  }
+
+  func testTokenFromTheRedirect() throws {
+    let attempt = YandexOAuth.Attempt(state: "s1")
+    func url(_ tail: String) throws -> URL {
+      try XCTUnwrap(URL(string: scheme + ":///auth/finish?platform=android" + tail))
+    }
     XCTAssertEqual(
-      try attempt.code(from: XCTUnwrap(URL(string: "plantdiseases://oauth/yandex?code=4242&state=s1"))),
-      "4242")
-    XCTAssertThrowsError(try attempt.code(from: XCTUnwrap(URL(string: "plantdiseases://oauth/yandex?code=4242&state=other"))))
-    XCTAssertThrowsError(try attempt.code(from: XCTUnwrap(URL(string: "plantdiseases://oauth/yandex?state=s1&error=access_denied")))) {
+      try attempt.token(from: url("#access_token=y0_AgAAAA&token_type=bearer&expires_in=31536000&state=s1")),
+      "y0_AgAAAA")
+    XCTAssertEqual(try attempt.token(from: url("#state=s1&access_token=y0%5Fb")), "y0_b")
+    // Another attempt's answer, a refusal, an answer without a token, another app's scheme.
+    XCTAssertThrowsError(try attempt.token(from: url("#access_token=y0_AgAAAA&state=other"))) {
+      XCTAssertEqual($0 as? AccountError, .invalid)
+    }
+    XCTAssertThrowsError(try attempt.token(from: url("#state=s1&error=access_denied"))) {
       XCTAssertEqual($0 as? AccountError, .cancelled)
     }
-    let token = attempt.tokenRequest(code: "4242")
-    XCTAssertEqual(token.url?.absoluteString, "https://oauth.yandex.ru/token")
-    XCTAssertEqual(token.httpMethod, "POST")
-    let form = String(decoding: try XCTUnwrap(token.httpBody), as: UTF8.self)
-    XCTAssertEqual(
-      form,
-      "grant_type=authorization_code&code=4242&client_id=2b439944bb4c4e33b85e20290aca6c7f&code_verifier=dBjftJeZ4CVP-mB92K27uhbUJU1p1r_wW1gFWFOEjXk&redirect_uri=plantdiseases%3A%2F%2Foauth%2Fyandex")
-    XCTAssertFalse(form.contains("client_secret"))
-    let answer = try JSONDecoder().decode(
-      YandexOAuth.Token.self,
-      from: Data(#"{"access_token":"y0_AgAAAA","expires_in":31536000,"refresh_token":"1:x","token_type":"bearer"}"#.utf8))
-    XCTAssertEqual(answer.access_token, "y0_AgAAAA")
+    XCTAssertThrowsError(try attempt.token(from: url("&error=access_denied&state=s1"))) {
+      XCTAssertEqual($0 as? AccountError, .cancelled)
+    }
+    XCTAssertThrowsError(try attempt.token(from: url("#state=s1&error=invalid_scope")))
+    XCTAssertThrowsError(try attempt.token(from: url("#state=s1"))) {
+      XCTAssertEqual($0 as? AccountError, .invalid)
+    }
+    XCTAssertThrowsError(
+      try attempt.token(from: XCTUnwrap(URL(string: "plantdiseases://oauth/yandex#access_token=t&state=s1"))))
+  }
+
+  func testRedirectIsTheOneInTheAndroidLibrary() throws {
+    // The library version the Android app builds with must still be the one this was read from.
+    let gradle = try String(
+      contentsOf: URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
+        .deletingLastPathComponent().deletingLastPathComponent()
+        .appendingPathComponent("android/app/build.gradle.kts"), encoding: .utf8)
+    XCTAssertTrue(gradle.contains("com.yandex.android:authsdk:3.2.1"), "re-read the library's redirect")
+    XCTAssertTrue(gradle.contains("val yandexClientId = \"" + YandexOAuth.clientID + "\""))
   }
 }
 

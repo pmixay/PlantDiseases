@@ -237,17 +237,15 @@ final class Session: ObservableObject {
     avatarURL = nil
   }
 
-  #if YANDEX_SIGN_IN
-    func signInWithYandex() async throws {
-      let token = try await YandexWebSignIn.token()
-      try await core().exchangeYandex(token)
-    }
+  func signInWithYandex() async throws {
+    let token = try await YandexWebSignIn.token()
+    try await core().exchangeYandex(token)
+  }
 
-    func reauthenticateWithYandex() async throws -> String {
-      let token = try await YandexWebSignIn.token()
-      return try await core().reauthenticate(provider: "yandex", providerToken: token)
-    }
-  #endif
+  func reauthenticateWithYandex() async throws -> String {
+    let token = try await YandexWebSignIn.token()
+    return try await core().reauthenticate(provider: "yandex", providerToken: token)
+  }
 }
 
 /// Hosts the quick sign-in sheet. The app root has one; every sheet whose content can ask

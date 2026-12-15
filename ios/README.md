@@ -68,21 +68,17 @@ Email sign-in (register with a six-digit code, sign in, reset the password) work
 the production account service as built. The refresh token, the installation id and a
 pending signup live in the Keychain on this device only; the access token stays in memory.
 
-Yandex ID is compiled only when asked for, because it needs one step outside this
-repository: the redirect URI `plantdiseases://oauth/yandex` has to be registered on the
-project's Yandex OAuth client. Whether Yandex accepts a custom-scheme redirect for that
-client has not been tried. To build with it:
+Yandex ID opens in the system web sheet and uses the registration the Android app already
+has: the same public client id and the custom-scheme redirect of Yandex's Android library
+(`yx<client id>:///auth/finish?platform=android`), which the web sheet can wait for without
+anything registered for iPhone. The token goes to the same `auth/yandex/exchange`. It has
+not been tried with a real Yandex login: if Yandex refuses that redirect outside the
+Android app, its page says so in the sheet, and email sign-in is unaffected.
+`AccountYandexTests` fails when the Android build moves to another version of that library,
+so the redirect is read again from it.
 
-```sh
-PLANT_FLAGS=YANDEX_SIGN_IN ./package.sh
-```
-
-Without a Mac: run the `iOS` workflow by hand (Actions, iOS, Run workflow) with the `yandex`
-box ticked; its `ipa` job then packs the app with Yandex ID. Every ordinary run compiles this
-variant once after the upload, so it cannot rot unseen.
-
-Without Yandex an account that was created with Yandex on Android cannot sign in or be
-deleted from the iPhone app; the app says so on the delete screen.
+An account that signs in only with VK ID cannot be confirmed on iPhone, so it cannot be
+deleted from this app; the delete screen says so.
 
 ## Hosted testing
 
@@ -118,7 +114,7 @@ plant, the care calendar and the language switch. They use no network and no acc
 
 ## Not checked on a device
 
-The macOS job proves that the app compiles (the Yandex ID variant included) and that the
+The macOS job proves that the app compiles and that the
 demo-mode UI tests pass on a simulator; its `iPhone-test-results` artifact holds a
 screenshot of every main screen. It proves nothing about the following, which need a
 signed build on a phone (what was checked by hand without one is dated in

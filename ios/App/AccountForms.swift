@@ -19,9 +19,7 @@ struct AccountForm: View {
 
   var body: some View {
     VStack(alignment: .leading, spacing: 14) {
-      #if YANDEX_SIGN_IN
-        if mode == .signIn { AccountYandexButton() }
-      #endif
+      if mode == .signIn { AccountYandexButton() }
       AccountHeader(title: title, subtitle: subtitle)
       if let notice { AccountNoticeRow(text: notice) }
       fields
@@ -321,36 +319,34 @@ struct AccountNicknameStep: View {
   }
 }
 
-#if YANDEX_SIGN_IN
-  /// Sign-in with Yandex ID in the system web sheet.
-  private struct AccountYandexButton: View {
-    @EnvironmentObject var s: Store
-    @EnvironmentObject var session: Session
-    @State private var busy = false
-    @State private var problem: String?
+/// Sign-in with Yandex ID in the system web sheet.
+private struct AccountYandexButton: View {
+  @EnvironmentObject var s: Store
+  @EnvironmentObject var session: Session
+  @State private var busy = false
+  @State private var problem: String?
 
-    var body: some View {
-      VStack(alignment: .leading, spacing: 8) {
-        Button {
-          busy = true
-          Task {
-            do {
-              try await session.signInWithYandex()
-            } catch {
-              let failure = AccountError.from(error)
-              problem = failure == .cancelled ? nil : AccountMessage.of(failure, action: .signIn).text(ru: s.russian)
-            }
-            busy = false
+  var body: some View {
+    VStack(alignment: .leading, spacing: 8) {
+      Button {
+        busy = true
+        Task {
+          do {
+            try await session.signInWithYandex()
+          } catch {
+            let failure = AccountError.from(error)
+            problem = failure == .cancelled ? nil : AccountMessage.of(failure, action: .signIn).text(ru: s.russian)
           }
-        } label: {
-          Text(s.t("Sign in with Yandex ID", "Войти с Яндекс ID")).frame(maxWidth: .infinity)
+          busy = false
         }
-        .glassButton().controlSize(.large).disabled(busy || session.demo)
-        if let problem { AccountProblemRow(text: problem) }
+      } label: {
+        Text(s.t("Sign in with Yandex ID", "Войти с Яндекс ID")).frame(maxWidth: .infinity)
       }
+      .glassButton().controlSize(.large).disabled(busy || session.demo)
+      if let problem { AccountProblemRow(text: problem) }
     }
   }
-#endif
+}
 
 /// A problem with a form, shown next to its field, or under the form when it has none.
 struct AccountProblem: Equatable {

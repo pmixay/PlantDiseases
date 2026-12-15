@@ -6,8 +6,7 @@ cd "$(dirname "$0")"
 ./generate.sh
 xcodebuild build -project PlantDiseases.xcodeproj -scheme PlantDiseases \
   -configuration Release -destination "generic/platform=iOS" -derivedDataPath DerivedData \
-  CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" \
-  PLANT_FLAGS="${PLANT_FLAGS:-}"
+  CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY=""
 app=DerivedData/Build/Products/Release-iphoneos/PlantDiseases.app
 test -d "$app"
 rm -rf artifacts/Payload artifacts/PlantDiseases-unsigned.ipa

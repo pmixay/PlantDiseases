@@ -391,22 +391,18 @@ struct AccountDeleteSheet: View {
   }
 
   @ViewBuilder private var yandexProof: some View {
-    #if YANDEX_SIGN_IN
-      if providers.contains("yandex") {
-        deleteButton
-      } else {
-        otherDeviceNote
-      }
-    #else
+    if providers.contains("yandex") {
+      deleteButton
+    } else {
       otherDeviceNote
-    #endif
+    }
   }
 
   private var otherDeviceNote: some View {
     Text(
       s.t(
-        "This account signs in with Yandex ID or VK ID, which this app cannot confirm yet. Delete it from the Android app, or add an email sign-in there first.",
-        "Этот аккаунт входит через Яндекс ID или VK ID, а приложение пока не может их подтвердить. Удалите аккаунт в приложении для Android или сначала добавьте там вход по почте."
+        "This account signs in with VK ID, which this app cannot confirm. Delete it from the Android app, or add an email sign-in there first.",
+        "Этот аккаунт входит через VK ID, а это приложение не может его подтвердить. Удалите аккаунт в приложении для Android или сначала добавьте там вход по почте."
       ))
   }
 
@@ -439,11 +435,7 @@ struct AccountDeleteSheet: View {
         if providers.contains("email") {
           proof = try await session.reauthenticate(password: password)
         } else {
-          #if YANDEX_SIGN_IN
-            proof = try await session.reauthenticateWithYandex()
-          #else
-            throw AccountError.signedOut
-          #endif
+          proof = try await session.reauthenticateWithYandex()
         }
         password = ""
         try await session.deleteAccount(reauth: proof)
