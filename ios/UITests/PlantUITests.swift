@@ -124,7 +124,7 @@ extension PlantUITests {
     screenshot("Home-carousels")
     app.swipeDown()
     tap(app.buttons["guide"])
-    title("Disease guide")
+    XCTAssertTrue(app.textFields["guideSearch"].waitForExistence(timeout: 8))
     screenshot("Guide")
     back()
 
