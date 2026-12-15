@@ -115,9 +115,15 @@ extension PlantUITests {
       XCTAssertTrue(app.navigationBars[name].waitForExistence(timeout: 8), name)
     }
 
-    title("PlantDiseases")
+    // Home draws its own header, as Android's tabs do: there is no navigation bar title.
+    XCTAssertTrue(app.descendants(matching: .any)["homeGreeting"].waitForExistence(timeout: 8))
+    XCTAssertTrue(app.buttons["notifications"].exists)
+    XCTAssertTrue(app.buttons["homeScan"].exists)
     screenshot("Home")
-    tap(app.buttons["Disease guide"])
+    app.swipeUp()
+    screenshot("Home-carousels")
+    app.swipeDown()
+    tap(app.buttons["guide"])
     title("Disease guide")
     screenshot("Guide")
     back()

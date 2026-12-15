@@ -25,8 +25,13 @@ targets:
       - Sources/PlantCore
       - path: ../docs/assets/classes
         buildPhase: resources
-      # The community rules an account accepts: one text for both apps.
+      # The community rules an account accepts and the privacy policy: one text for both apps.
       - path: ../android/app/src/main/assets/community_rules.html
+        buildPhase: resources
+      - path: ../android/app/src/main/assets/privacy_policy.html
+        buildPhase: resources
+      # The leaf photo of the first-launch preview.
+      - path: ../android/app/src/main/res/drawable-nodpi/onboarding_intro_leaf.jpg
         buildPhase: resources
     dependencies:
       - package: LiteRT
