@@ -117,8 +117,8 @@ extension PlantUITests {
 
     title("PlantDiseases")
     screenshot("Home")
-    tap(app.buttons["Disease guide"])
-    title("Disease guide")
+    tap(app.buttons["guide"])
+    XCTAssertTrue(app.textFields["guideSearch"].waitForExistence(timeout: 8))
     screenshot("Guide")
     back()
 
