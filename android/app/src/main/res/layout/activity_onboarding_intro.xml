@@ -4,181 +4,86 @@
     android:layout_width="match_parent"
     android:layout_height="match_parent"
     android:background="@color/background"
+    android:gravity="center_horizontal"
     android:orientation="vertical">
-
-    <ScrollView
-        android:layout_width="match_parent"
-        android:layout_height="0dp"
-        android:layout_weight="1"
-        android:fillViewport="true">
-
-        <androidx.constraintlayout.widget.ConstraintLayout
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:paddingHorizontal="@dimen/space_2xl"
-            android:paddingVertical="@dimen/space_lg">
-
-            <LinearLayout
-                android:layout_width="0dp"
-                android:layout_height="wrap_content"
-                android:orientation="vertical"
-                app:layout_constraintBottom_toBottomOf="parent"
-                app:layout_constraintEnd_toEndOf="parent"
-                app:layout_constraintStart_toStartOf="parent"
-                app:layout_constraintTop_toTopOf="parent"
-                app:layout_constraintWidth_max="440dp">
-
-                <LinearLayout
-                    android:layout_width="wrap_content"
-                    android:layout_height="wrap_content"
-                    android:gravity="center_vertical"
-                    android:orientation="horizontal">
-
-                    <ImageView
-                        android:layout_width="24dp"
-                        android:layout_height="24dp"
-                        android:contentDescription="@null"
-                        android:src="@drawable/ic_leaf"
-                        app:tint="@color/primary" />
-
-                    <TextView
-                        android:layout_width="wrap_content"
-                        android:layout_height="wrap_content"
-                        android:layout_marginStart="@dimen/space_sm"
-                        android:fontFamily="sans-serif-medium"
-                        android:text="@string/app_name"
-                        android:textColor="@color/on_surface"
-                        android:textSize="16sp" />
-                </LinearLayout>
-
-                <TextView
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:layout_marginTop="@dimen/space_lg"
-                    android:accessibilityHeading="true"
-                    android:fontFamily="sans-serif-black"
-                    android:letterSpacing="-0.035"
-                    android:text="@string/intro_title"
-                    android:textColor="@color/on_surface"
-                    android:textSize="32sp" />
-
-                <TextView
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:layout_marginTop="@dimen/space_sm"
-                    android:text="@string/intro_summary"
-                    android:textColor="@color/on_surface"
-                    android:textSize="@dimen/text_title_sm" />
-
-                <com.google.android.material.card.MaterialCardView
-                    style="@style/App.GlassCard"
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:layout_marginTop="@dimen/space_lg"
-                    android:contentDescription="@string/intro_example_description"
-                    android:screenReaderFocusable="true"
-                    app:contentPadding="0dp">
-
-                <LinearLayout
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:orientation="vertical">
-
-                    <FrameLayout
-                        android:layout_width="match_parent"
-                        android:layout_height="@dimen/intro_photo_height"
-                        android:importantForAccessibility="noHideDescendants">
-
-                        <com.plantdiseases.app.ui.onboarding.OnboardingIntroArtwork
-                            android:id="@+id/intro_artwork"
-                            android:layout_width="match_parent"
-                            android:layout_height="match_parent" />
-
-                        <TextView
-                            style="@style/Forum.PhotoLabel"
-                            android:layout_width="wrap_content"
-                            android:layout_height="wrap_content"
-                            android:layout_gravity="top|start"
-                            android:layout_margin="@dimen/space_md"
-                            android:background="@drawable/bg_forum_photo_pill"
-                            android:text="@string/intro_example"
-                            android:textColor="@color/forum_on_photo" />
-
-                        <ProgressBar
-                            android:id="@+id/intro_progress"
-                            style="?android:attr/progressBarStyleHorizontal"
-                            android:layout_width="match_parent"
-                            android:layout_height="3dp"
-                            android:layout_gravity="bottom"
-                            android:max="1000"
-                            android:minHeight="0dp"
-                            android:progressBackgroundTint="@color/primary_light"
-                            android:progressTint="@color/primary" />
-                    </FrameLayout>
-
-                    <LinearLayout
-                        android:layout_width="match_parent"
-                        android:layout_height="wrap_content"
-                        android:gravity="center_vertical"
-                        android:importantForAccessibility="noHideDescendants"
-                        android:minHeight="68dp"
-                        android:orientation="horizontal"
-                        android:padding="@dimen/space_md">
-
-                        <ImageView
-                            android:id="@+id/intro_scene_icon"
-                            android:layout_width="28dp"
-                            android:layout_height="28dp"
-                            android:contentDescription="@null"
-                            app:tint="@color/primary" />
-
-                        <LinearLayout
-                            android:layout_width="0dp"
-                            android:layout_height="wrap_content"
-                            android:layout_marginStart="@dimen/space_md"
-                            android:layout_weight="1"
-                            android:orientation="vertical">
-
-                            <TextView
-                                android:id="@+id/intro_scene_title"
-                                android:layout_width="match_parent"
-                                android:layout_height="wrap_content"
-                                android:fontFamily="sans-serif-medium"
-                                android:textColor="@color/on_surface"
-                                android:textSize="@dimen/text_title_sm" />
-
-                            <TextView
-                                android:id="@+id/intro_scene_body"
-                                android:layout_width="match_parent"
-                                android:layout_height="wrap_content"
-                                android:textColor="@color/on_surface"
-                                android:textSize="@dimen/text_body" />
-                        </LinearLayout>
-                    </LinearLayout>
-                </LinearLayout>
-
-                </com.google.android.material.card.MaterialCardView>
-            </LinearLayout>
-        </androidx.constraintlayout.widget.ConstraintLayout>
-    </ScrollView>
-
-    <androidx.constraintlayout.widget.ConstraintLayout
+    <LinearLayout
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
-        android:paddingHorizontal="@dimen/space_2xl"
-        android:paddingBottom="@dimen/space_lg">
-
-        <!-- The privacy page's "Agree and start" button (btn_start). -->
-        <com.google.android.material.button.MaterialButton
-            android:id="@+id/intro_continue"
+        android:gravity="center_vertical"
+        android:paddingHorizontal="7dp">
+        <ImageButton
+            android:id="@+id/intro_back"
+            android:layout_width="48dp"
+            android:layout_height="48dp"
+            android:background="?attr/selectableItemBackgroundBorderless"
+            android:contentDescription="@string/tour_back"
+            android:src="@drawable/ic_back"
+            app:tint="@color/on_surface"/>
+        <TextView
+            android:id="@+id/intro_header"
             android:layout_width="0dp"
-            android:layout_height="56dp"
-            android:text="@string/intro_continue"
-            android:textSize="@dimen/text_title_sm"
-            app:layout_constraintBottom_toBottomOf="parent"
-            app:layout_constraintEnd_toEndOf="parent"
-            app:layout_constraintStart_toStartOf="parent"
-            app:layout_constraintTop_toTopOf="parent"
-            app:layout_constraintWidth_max="440dp" />
-    </androidx.constraintlayout.widget.ConstraintLayout>
+            android:layout_height="wrap_content"
+            android:layout_weight="1"
+            android:textAppearance="@style/TextAppearance.App.Toolbar"
+            android:textSize="19sp"
+            android:maxLines="1"
+            android:autoSizeTextType="uniform"
+            android:autoSizeMinTextSize="14sp"
+            android:autoSizeMaxTextSize="19sp"
+            android:autoSizeStepGranularity="1sp"
+            android:textColor="@color/toolbar_title"/>
+        <ImageButton
+            android:id="@+id/intro_audio"
+            android:layout_width="48dp"
+            android:layout_height="48dp"
+            android:contentDescription="@string/tour_sound_off"
+            android:src="@drawable/tour_sound_on"
+            android:background="?attr/selectableItemBackgroundBorderless"/>
+        <TextView
+            android:id="@+id/intro_skip"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:minHeight="48dp"
+            android:gravity="center"
+            android:paddingHorizontal="7dp"
+            android:fontFamily="sans-serif-medium"
+            android:background="?attr/selectableItemBackground"
+            android:textSize="14sp"
+            android:textColor="@color/on_surface_secondary"
+            android:text="@string/tour_skip"/>
+    </LinearLayout>
+    <LinearLayout
+        android:id="@+id/intro_progress"
+        android:layout_width="match_parent"
+        android:layout_height="3dp"
+        android:layout_marginHorizontal="16dp"
+        android:layout_marginBottom="12dp"
+        android:orientation="horizontal"/>
+    <FrameLayout
+        android:layout_width="match_parent"
+        android:layout_height="0dp"
+        android:layout_weight="1">
+    <FrameLayout
+        android:id="@+id/intro_stage"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"/>
+    <com.google.android.material.button.MaterialButton
+        style="@style/App.Button.Filled"
+        android:layout_gravity="bottom"
+        android:id="@+id/intro_continue"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="10dp"
+        android:layout_marginBottom="18dp"
+        android:layout_marginHorizontal="@dimen/space_lg"
+        android:minHeight="56dp"
+        android:textAllCaps="false"
+        android:insetTop="0dp"
+        android:insetBottom="0dp"
+        android:paddingHorizontal="@dimen/space_lg"
+        android:textSize="@dimen/text_title_sm"
+        app:iconSize="22dp"
+        app:iconGravity="textStart"
+        app:iconPadding="10dp" />
+    </FrameLayout>
 </LinearLayout>

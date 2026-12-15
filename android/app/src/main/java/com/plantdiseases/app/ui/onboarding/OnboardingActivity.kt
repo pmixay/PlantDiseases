@@ -5,6 +5,7 @@ import android.content.Intent
 import android.content.res.Configuration
 import android.os.Bundle
 import android.view.View
+import androidx.activity.addCallback
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowCompat
@@ -50,6 +51,12 @@ class OnboardingActivity : AppCompatActivity() {
         if (savedInstanceState?.containsKey(KEY_INTRO_POSITION) == true || shouldShowIntro(this)) {
             val preview = OnboardingIntro(layoutInflater, position, ::markIntroSeen, ::showDisclosure)
             intro = preview
+            onBackPressedDispatcher.addCallback(this) {
+                if (intro?.back() != true) {
+                    isEnabled = false
+                    onBackPressedDispatcher.onBackPressed()
+                }
+            }
             setContentView(preview.root)
             applyEdgeToEdge(preview.root)
         } else {

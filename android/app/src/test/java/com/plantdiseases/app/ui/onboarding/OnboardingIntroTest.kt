@@ -35,7 +35,7 @@ class OnboardingIntroTest {
     }
 
     @Test
-    fun continueWorksBeforePlaybackAndOnlyMarksIntroSeen() {
+    fun skipOnlyMarksIntroSeen() {
         var continued = false
         val intro = OnboardingIntro(
             LayoutInflater.from(context),
@@ -44,7 +44,7 @@ class OnboardingIntroTest {
             onContinue = { continued = true },
         )
 
-        assertThat(intro.root.findViewById<View>(R.id.intro_continue).performClick()).isTrue()
+        assertThat(intro.root.findViewById<View>(R.id.intro_skip).performClick()).isTrue()
         assertThat(continued).isTrue()
         assertThat(OnboardingActivity.shouldShowIntro(app)).isFalse()
         assertThat(OnboardingActivity.isOnboardingDone(app)).isFalse()
@@ -52,11 +52,106 @@ class OnboardingIntroTest {
     }
 
     @Test
-    fun restoredPositionImmediatelyDisplaysTheMatchingScene() {
-        val intro = OnboardingIntro(LayoutInflater.from(context), OnboardingIntro.FINDING_MS + 180, {}, {})
-
-        assertThat(intro.root.findViewById<TextView>(R.id.intro_scene_body).text.toString())
-            .isEqualTo(context.getString(R.string.intro_finding_body))
-        assertThat(intro.position).isEqualTo(OnboardingIntro.FINDING_MS + 180)
+    fun buttonsAdvanceOnePageAndOnlyFinishMarksSeen() {
+        var seen = 0
+        var exits = 0
+        val intro = OnboardingIntro(LayoutInflater.from(context), 0, { seen++ }, { exits++ })
+        intro.play()
+        for (page in TourPage.entries) {
+            assertThat(intro.page).isEqualTo(page)
+            assertThat(seen).isEqualTo(0)
+            assertThat(exits).isEqualTo(0)
+            intro.click(R.id.intro_continue)
+        }
+        assertThat(seen).isEqualTo(1)
+        assertThat(exits).isEqualTo(1)
+        assertThat(OnboardingActivity.isOnboardingDone(app)).isFalse()
+        assertThat(PrivacyConsentPrefs(app).trainingEnabled).isFalse()
+        intro.release()
     }
+
+    @Test
+    fun shutterAndQuestionAreInteractiveAndRestoreWithoutSendingAnything() {
+        val intro = OnboardingIntro(LayoutInflater.from(context), 0, { error("seen") }, { error("exit") })
+        intro.click(R.id.intro_continue)
+        intro.click(R.id.btn_capture)
+        assertThat(intro.page).isEqualTo(TourPage.RESULT)
+        intro.click(R.id.intro_continue)
+        intro.click(R.id.tour_second)
+        intro.click(R.id.intro_continue)
+        val restored = OnboardingIntro(LayoutInflater.from(context), intro.position, {}, {})
+        assertThat(restored.page).isEqualTo(TourPage.ADVICE)
+        assertThat(restored.back()).isTrue()
+        assertThat(restored.root.findViewById<View>(R.id.tour_second).isSelected).isTrue()
+        intro.release()
+        restored.release()
+    }
+
+    @Test
+    fun roomTopicRepliesAndRestartWorkLocally() {
+        val intro = OnboardingIntro(LayoutInflater.from(context), 0, { error("seen") }, { error("exit") })
+        repeat(5) { intro.click(R.id.intro_continue) }
+        intro.click(R.id.tour_second)
+        intro.click(R.id.intro_continue)
+        assertThat(intro.text(R.id.room_name)).isEqualTo(context.getString(R.string.tour_study))
+        intro.click(R.id.room_card)
+        assertThat(intro.text(R.id.plant_subtitle)).isEqualTo(context.getString(R.string.tour_today))
+        intro.click(R.id.plant_card)
+        intro.click(R.id.intro_continue)
+        assertThat(intro.text(R.id.et_body)).isEqualTo(context.getString(R.string.tour_post1))
+        intro.root.findViewById<View>(R.id.chip_tip).performClick()
+        assertThat(intro.text(R.id.et_body)).isEqualTo(context.getString(R.string.tour_tip_body))
+        intro.root.findViewById<View>(R.id.chip_question).performClick()
+        intro.click(R.id.btn_add_photo)
+        assertThat(intro.root.findViewById<View>(R.id.tour_extra).visibility).isEqualTo(View.VISIBLE)
+        intro.click(R.id.tour_extra)
+        intro.release()
+        val pests = OnboardingIntro(LayoutInflater.from(context), intro.position or (4L shl 4), {}, {})
+        assertThat(pests.text(R.id.et_body)).isEqualTo(context.getString(R.string.tour_post2))
+        pests.click(R.id.intro_continue)
+        assertThat(pests.text(R.id.tv_body)).isEqualTo(context.getString(R.string.tour_response2))
+        pests.click(R.id.tour_more)
+        assertThat(pests.text(R.id.tv_body)).isEqualTo(context.getString(R.string.tour_other2))
+        pests.click(R.id.intro_skip)
+        assertThat(pests.position).isEqualTo(0)
+        assertThat(pests.back()).isFalse()
+        pests.release()
+    }
+
+    @Test
+    fun cameraUsesLocalControlsAndKeepsChosenPhoto() {
+        val camera = OnboardingIntro(LayoutInflater.from(context), TourPage.CAMERA.ordinal.toLong(), {}, {})
+        assertThat(camera.root.findViewById<View>(R.id.intro_continue).visibility).isEqualTo(View.INVISIBLE)
+        camera.click(R.id.btn_flash)
+        assertThat(camera.root.findViewById<View>(R.id.btn_flash).isSelected).isTrue()
+        camera.click(R.id.btn_gallery)
+        val restored = OnboardingIntro(LayoutInflater.from(context), camera.position, {}, {})
+        restored.click(R.id.btn_capture)
+        assertThat(restored.page).isEqualTo(TourPage.RESULT)
+        assertThat(restored.position shr 4).isEqualTo(128L)
+        camera.release()
+        restored.release()
+    }
+
+    @Test
+    fun mutedTourStaysMutedAfterRecreation() {
+        val first = OnboardingIntro(LayoutInflater.from(context), 0, {}, {})
+        first.click(R.id.intro_audio)
+        first.click(R.id.intro_continue)
+        val restored = OnboardingIntro(LayoutInflater.from(context), first.position, {}, {})
+        val button = restored.root.findViewById<View>(R.id.intro_audio)
+        assertThat(button.contentDescription).isEqualTo(context.getString(R.string.tour_sound_on))
+        assertThat(restored.page).isEqualTo(TourPage.CAMERA)
+        restored.click(R.id.intro_audio)
+        assertThat(restored.position).isEqualTo(1L)
+        first.release()
+        restored.release()
+    }
+
+    private fun OnboardingIntro.click(id: Int) {
+        val control = if (id == R.id.intro_continue && page == TourPage.CAMERA) R.id.btn_capture else id
+        assertThat(root.findViewById<View>(control).performClick()).isTrue()
+    }
+
+    private fun OnboardingIntro.text(id: Int) = root.findViewById<TextView>(id).text.toString()
 }
