@@ -91,8 +91,12 @@ generated from (decided per branch, like the main CI):
 
 - `core`: `swift test` on Linux.
 - `ipa`: the unsigned release build with Xcode 27.2.
-- `simulator`: the UI tests on an iPhone simulator, keeping the result bundle and the
-  exported screenshots for seven days as `iPhone-test-results`.
+- `simulator`: the UI tests on an iPhone simulator, keeping the result bundles, the
+  `xcodebuild` logs and the exported screenshots for seven days as `iPhone-test-results`.
+  A failed test runs once more. When the simulator itself goes down under a test (its
+  host process has crashed on the hosted machine, which kills the app and the test
+  runner), `simulator.sh` runs the tests a second time; a failed assertion gets no
+  second pass.
 
 The UI tests run the app in demo mode (`-UITest`, debug builds only): they check the
 two-answer symptom threshold, a canned diagnosis in each result state, saving it to a new
