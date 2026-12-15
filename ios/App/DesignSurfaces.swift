@@ -82,7 +82,8 @@ extension View {
 
   /// A pushed screen: Android's toolbar as the navigation bar. The title is
   /// `TextAppearance.App.Toolbar` in the page ink, no coloured band; actions go in
-  /// `.toolbar` as usual.
+  /// `.toolbar` as usual. The tab bar goes away, as Android's bottom navigation does on
+  /// every screen that is not a tab.
   func pageTitle(_ title: String) -> some View {
     navigationTitle(title)
       .navigationBarTitleDisplayMode(.inline)
@@ -92,7 +93,13 @@ extension View {
             .accessibilityAddTraits(.isHeader)
         }
       }
+      .pushedPage()
       .pageBackground()
+  }
+
+  /// A pushed screen that draws its own navigation bar content: no tab bar under it.
+  func pushedPage() -> some View {
+    toolbar(.hidden, for: .tabBar)
   }
 
   /// The root of a tab whose header is drawn in the page (`PageHeader`), as on Android's

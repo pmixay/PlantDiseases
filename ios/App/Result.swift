@@ -218,8 +218,12 @@ struct ResultView: View {
               Button {
                 appearance = true
               } label: {
-                Icon("ic_question", size: 16).foregroundStyle(tone("primary"))
+                // `bg_disease_appearance_button`: a 16pt ring in ink around the small mark.
+                Icon("ic_question", size: 26).foregroundStyle(ink)
+                  .frame(width: 16, height: 16)
+                  .overlay(Circle().strokeBorder(ink, lineWidth: 1.5))
                   .frame(width: 32, height: 32)
+                  .contentShape(Rectangle())
               }
               .buttonStyle(.plain)
               .accessibilityLabel(Text(s.r("example_photos_label")))
@@ -240,7 +244,7 @@ struct ResultView: View {
         ResultBar(value: Double(max(0, min(1, d.confidence ?? 0))), height: 8)
           .padding(.top, Space.sm)
       }
-      Text(s.ago(Int(scan.date.timeIntervalSince1970))).appFont(.bodySmall).foregroundStyle(ink)
+      Text(s.relativeTime(scan.date)).appFont(.bodySmall).foregroundStyle(ink)
         .padding(.top, Space.md)
       if let advisory = state.advisory { advisoryView(advisory).padding(.top, Space.md) }
       recheck(state)
@@ -505,17 +509,17 @@ struct ResultView: View {
           .lineLimit(1).frame(maxWidth: .infinity)
         }
         .glassButton(prominent: true)
-        .layoutPriority(1.7)
         .accessibilityIdentifier("assign")
       }
       Button {
         dismiss()
         s.tab = 2
       } label: {
-        Text(s.r("new_scan")).lineLimit(1).frame(maxWidth: .infinity)
+        // Beside "Add to garden" it keeps its own width; alone it fills the bar.
+        Text(s.r("new_scan")).lineLimit(1).fixedSize()
+          .frame(maxWidth: state.canAssign ? nil : .infinity)
       }
       .glassButton(prominent: !state.canAssign)
-      .layoutPriority(1)
       .accessibilityIdentifier("newScan")
       if state.showsShare {
         ShareLink(item: s.photo(scan), message: Text(ShareText.make(d, russian: s.russian))) {

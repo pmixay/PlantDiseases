@@ -23,6 +23,8 @@ final class PlantUITests: XCTestCase {
     tap(app.buttons["symptom.spots"])
     XCTAssertTrue(app.buttons["submitSymptoms"].isEnabled)
     screenshot("Symptoms")
+    // A pushed screen has no tab bar, as on Android: back to the tab first.
+    tap(app.navigationBars.buttons.firstMatch)
     tap(app.tabBars.buttons["Scan"])
     tap(app.buttons["demoScan"])
     XCTAssertTrue(app.descendants(matching: .any)["verdict"].waitForExistence(timeout: 5))
@@ -47,6 +49,7 @@ final class PlantUITests: XCTestCase {
     tap(app.buttons["calendar"])
     XCTAssertTrue(app.navigationBars["Care calendar"].waitForExistence(timeout: 5))
     screenshot("Calendar")
+    tap(app.navigationBars.buttons.firstMatch)
     tap(app.tabBars.buttons["Profile"])
     tap(app.buttons["Русский"])
     XCTAssertTrue(app.tabBars.buttons["Сад"].waitForExistence(timeout: 5))
@@ -166,6 +169,8 @@ extension PlantUITests {
     app.swipeUp()
     app.swipeUp()
     screenshot("Plant-moon")
+    // Out of the plant and out of its room: the tab bar is back on the Garden tab.
+    back()
     back()
 
     tap(app.tabBars.buttons["Profile"])

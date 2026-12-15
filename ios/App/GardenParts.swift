@@ -24,6 +24,18 @@ extension Store {
     }
   }
 
+  /// ImageUtils.formatRelativeTime: "Just now", "5 min ago", "2 hr ago", then the day as
+  /// `relativeDay` words it. A date ahead of the clock reads "Just now".
+  func relativeTime(_ date: Date, now: Date = Date()) -> String {
+    let seconds = Int(now.timeIntervalSince(date))
+    let minutes = seconds / 60
+    let hours = seconds / 3600
+    if seconds < 60 { return r("time_just_now") }
+    if minutes < 60 { return r("time_minutes_ago", minutes) }
+    if hours < 24 { return r("time_hours_ago", hours) }
+    return relativeDay(date, now: now)
+  }
+
   /// PlantHealthUi.labelRes: the status word. An unknown status says whether the plant was
   /// ever scanned.
   func healthLabel(_ health: Health, scanCount: Int) -> String {

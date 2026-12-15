@@ -36,6 +36,7 @@ struct RoomDetailView: View {
       .padding(.horizontal, Space.gutter).padding(.top, Space.lg).padding(.bottom, Space.xl3)
     }
     .navigationTitle(title)
+    .pushedPage()
     .navigationBarTitleDisplayMode(.inline)
     .toolbar {
       ToolbarItem(placement: .principal) { header }

@@ -39,6 +39,7 @@ struct CareTaskView: View {
       .padding(.top, Space.lg).padding(.bottom, Space.xl3)
     }
     .navigationTitle(typeLabel)
+    .pushedPage()
     .navigationBarTitleDisplayMode(.inline)
     .toolbar {
       ToolbarItem(placement: .principal) {

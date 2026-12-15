@@ -56,7 +56,7 @@ struct SpeciesIdentifyView: View {
     }
     .animation(.easeOut(duration: 0.25), value: panelShown)
     .toolbar(.hidden, for: .navigationBar)
-    .toolbar(.hidden, for: .tabBar)
+    .pushedPage()
   }
 
   // MARK: pieces

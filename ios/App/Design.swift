@@ -52,6 +52,7 @@ import UIKit
 // PAGES (DesignSurfaces.swift, glass parts here)
 //  PageHeader(title, subtitle:) { actions }  the plain tab header (Home, Community tabs).
 //  HeaderIconButton(icon:label:badge:)       a 40pt header action (the Home bell).
+//  .pushedPage()          a pushed screen with its own bar content: hides the tab bar.
 //  .tabPage()             tab root: page background, no navigation bar (PageHeader instead).
 //  .pageTitle(title)      pushed screen: navigation bar title in Toolbar type and page ink.
 //  .pageBackground()      the `background` colour behind a page or List.

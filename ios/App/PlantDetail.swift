@@ -76,12 +76,12 @@ struct PlantDetail: View {
     }
     .pageBackground()
     .navigationTitle(plant.name)
+    .pushedPage()
     .navigationBarTitleDisplayMode(.inline)
     .toolbar {
-      ToolbarItem(placement: .principal) {
-        Text(plant.name).appFont(size: 22, weight: .medium).foregroundStyle(tone("toolbar_title"))
-          .lineLimit(1)
-      }
+      // Android's toolbar has no title here: the name is the header's. The bar keeps the
+      // title for VoiceOver and the back stack only.
+      ToolbarItem(placement: .principal) { Text(plant.name).hidden() }
       ToolbarItem(placement: .primaryAction) { menu(plant) }
     }
     .sheet(isPresented: $editing) {

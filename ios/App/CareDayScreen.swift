@@ -42,6 +42,7 @@ struct CareDayView: View {
       .padding(.top, Space.lg).padding(.bottom, Space.xl3)
     }
     .navigationTitle(title(isToday))
+    .pushedPage()
     .navigationBarTitleDisplayMode(.inline)
     .toolbar {
       ToolbarItem(placement: .principal) {
