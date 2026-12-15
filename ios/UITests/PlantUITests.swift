@@ -133,7 +133,8 @@ extension PlantUITests {
     screenshot("Community")
 
     tap(app.tabBars.buttons["Scan"])
-    title("Scan")
+    // The scan tab is the camera page with no title bar, as on Android: its shutter is there.
+    XCTAssertTrue(app.buttons["camera"].waitForExistence(timeout: 8))
     screenshot("Scan")
 
     tap(app.tabBars.buttons["Garden"])
