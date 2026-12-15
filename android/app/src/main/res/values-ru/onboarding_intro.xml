@@ -37,7 +37,7 @@
     <string name="tour_saved">Растение в «Моём саду»</string>
     <string name="tour_saved_body">Откройте комнату. В карточке растения вы найдёте снимок и результат проверки.</string>
     <string name="tour_plants">3 растения</string>
-    <string name="tour_today">Сегодня · Пятна на листьях</string>
+    <string name="tour_today">Сегодня, Пятна на листьях</string>
     <string name="tour_forum">Сообщество</string>
     <string name="tour_make">Спросить сообщество</string>
     <string name="tour_topic">Кому задать вопрос?</string>
@@ -48,7 +48,7 @@
     <string name="tour_post1">Горшок стоит у окна. Недавно на листьях появились пятна. У кого такое было?</string>
     <string name="tour_post2">Заметила пятна, а самих вредителей не вижу. Где их искать?</string>
     <string name="tour_show">Посмотреть ответы</string>
-    <string name="tour_post_header">Вопрос  ·  %1$s</string>
+    <string name="tour_post_header">Вопрос, %1$s</string>
     <string name="tour_user">Ваш вопрос</string>
     <string name="tour_response">Что говорят садоводы</string>
     <string name="tour_respond">Кто-то уже сталкивался с похожей проблемой. Вот как может начаться разговор.</string>

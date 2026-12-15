@@ -145,7 +145,7 @@ internal class TourControls(
         form.setPadding(dp(16), dp(2), dp(16), dp(8))
         val note = TextView(ctx).apply {
             setText(R.string.tour_local)
-            setTextColor(ctx.getColor(R.color.on_surface_secondary))
+            setTextColor(ctx.getColor(R.color.on_surface))
             textSize = 15f
             setPadding(dp(16), dp(6), dp(16), dp(5))
         }

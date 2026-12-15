@@ -26,7 +26,6 @@ internal class TourContent(
     private val paper = ctx.getColor(R.color.background)
     private val ink = ctx.getColor(R.color.on_surface)
     private val green = ctx.getColor(R.color.forum_ai_fg)
-    private val muted = ctx.getColor(R.color.on_surface_secondary)
     private val soft = ctx.getColor(R.color.surface_container)
     private val mint = ctx.getColor(R.color.primary_light)
     private val outline = ctx.getColor(R.color.forum_card_stroke)
@@ -144,7 +143,6 @@ internal class TourContent(
                 }
             ).apply {
                 id = R.id.intro_scene_body
-                setTextColor(muted)
                 setLineSpacing(dp(4).toFloat(), 1f)
             },
             9
@@ -225,7 +223,7 @@ internal class TourContent(
             10
         )
         panel.attach(messages)
-        panel.attach(label(R.string.tour_note).apply { setTextColor(muted) }, 14)
+        panel.attach(label(R.string.tour_note), 14)
     }
 
     private fun garden() {
@@ -290,7 +288,7 @@ internal class TourContent(
             orientation = LinearLayout.VERTICAL
             setPadding(dp(12), 0, 0, 0)
         }
-        caption.attach(label(controls.spaces[controls.topic], 13).apply { if (controls.condition != 0) text = "$text · ${controls.conditions[controls.condition]}" })
+        caption.attach(label(controls.spaces[controls.topic], 13).apply { if (controls.condition != 0) text = "$text, ${controls.conditions[controls.condition]}" })
         caption.attach(label(if (tip) R.string.tour_tip_title else R.string.tour_post, 16, true), 4)
         summary.attach(caption)
         panel.attach(summary, 13)

@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="tour_sources" translatable="false">Sal · https://gardening.stackexchange.com/q/63341\nFrancesco · https://gardening.stackexchange.com/q/48147\nKarishma · https://gardening.stackexchange.com/q/70694\nhttps://creativecommons.org/licenses/by-sa/4.0/</string>
+    <string name="tour_sources" translatable="false">Sal, https://gardening.stackexchange.com/q/63341\nFrancesco, https://gardening.stackexchange.com/q/48147\nKarishma, https://gardening.stackexchange.com/q/70694\nhttps://creativecommons.org/licenses/by-sa/4.0/</string>
     <string name="tour_skip">Skip</string>
     <string name="tour_back">Back</string>
     <string name="tour_about">About this example</string>
@@ -38,7 +38,7 @@
     <string name="tour_saved">Saved to My Garden</string>
     <string name="tour_saved_body">Open the room to see the photo and scan result on the plant card.</string>
     <string name="tour_plants">3 plants</string>
-    <string name="tour_today">Today · Possible leaf spot</string>
+    <string name="tour_today">Today, Possible leaf spot</string>
     <string name="tour_forum">Community</string>
     <string name="tour_make">Prepare a question</string>
     <string name="tour_topic">Who could help?</string>
@@ -49,7 +49,7 @@
     <string name="tour_post1">My plant sits by the window. Has anyone seen spots like these?</string>
     <string name="tour_post2">Spots have appeared on the leaves. Where should I look for pests?</string>
     <string name="tour_show">View discussion</string>
-    <string name="tour_post_header">Question  ·  %1$s</string>
+    <string name="tour_post_header">Question, %1$s</string>
     <string name="tour_user">Your question</string>
     <string name="tour_response">Advice from other growers</string>
     <string name="tour_respond">You can ask for more details or post an update with a new photo.</string>
