@@ -79,6 +79,8 @@ final class Store: ObservableObject {
   }
 
   func report(_ error: Error) {
+    // A used-up daily allowance has its own dialog (Android's MeteredAccessUi).
+    if showLimit(error) { return }
     switch error {
     case APIError.quota:
       message = t("Request limit reached. Try later.", "Лимит запросов исчерпан. Попробуйте позже.")

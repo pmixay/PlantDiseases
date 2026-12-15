@@ -10,213 +10,267 @@ extension PlanCatalog {
   }()
 }
 
-/// Free, Plus and Pro side by side: what each includes, the daily limits and the
-/// preliminary prices. View only: paid plans cannot be bought yet (Android
-/// `ProUi.PAYMENTS_OPEN = false`), so there is no purchase button.
+/// The plans screen (Android `ProActivity` and `activity_pro.xml`): the hero with the plan
+/// status, the monthly or yearly switch, the Free, Plus and Pro cards side by side (a card
+/// the plan already includes is left out), the payment note and the refresh button.
+/// Payments are not open (Android `ProUi.PAYMENTS_OPEN = false`): a purchase tap says so,
+/// or asks a guest to sign in first.
 struct PlansView: View {
   @EnvironmentObject var s: Store
   @EnvironmentObject var session: Session
-  @State private var yearly = false
+  @State private var yearly = true
+  @State private var refreshing = false
+  @State private var notice: String?
 
   init() {}
 
   var body: some View {
     ScrollView {
-      if let catalog = PlanCatalog.bundled {
-        VStack(alignment: .leading, spacing: 20) {
-          PlansStatus()
-          Picker(s.t("Period", "Период"), selection: $yearly) {
-            Text(s.t("Monthly", "На месяц")).tag(false)
-            Text(s.t("Yearly", "На год")).tag(true)
-          }
-          .pickerStyle(.segmented)
-          PlansGrid(catalog: catalog, yearly: yearly)
-          ForEach(PlanTier.allCases, id: \.self) { tier in
-            PlanExtras(tier: tier, current: session.signedIn && session.tier.rawValue == tier.rawValue)
-          }
-          PlansFootnote(catalog: catalog)
+      VStack(alignment: .leading, spacing: 0) {
+        hero
+        Text(s.r("pro_choose_plan")).appFont(.headline).foregroundStyle(ink)
+          .padding(.top, Space.lg)
+        SegmentedChoice(
+          options: [false, true], selection: $yearly,
+          label: { (year: Bool) -> String in year ? s.r("pro_yearly") : s.r("pro_monthly") },
+          look: .pill
+        )
+        .padding(.top, Space.md)
+        .accessibilityIdentifier("plansPeriod")
+        Text(yearly ? s.r("pro_yearly_hint") : s.r("plan_monthly_hint"))
+          .appFont(.caption).foregroundStyle(ink)
+          .padding(.top, Space.sm)
+        if let catalog = PlanCatalog.bundled {
+          PlansPager(catalog: catalog, yearly: yearly, purchase: purchase)
+            .padding(.top, Space.md)
         }
-        .padding(Metrics.gap)
-      } else {
-        StateNote(icon: "list.bullet.rectangle", text: s.t("Plans are unavailable.", "Тарифы недоступны."))
+        billing
+          .padding(.top, Space.lg)
       }
+      .padding(.horizontal, Space.gutter).padding(.top, Space.sm).padding(.bottom, Space.xl3)
     }
-    .navigationTitle(s.t("Plans", "Тарифы"))
-    .navigationBarTitleDisplayMode(.large)
+    .pageBackground()
+    .pageTitle(s.r("pro_title"))
+    .snackbar($notice)
     .task { await session.loadEntitlements() }
   }
-}
 
-/// The member's plan, or for a guest the way to a free account.
-private struct PlansStatus: View {
-  @EnvironmentObject var s: Store
-  @EnvironmentObject var session: Session
-
-  var body: some View {
-    if session.signedIn {
-      Label {
-        Text(status)
-      } icon: {
-        Image(systemName: "checkmark.seal.fill").foregroundStyle(leaf)
-      }
-      .font(.headline)
-    } else {
-      Button {
-        Task { _ = await session.requireAccount(.plans) }
-      } label: {
-        Text(s.t("Sign in for free", "Войти бесплатно")).frame(maxWidth: .infinity)
-      }
-      .glassButton(prominent: true)
-      .controlSize(.large)
+  private var hero: some View {
+    VStack(alignment: .leading, spacing: 0) {
+      IconBadge(icon: "ic_moon", size: 56, tint: tone("primary"))
+      Text(s.r("pro_eyebrow")).appFont(.caption).tracking(1).foregroundStyle(ink)
+        .padding(.top, Space.md)
+      Text(s.r("pro_hero_title")).appFont(size: 28, weight: .black).foregroundStyle(ink)
+        .padding(.top, Space.sm)
+      Text(s.r("pro_hero_body")).appFont(.body).foregroundStyle(ink)
+        .padding(.top, Space.sm)
+      Text(status).appFont(size: TextSize.bodySmall, weight: .medium).foregroundStyle(ink)
+        .padding(.horizontal, Space.md).padding(.vertical, Space.sm)
+        .background(tone("glass_dark_scrim_strong"), in: Capsule())
+        .overlay(Capsule().strokeBorder(tone("glass_stroke_strong"), lineWidth: Stroke.hairline))
+        .padding(.top, Space.lg)
+        .accessibilityIdentifier("plansStatus")
     }
+    .frame(maxWidth: .infinity, alignment: .leading)
   }
 
+  /// `ProActivity.renderStatus`: the paid plan with its end date, or what is known.
   private var status: String {
-    let name = PlanCatalog.planName(PlanTier(rawValue: session.tier.rawValue) ?? .free, ru: s.russian)
-    guard session.tier != .free else { return s.t("Free plan", "Бесплатный тариф") }
-    if let until = session.entitlements?.valid_until.flatMap(AccountDate.parse) {
-      let date = until.formatted(.dateTime.day().month().year().locale(Locale(identifier: s.locale)))
-      return s.t("\(name) is active until \(date)", "\(name) активен до \(date)")
+    let until = session.entitlements?.valid_until.flatMap(AccountDate.parse)
+      .map { $0.formatted(date: .abbreviated, time: .omitted) }
+    switch session.tier {
+    case .pro:
+      if let until { return s.r("pro_status_active_until", until) }
+      return s.r("pro_status_active")
+    case .plus:
+      if let until { return s.r("plan_status_plus_active_until", until) }
+      return s.r("plan_status_plus_active")
+    case .free:
+      if session.phase == .unavailable { return s.r("pro_status_unavailable") }
+      if session.signedIn && session.entitlements == nil { return s.r("pro_status_checking") }
+      return s.r("pro_status_free")
     }
-    return s.t("\(name) is active", "\(name) активен")
+  }
+
+  /// The billing message and, for a member, the refresh button.
+  private var billing: some View {
+    VStack(alignment: .leading, spacing: Space.md) {
+      Text(s.r("plan_payments_soon")).appFont(.body).foregroundStyle(ink)
+      if session.signedIn {
+        Button(action: refresh) {
+          Text(s.r("pro_refresh"))
+        }
+        .appButton(.outlined, fullWidth: true)
+        .disabled(refreshing)
+        .accessibilityIdentifier("plansRefresh")
+      }
+      Text(s.r("pro_renewal_disclosure")).appFont(.caption).foregroundStyle(ink)
+    }
+  }
+
+  private func purchase() {
+    guard session.signedIn else {
+      notice = s.r("pro_sign_in_required")
+      Task { _ = await session.requireAccount(.plans) }
+      return
+    }
+    notice = s.r("plan_payments_soon")
+  }
+
+  private func refresh() {
+    refreshing = true
+    Task {
+      await session.loadEntitlements()
+      notice = session.entitlements == nil ? s.r("pro_verification_unavailable") : s.r("pro_refresh_success")
+      refreshing = false
+    }
   }
 }
 
-/// Prices and daily limits in three columns.
-private struct PlansGrid: View {
+/// The plan cards, 82% of the width each, snapping as they scroll.
+private struct PlansPager: View {
   @EnvironmentObject var s: Store
   @EnvironmentObject var session: Session
   let catalog: PlanCatalog
   let yearly: Bool
+  let purchase: () -> Void
 
   var body: some View {
-    Grid(alignment: .leading, horizontalSpacing: 10, verticalSpacing: 12) {
-      GridRow {
-        Text(s.t("Per day", "В день")).font(.caption.bold())
-        ForEach(PlanTier.allCases, id: \.self) { tier in
-          Text(PlanCatalog.planName(tier, ru: s.russian))
-            .font(.headline)
-            .gridColumnAlignment(.trailing)
+    ScrollView(.horizontal, showsIndicators: false) {
+      LazyHStack(alignment: .top, spacing: Space.md) {
+        ForEach(tiers, id: \.self) { tier in
+          PlanCard(catalog: catalog, tier: tier, yearly: yearly, purchase: purchase)
+            .containerRelativeFrame(.horizontal) { width, _ in width * 0.82 }
         }
       }
-      GridRow {
-        Text(yearly ? s.t("Price a year", "Цена за год") : s.t("Price a month", "Цена за месяц"))
-          .font(.caption.bold())
-        ForEach(PlanTier.allCases, id: \.self) { tier in
-          Text(price(tier)).font(.subheadline.bold()).multilineTextAlignment(.trailing)
-        }
-      }
-      Divider()
-      ForEach(catalog.features, id: \.self) { feature in
-        GridRow {
-          Text(PlanCatalog.featureName(feature, ru: s.russian)).font(.subheadline)
-          ForEach(PlanTier.allCases, id: \.self) { tier in
-            Text(catalog.limit(tier, feature).map { "\($0)" } ?? "-")
-              .font(.subheadline.monospacedDigit())
-          }
-        }
-      }
+      .scrollTargetLayout()
     }
-    .card()
+    .scrollTargetBehavior(.viewAligned)
+    .scrollClipDisabled()
   }
 
-  private func price(_ tier: PlanTier) -> String {
-    guard tier != .free else { return "0" }
-    guard let amount = catalog.price(tier, yearly: yearly) else { return "-" }
-    return amount.formatted(
-      .currency(code: catalog.currency)
-        .precision(.fractionLength(0...2))
-        .locale(Locale(identifier: s.russian ? "ru_RU" : "en_US")))
+  /// A card is shown while the member's plan does not already include it.
+  private var tiers: [PlanTier] {
+    let current = PlanTier(rawValue: session.tier.rawValue) ?? .free
+    return PlanTier.allCases.filter { $0 >= current }
   }
 }
 
-/// What a plan adds beyond its limits (Android `plan_*_benefit_*`).
-private struct PlanExtras: View {
+/// One plan: its icon, name and tagline, the benefits, then the price and the button
+/// (paid plans), or the guest note and the free sign-in (Free).
+private struct PlanCard: View {
   @EnvironmentObject var s: Store
+  @EnvironmentObject var session: Session
+  let catalog: PlanCatalog
   let tier: PlanTier
-  let current: Bool
+  let yearly: Bool
+  let purchase: () -> Void
 
   var body: some View {
-    VStack(alignment: .leading, spacing: 8) {
-      HStack {
-        Text(PlanCatalog.planName(tier, ru: s.russian)).font(.title3.bold())
-        Spacer()
-        if current { Chip(text: s.t("Your current plan", "Ваш текущий план"), icon: "checkmark") }
-      }
-      Text(tagline).font(.subheadline.bold())
-      ForEach(extras, id: \.self) { line in
-        Label {
-          Text(line)
-        } icon: {
-          Image(systemName: "leaf.fill").foregroundStyle(leaf)
+    VStack(alignment: .leading, spacing: Space.sm) {
+      HStack(spacing: Space.md) {
+        Icon(icon, size: 52)
+        VStack(alignment: .leading, spacing: Space.xxs) {
+          Text(title).appFont(.headline).foregroundStyle(ink)
+          Text(tagline).appFont(.bodySmall).foregroundStyle(ink)
         }
       }
+      .padding(.bottom, Space.xs)
+      ForEach(benefits, id: \.self) { benefit in
+        HStack(alignment: .top, spacing: Space.sm) {
+          Icon("ic_check", size: 20, tinted: true).foregroundStyle(tone("primary"))
+          Text(benefit).appFont(.bodySmall).foregroundStyle(ink)
+            .frame(maxWidth: .infinity, alignment: .leading)
+        }
+      }
+      Spacer(minLength: Space.md)
+      footer
     }
-    .card(current ? leaf.opacity(0.16) : soft)
+    .frame(maxHeight: .infinity, alignment: .top)
+    .surfaceCard(strong: tier != .free)
+    .accessibilityIdentifier("plan_\(tier.rawValue)")
+  }
+
+  @ViewBuilder private var footer: some View {
+    if tier == .free {
+      if session.signedIn {
+        Text(s.r("plan_current")).appFont(size: TextSize.body, weight: .bold).foregroundStyle(ink)
+      } else {
+        Text(s.r("plan_free_guest_note")).appFont(.caption).foregroundStyle(ink)
+        Button(s.r("plan_free_sign_in")) {
+          Task { _ = await session.requireAccount(.plans) }
+        }
+        .appButton(.filled, fullWidth: true)
+        .accessibilityIdentifier("plansSignIn")
+      }
+    } else {
+      if let price = price {
+        Text(price).appFont(size: TextSize.headline, weight: .bold).foregroundStyle(ink)
+      }
+      Button(button, action: purchase)
+        .appButton(.filled, fullWidth: true)
+    }
+  }
+
+  private var icon: String {
+    switch tier {
+    case .free: return "ic_plan_free"
+    case .plus: return "ic_plan_plus"
+    case .pro: return "ic_plan_pro"
+    }
+  }
+
+  private var title: String {
+    switch tier {
+    case .free: return s.r("plan_free_title")
+    case .plus: return s.r("plan_plus_title")
+    case .pro: return s.r("plan_pro_title")
+    }
   }
 
   private var tagline: String {
     switch tier {
-    case .free: return s.t("Included with a free account", "Входит в бесплатный аккаунт")
-    case .plus: return s.t("For everyday plant care", "Для повседневного ухода за растениями")
-    case .pro:
-      return s.t(
-        "For collectors and plants that need real help",
-        "Для коллекционеров и растений, которым нужна настоящая помощь")
+    case .free: return s.r("plan_free_tagline")
+    case .plus: return s.r("plan_plus_tagline")
+    case .pro: return s.r("plan_pro_tagline")
     }
   }
 
-  private var extras: [String] {
+  private var benefits: [String] {
     switch tier {
     case .free:
-      return [s.t("Aqua scans on your phone, no daily limit", "Проверки Aqua на телефоне без дневного лимита")]
+      return [
+        s.r("plan_free_benefit_aqua"), s.r("plan_free_benefit_scans"), s.r("plan_free_benefit_doctor"),
+        s.r("plan_free_benefit_identify"), s.r("plan_free_benefit_frontier"),
+      ]
     case .plus:
       return [
-        s.t("Full lunar calendar for every plant", "Полный лунный календарь для каждого растения"),
-        s.t("Smarter AI Plant Doctor answers", "Более умные ответы ИИ-врача растений"),
-        s.t("Your questions rank higher in the Community", "Ваши вопросы выше в ленте сообщества"),
+        s.r("plan_plus_benefit_lunar"), s.r("plan_plus_benefit_scans"), s.r("plan_plus_benefit_doctor"),
+        s.r("plan_plus_benefit_doctor_quality"), s.r("plan_plus_benefit_identify"),
+        s.r("plan_plus_benefit_frontier"), s.r("plan_plus_benefit_priority"), s.r("plan_benefit_future"),
       ]
     case .pro:
       return [
-        s.t("Everything in Plus", "Всё, что есть в Plus"),
-        s.t(
-          "The most capable AI Plant Doctor, with step-by-step plans",
-          "Самый мощный ИИ-врач растений, с планом лечения по шагам"),
-        s.t("Your questions rank highest in the Community", "Ваши вопросы выше всех в ленте сообщества"),
-        s.t("New features as they arrive", "Новые возможности по мере появления"),
+        s.r("plan_pro_benefit_everything"), s.r("plan_pro_benefit_scans"), s.r("plan_pro_benefit_doctor"),
+        s.r("plan_pro_benefit_doctor_quality"), s.r("plan_pro_benefit_identify"),
+        s.r("plan_pro_benefit_frontier"), s.r("plan_pro_benefit_priority"), s.r("plan_benefit_future"),
       ]
     }
   }
-}
 
-private struct PlansFootnote: View {
-  @EnvironmentObject var s: Store
-  let catalog: PlanCatalog
-
-  var body: some View {
-    VStack(alignment: .leading, spacing: 10) {
-      if !catalog.paymentsOpen {
-        Label {
-          Text(
-            s.t(
-              "Payments are not open yet. Paid plans cannot be bought in the app for now.",
-              "Оплата пока не открыта. Платные тарифы пока нельзя купить в приложении."))
-        } icon: {
-          Image(systemName: "info.circle.fill").foregroundStyle(leaf)
-        }
-      }
-      Text(s.t("Prices are preliminary.", "Цены предварительные.")).font(.caption.bold())
-      if let guest = catalog.guest {
-        Text(guestNote(guest)).font(.caption.bold())
-      }
-    }
+  private var button: String {
+    tier == .pro && session.tier == .plus ? s.r("plan_upgrade_to_pro") : s.r("pro_subscribe")
   }
 
-  private func guestNote(_ guest: [String: Int]) -> String {
-    let parts = catalog.features.compactMap { feature -> String? in
-      guard let n = guest[feature] else { return nil }
-      return "\(PlanCatalog.featureName(feature, ru: s.russian)): \(n)"
-    }
-    return s.t("Without an account, per day: ", "Без аккаунта, в день: ") + parts.joined(separator: ", ")
+  /// `NumberFormat.getCurrencyInstance(locale)` with 0 to 2 fraction digits.
+  private var price: String? {
+    guard let amount = catalog.price(tier, yearly: yearly) else { return nil }
+    let format = NumberFormatter()
+    format.numberStyle = .currency
+    format.currencyCode = catalog.currency
+    format.locale = Locale(identifier: s.locale)
+    format.minimumFractionDigits = 0
+    format.maximumFractionDigits = 2
+    return format.string(from: amount as NSDecimalNumber)
   }
 }

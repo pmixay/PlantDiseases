@@ -119,6 +119,11 @@ struct API {
     }
     guard let http = response as? HTTPURLResponse else { throw APIError.invalid }
     if (200..<300).contains(http.statusCode) { return data }
+    // A used-up allowance is kept for the limit dialog (`Store.report`).
+    MeteredDenial.record(
+      MeteredDenial.read(
+        status: http.statusCode, header: { http.value(forHTTPHeaderField: $0) },
+        url: request.url, guest: request.value(forHTTPHeaderField: "Authorization") == nil))
     throw APIError(
       status: http.statusCode, body: data,
       throttled: http.value(forHTTPHeaderField: "Retry-After") != nil)

@@ -81,8 +81,9 @@ enum AccountAction {
   case signIn, register, verify, resetRequest, resetConfirm, nickname, profile, reauth, other
 }
 
-/// Every account message the app shows, in both languages. The wording is Android's
-/// (`res/values/strings.xml` and `values-ru/strings.xml`).
+/// Every account message the app shows. The wording is Android's: `resource` names the
+/// string in `res/values/strings.xml` (and `values-ru`), which the screens read through the
+/// Android resources bridge. Only a message Android has no string for keeps its own text.
 enum AccountMessage: Equatable {
   case emailInvalid, passwordInvalid, passwordsDiffer, codeInvalid, nicknameRequired
   case nicknameInvalid, nicknameTaken, nicknameCooldown
@@ -92,115 +93,42 @@ enum AccountMessage: Equatable {
   case logoutNotDurable, alreadyConfirmed, unavailable, signedOut, cancelled
   case resetDone
 
-  func text(ru: Bool) -> String {
-    let pair = strings
-    return ru ? pair.1 : pair.0
+  /// The Android string of the message, nil for the one text Android does not have.
+  var resource: String? {
+    switch self {
+    case .emailInvalid: return "account_email_invalid"
+    case .passwordInvalid: return "account_password_invalid"
+    case .passwordsDiffer: return "email_auth_passwords_do_not_match"
+    case .codeInvalid: return "email_auth_code_invalid"
+    case .nicknameRequired: return "account_nickname_required"
+    case .nicknameInvalid: return "account_error_nickname_invalid"
+    case .nicknameTaken: return "account_error_nickname_taken"
+    case .nicknameCooldown: return "account_error_nickname_cooldown"
+    case .credentials: return "account_error_email_credentials"
+    case .registration: return "account_error_email_registration"
+    case .reauthPassword: return "account_error_email_reauth"
+    case .rateLimited: return "email_auth_error_rate_limited"
+    case .emailUnavailable: return "email_auth_error_unavailable"
+    case .deletionPending: return "email_auth_error_deletion_pending"
+    case .invalidCode: return "email_auth_error_invalid_code"
+    case .codeExpired: return "email_auth_error_code_expired"
+    case .alreadyRegistered: return "email_auth_error_already_registered"
+    case .providerUnavailable: return "account_error_provider_unavailable"
+    case .identityLinked: return "account_error_identity_linked"
+    case .retryOnline: return "account_error_retry_online"
+    case .generic: return "account_error_generic"
+    case .logoutNotDurable: return "account_error_logout_not_durable"
+    case .alreadyConfirmed: return "account_signup_already_confirmed"
+    case .unavailable: return "account_temporarily_unavailable"
+    case .cancelled: return "account_oauth_cancelled"
+    case .resetDone: return "email_auth_reset_done"
+    case .signedOut: return nil
+    }
   }
 
-  private var strings: (String, String) {
-    switch self {
-    case .emailInvalid:
-      return ("Enter a valid email address.", "Введите корректный адрес электронной почты.")
-    case .passwordInvalid:
-      return (
-        "Use at least 8 characters, not a common password.",
-        "Введите не менее 8 символов, не распространённый пароль."
-      )
-    case .passwordsDiffer: return ("Passwords do not match.", "Пароли не совпадают.")
-    case .codeInvalid:
-      return ("Enter the 6-digit code from the email.", "Введите 6-значный код из письма.")
-    case .nicknameRequired: return ("Enter a nickname", "Введите псевдоним")
-    case .nicknameInvalid:
-      return (
-        "Choose a different nickname and try again.",
-        "Выберите другой псевдоним и повторите попытку."
-      )
-    case .nicknameTaken: return ("That nickname is already in use.", "Этот псевдоним уже занят.")
-    case .nicknameCooldown:
-      return (
-        "Your nickname can be changed once every 30 days.", "Псевдоним можно менять раз в 30 дней."
-      )
-    case .credentials:
-      return (
-        "The email address or password was not accepted.", "Адрес почты или пароль не принят."
-      )
-    case .registration:
-      return (
-        "Couldn't create an account with those details. Check them or sign in instead.",
-        "Не удалось создать аккаунт с этими данными. Проверьте их или попробуйте войти."
-      )
-    case .reauthPassword: return ("That password was not accepted.", "Пароль не принят.")
-    case .rateLimited:
-      return (
-        "Too many attempts. Wait a few minutes and try again.",
-        "Слишком много попыток. Подождите несколько минут и попробуйте снова."
-      )
-    case .emailUnavailable:
-      return (
-        "Email sign-in is temporarily unavailable. Try again later.",
-        "Вход по почте временно недоступен. Попробуйте позже."
-      )
-    case .deletionPending:
-      return (
-        "This account is scheduled for deletion and cannot sign in.",
-        "Этот аккаунт поставлен на удаление, вход недоступен."
-      )
-    case .invalidCode:
-      return (
-        "That code did not work. Check the 6 digits or request a new code.",
-        "Код не подошёл. Проверьте 6 цифр или запросите новый код."
-      )
-    case .codeExpired:
-      return (
-        "That code has expired. Start again to get a new code.",
-        "Срок действия кода истёк. Начните заново, чтобы получить новый код."
-      )
-    case .alreadyRegistered:
-      return (
-        "This email is already registered. Sign in with it, or reset the password if you forgot it.",
-        "Эта почта уже зарегистрирована. Войдите с ней или сбросьте пароль, если забыли его."
-      )
-    case .providerUnavailable:
-      return (
-        "The sign-in provider is temporarily unavailable.", "Провайдер входа временно недоступен."
-      )
-    case .identityLinked:
-      return (
-        "That sign-in identity already belongs to an account.",
-        "Эти данные входа уже принадлежат аккаунту."
-      )
-    case .retryOnline:
-      return (
-        "The account request is still pending. Check your connection and try again.",
-        "Запрос аккаунта ещё не завершён. Проверьте подключение и повторите попытку."
-      )
-    case .generic:
-      return (
-        "The account request could not be completed.", "Не удалось выполнить запрос аккаунта."
-      )
-    case .logoutNotDurable:
-      return (
-        "Signed out for now, but the app could not securely save or finish sign-out. Reopen the app while online and try again.",
-        "Текущий выход выполнен, но приложению не удалось надёжно сохранить или завершить его. Откройте приложение при подключении к интернету и повторите попытку."
-      )
-    case .alreadyConfirmed:
-      return (
-        "Account creation had already completed. If the account is not shown, sign in again to manage or delete it.",
-        "Создание аккаунта уже завершилось. Если аккаунт не отображается, войдите снова, чтобы управлять им или удалить его."
-      )
-    case .unavailable:
-      return (
-        "Account temporarily unavailable. Check your connection and try again later.",
-        "Аккаунт временно недоступен. Проверьте подключение и повторите попытку позже."
-      )
-    case .signedOut: return ("Sign in to continue.", "Войдите, чтобы продолжить.")
-    case .cancelled: return ("Sign-in cancelled", "Вход отменён")
-    case .resetDone:
-      return (
-        "Password updated. Sign in with your new password.",
-        "Пароль обновлён. Войдите с новым паролем."
-      )
-    }
+  /// The iPhone's own wording, used only when `resource` is nil.
+  func fallback(ru: Bool) -> String {
+    ru ? "Войдите, чтобы продолжить." : "Sign in to continue."
   }
 
   /// The message for a failed request in the given step.

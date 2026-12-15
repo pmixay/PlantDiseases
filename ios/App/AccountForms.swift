@@ -1,407 +1,450 @@
 import SwiftUI
 
-/// Email sign-in, registration and password reset (Android `EmailAuthController`).
-struct AccountForm: View {
-  enum Mode: Equatable { case signIn, register, reset, resetConfirm }
+/// Email sign-in (Android `EmailAuthActivity` and `EmailAuthController`): sign-in and
+/// registration under one segmented switch, the six-digit code of a registration, and the
+/// password reset. The registration's code step is the session's `.verification` phase; once
+/// the account needs its nickname or is signed in, the screen closes and the screen below
+/// carries on, as Android's activity finishes with its result.
+struct EmailAuthView: View {
+  enum Step: Hashable { case signIn, signUp, resetRequest, resetConfirm }
+  enum Field: Hashable { case email, password, confirm, code }
 
   @EnvironmentObject var s: Store
   @EnvironmentObject var session: Session
-  @Binding var mode: Mode
-  @State private var email = ""
+  @Environment(\.dismiss) private var dismiss
+  @State private var step = Step.signIn
+  @State private var signInEmail = ""
+  @State private var signUpEmail = ""
+  @State private var resetEmail = ""
   @State private var password = ""
   @State private var confirm = ""
   @State private var code = ""
+  @State private var pendingEmail = ""
+  @State private var codeMinutes = 15
+  @State private var fieldErrors = [Field: String]()
+  @State private var banner: String?
   @State private var busy = false
-  @State private var problem: AccountProblem?
   @State private var notice: String?
-  @State private var resetMinutes = 15
-  @FocusState private var focus: AccountPolicy.Field?
+
+  /// False where the view is the root of a sheet: the sheet decides when it closes.
+  private let closesWhenDone: Bool
+
+  init(closesWhenDone: Bool = true) {
+    self.closesWhenDone = closesWhenDone
+  }
 
   var body: some View {
-    VStack(alignment: .leading, spacing: 14) {
-      if mode == .signIn { AccountYandexButton() }
-      AccountHeader(title: title, subtitle: subtitle)
-      if let notice { AccountNoticeRow(text: notice) }
-      fields
-      if let problem, problem.field == nil { AccountProblemRow(text: problem.text) }
-      AccountBusyButton(title: submitTitle, busy: busy, action: submit)
-      links
+    ScrollView {
+      VStack(alignment: .leading, spacing: 0) {
+        Text(subtitle).appFont(.body).foregroundStyle(ink)
+          .frame(maxWidth: .infinity, alignment: .leading)
+        if let banner {
+          AccountErrorBanner(text: banner).padding(.top, Space.md)
+        }
+        card.padding(.top, Space.lg)
+      }
+      .padding(.horizontal, Space.gutter).padding(.top, Space.sm).padding(.bottom, Space.xl3)
+      .disabled(busy)
     }
-    .onChange(of: mode) { _, _ in
-      problem = nil
-      focus = nil
+    .scrollDismissesKeyboard(.interactively)
+    .pageTitle(title)
+    .overlay(alignment: .top) {
+      if busy { ProgressView().progressViewStyle(.linear).tint(tone("primary")) }
+    }
+    .snackbar($notice)
+    .onChange(of: session.phase) { _, phase in
+      guard closesWhenDone else { return }
+      switch phase {
+      case .member, .profileRequired: dismiss()
+      default: break
+      }
     }
   }
 
-  @ViewBuilder private var fields: some View {
-    if mode != .resetConfirm {
-      AccountField(
-        title: s.t("Email address", "Адрес электронной почты"), text: $email, field: .email,
-        focus: $focus, content: .emailAddress, keyboard: .emailAddress, problem: problem
-      )
-      .submitLabel(mode == .reset ? .send : .next)
-      .onSubmit {
-        if mode == .reset { submit() } else { focus = .password }
-      }
-    }
-    if mode == .resetConfirm {
-      AccountField(
-        title: s.t("6-digit code", "6-значный код"), text: $code, field: .code, focus: $focus,
-        content: .oneTimeCode, keyboard: .numberPad, problem: problem)
-    }
-    if mode != .reset {
-      AccountField(
-        title: mode == .resetConfirm
-          ? s.t("New password", "Новый пароль") : s.t("Password", "Пароль"),
-        text: $password, field: .password, focus: $focus, secure: true,
-        content: mode == .signIn ? UITextContentType.password : UITextContentType.newPassword, problem: problem,
-        caption: mode == .signIn
-          ? nil : s.t("At least 8 characters, not a common password.", "Не менее 8 символов, не распространённый пароль.")
-      )
-      .submitLabel(mode == .signIn ? .go : .next)
-      .onSubmit {
-        if mode == .signIn { submit() } else { focus = .confirm }
-      }
-    }
-    if mode == .register || mode == .resetConfirm {
-      AccountField(
-        title: s.t("Confirm password", "Повторите пароль"), text: $confirm, field: .confirm,
-        focus: $focus, secure: true, content: .newPassword, problem: problem
-      )
-      .submitLabel(.go)
-      .onSubmit(submit)
-    }
-  }
+  // MARK: Steps
 
-  @ViewBuilder private var links: some View {
-    switch mode {
-    case .signIn:
-      AccountLinkButton(title: s.t("Forgot password?", "Забыли пароль?")) { mode = .reset }
-      AccountLinkButton(title: s.t("Create account", "Создать аккаунт")) { mode = .register }
-    case .register:
-      AccountLinkButton(title: s.t("I have an account: sign in", "У меня есть аккаунт: войти")) { mode = .signIn }
-    case .reset:
-      AccountLinkButton(title: s.t("I already have a code", "У меня уже есть код")) { mode = .resetConfirm }
-      AccountLinkButton(title: s.t("Back to sign in", "Вернуться ко входу")) { mode = .signIn }
-    case .resetConfirm:
-      AccountLinkButton(title: s.t("Request a new code", "Запросить новый код")) { mode = .reset }
-    }
+  private var verification: VerificationStep? {
+    if case .verification(let step) = session.phase { return step }
+    return nil
   }
 
   private var title: String {
-    switch mode {
-    case .signIn: return s.t("Sign in with email", "Вход по почте")
-    case .register: return s.t("Create account", "Регистрация по почте")
-    case .reset: return s.t("Reset password", "Сброс пароля")
-    case .resetConfirm: return s.t("Set a new password", "Новый пароль")
+    if verification != nil { return s.r("email_auth_verify_title") }
+    switch step {
+    case .signIn: return s.r("email_auth_sign_in_title")
+    case .signUp: return s.r("email_auth_sign_up_title")
+    case .resetRequest: return s.r("email_auth_reset_title")
+    case .resetConfirm: return s.r("email_auth_reset_confirm_title")
     }
   }
 
   private var subtitle: String {
-    switch mode {
-    case .signIn:
-      return s.t(
-        "Enter your email address and password to continue.",
-        "Введите адрес почты и пароль, чтобы продолжить.")
-    case .register:
-      return s.t(
-        "We will email a 6-digit verification code to confirm your address.",
-        "Мы отправим 6-значный код на почту для подтверждения адреса.")
-    case .reset:
-      return s.t(
-        "Enter your email address. If it is registered, we will send a 6-digit code.",
-        "Введите адрес почты. Если аккаунт существует, мы отправим 6-значный код.")
-    case .resetConfirm:
-      let address = email.trimmingCharacters(in: .whitespaces)
-      return s.t(
-        "If \(address) is registered, a 6-digit code was sent (valid for \(resetMinutes) minutes). Changing your password signs out all devices.",
-        "Если адрес \(address) зарегистрирован, на него отправлен 6-значный код (действует \(resetMinutes) мин.). Смена пароля завершит сессии на всех устройствах."
+    if let verification {
+      return s.r("email_auth_verify_body", verification.email, verification.minutes)
+    }
+    switch step {
+    case .signIn: return s.r("email_auth_sign_in_subtitle")
+    case .signUp: return s.r("email_auth_sign_up_subtitle")
+    case .resetRequest: return s.r("email_auth_reset_subtitle")
+    case .resetConfirm: return s.r("email_auth_reset_confirm_body", pendingEmail, codeMinutes)
+    }
+  }
+
+  private var card: some View {
+    VStack(alignment: .leading, spacing: 0) {
+      if verification != nil {
+        codeGroup
+      } else {
+        if step == .signIn || step == .signUp {
+          SegmentedChoice(
+            options: [Step.signIn, Step.signUp],
+            selection: Binding(get: { step }, set: { switchTab($0) }),
+            label: { (option: Step) -> String in
+              option == .signIn ? s.r("email_auth_tab_sign_in") : s.r("email_auth_tab_sign_up")
+            }
+          )
+          .padding(.bottom, Space.lg)
+        }
+        group
+      }
+    }
+    .surfaceCard()
+  }
+
+  @ViewBuilder private var group: some View {
+    switch step {
+    case .signIn: signInGroup
+    case .signUp: signUpGroup
+    case .resetRequest: resetRequestGroup
+    case .resetConfirm: resetConfirmGroup
+    }
+  }
+
+  private var signInGroup: some View {
+    VStack(alignment: .leading, spacing: 0) {
+      AccountOutlinedField(
+        label: s.r("account_email"), text: $signInEmail, error: fieldErrors[.email],
+        content: .emailAddress, keyboard: .emailAddress, limit: 254, identifier: "emailField")
+      AccountOutlinedField(
+        label: s.r("account_password"), text: $password, error: fieldErrors[.password],
+        secure: true, content: .password, limit: 128, identifier: "passwordField"
       )
+      .padding(.top, Space.md)
+      .submitLabel(.done)
+      .onSubmit(submitSignIn)
+      Button(s.r("email_auth_forgot_password")) {
+        let typed = signInEmail.trimmingCharacters(in: .whitespaces)
+        if !typed.isEmpty { resetEmail = typed }
+        show(.resetRequest)
+      }
+      .appButton(.text)
+      .padding(.top, Space.xs)
+      Button(s.r("email_auth_sign_in_submit"), action: submitSignIn)
+        .appButton(.filled, fullWidth: true)
+        .accessibilityIdentifier("emailSubmit")
+        .padding(.top, Space.sm)
     }
   }
 
-  private var submitTitle: String {
-    switch mode {
-    case .signIn: return s.t("Sign in", "Войти")
-    case .register: return s.t("Send verification code", "Отправить код")
-    case .reset: return s.t("Send reset code", "Отправить код сброса")
-    case .resetConfirm: return s.t("Change password", "Изменить пароль")
+  private var signUpGroup: some View {
+    VStack(alignment: .leading, spacing: 0) {
+      AccountOutlinedField(
+        label: s.r("account_email"), text: $signUpEmail, error: fieldErrors[.email],
+        content: .emailAddress, keyboard: .emailAddress, limit: 254)
+      AccountOutlinedField(
+        label: s.r("account_password"), text: $password, error: fieldErrors[.password],
+        secure: true, content: .newPassword, limit: 128
+      )
+      .padding(.top, Space.md)
+      Text(s.r("account_password_requirements")).appFont(.caption).foregroundStyle(ink)
+        .padding(.top, Space.xs)
+      AccountOutlinedField(
+        label: s.r("email_auth_confirm_password"), text: $confirm, error: fieldErrors[.confirm],
+        secure: true, content: .newPassword, limit: 128
+      )
+      .padding(.top, Space.md)
+      .submitLabel(.done)
+      .onSubmit(submitSignUp)
+      Button(s.r("email_auth_send_code"), action: submitSignUp)
+        .appButton(.filled, fullWidth: true)
+        .padding(.top, Space.lg)
     }
   }
 
-  private func submit() {
-    problem = nil
-    notice = nil
-    switch mode {
-    case .signIn:
-      if let issue = AccountPolicy.credentialIssue(email: email, password: password) {
-        return show(issue.1, at: issue.0)
-      }
-      run(.signIn) { try await session.signIn(email: email, password: password) }
-    case .register:
-      if let issue = AccountPolicy.credentialIssue(email: email, password: password)
-        ?? AccountPolicy.newPasswordIssue(password, confirm: confirm)
-      {
-        return show(issue.1, at: issue.0)
-      }
-      run(.register) { try await session.register(email: email, password: password) }
-    case .reset:
-      guard AccountPolicy.emailIsValid(email) else { return show(.emailInvalid, at: .email) }
-      run(.resetRequest) {
-        let seconds = try await session.requestPasswordReset(email: email)
-        resetMinutes = max(1, (seconds + 59) / 60)
-        mode = .resetConfirm
-        focus = .code
-      }
-    case .resetConfirm:
-      guard AccountPolicy.codeIsValid(code) else { return show(.codeInvalid, at: .code) }
-      if let issue = AccountPolicy.newPasswordIssue(password, confirm: confirm) {
-        return show(issue.1, at: issue.0)
-      }
-      run(.resetConfirm) {
-        try await session.confirmPasswordReset(email: email, code: code, newPassword: password)
-        password = ""
-        confirm = ""
+  private var codeGroup: some View {
+    VStack(alignment: .leading, spacing: 0) {
+      AccountOutlinedField(
+        label: s.r("email_auth_code_hint"), text: $code, error: fieldErrors[.code],
+        content: .oneTimeCode, keyboard: .numberPad, limit: 6, large: true)
+      Text(s.r("email_auth_code_caption")).appFont(.caption).foregroundStyle(ink)
+        .padding(.top, Space.xs)
+      Button(s.r("email_auth_verify_submit"), action: submitCode)
+        .appButton(.filled, fullWidth: true)
+        .padding(.top, Space.lg)
+      Button(s.r("email_auth_change_email")) {
+        clearErrors()
         code = ""
-        mode = .signIn
-        notice = AccountMessage.resetDone.text(ru: s.russian)
+        Task { await session.cancelVerification() }
+        show(.signUp)
       }
+      .appButton(.text, fullWidth: true)
+      .padding(.top, Space.xs)
     }
   }
 
-  private func show(_ message: AccountMessage, at field: AccountPolicy.Field?) {
-    problem = AccountProblem(field: field, text: message.text(ru: s.russian))
-    focus = field
+  private var resetRequestGroup: some View {
+    VStack(alignment: .leading, spacing: 0) {
+      AccountOutlinedField(
+        label: s.r("account_email"), text: $resetEmail, error: fieldErrors[.email],
+        content: .emailAddress, keyboard: .emailAddress, limit: 254
+      )
+      .submitLabel(.send)
+      .onSubmit(submitResetRequest)
+      Button(s.r("email_auth_reset_send"), action: submitResetRequest)
+        .appButton(.filled, fullWidth: true)
+        .padding(.top, Space.lg)
+      Button(s.r("email_auth_reset_have_code"), action: openResetConfirm)
+        .appButton(.text, fullWidth: true)
+        .padding(.top, Space.xs)
+    }
   }
 
+  private var resetConfirmGroup: some View {
+    VStack(alignment: .leading, spacing: 0) {
+      AccountOutlinedField(
+        label: s.r("email_auth_code_hint"), text: $code, error: fieldErrors[.code],
+        content: .oneTimeCode, keyboard: .numberPad, limit: 6, large: true)
+      Text(s.r("email_auth_code_caption")).appFont(.caption).foregroundStyle(ink)
+        .padding(.top, Space.xs)
+      AccountOutlinedField(
+        label: s.r("email_auth_new_password"), text: $password, error: fieldErrors[.password],
+        secure: true, content: .newPassword, limit: 128
+      )
+      .padding(.top, Space.md)
+      Text(s.r("account_password_requirements")).appFont(.caption).foregroundStyle(ink)
+        .padding(.top, Space.xs)
+      AccountOutlinedField(
+        label: s.r("email_auth_confirm_password"), text: $confirm, error: fieldErrors[.confirm],
+        secure: true, content: .newPassword, limit: 128
+      )
+      .padding(.top, Space.md)
+      .submitLabel(.done)
+      .onSubmit(submitResetConfirm)
+      Button(s.r("email_auth_reset_submit"), action: submitResetConfirm)
+        .appButton(.filled, fullWidth: true)
+        .padding(.top, Space.lg)
+      Button(s.r("email_auth_reset_request_again")) { show(.resetRequest) }
+        .appButton(.text, fullWidth: true)
+        .padding(.top, Space.xs)
+    }
+  }
+
+  // MARK: Actions (Android `EmailAuthController`)
+
+  private func switchTab(_ target: Step) {
+    guard target != step else { return }
+    if target == .signIn {
+      let typed = signUpEmail.trimmingCharacters(in: .whitespaces)
+      if !typed.isEmpty { signInEmail = typed }
+    } else {
+      let typed = signInEmail.trimmingCharacters(in: .whitespaces)
+      if !typed.isEmpty { signUpEmail = typed }
+    }
+    show(target)
+  }
+
+  /// A new step starts without passwords or errors.
+  private func show(_ target: Step) {
+    password = ""
+    confirm = ""
+    clearErrors()
+    step = target
+  }
+
+  private func clearErrors() {
+    fieldErrors = [:]
+    banner = nil
+  }
+
+  private func fieldError(_ field: Field, _ message: AccountMessage) {
+    fieldErrors[field] = s.text(message)
+  }
+
+  private func submitSignIn() {
+    let email = signInEmail.trimmingCharacters(in: .whitespaces)
+    let typed = password
+    password = ""
+    clearErrors()
+    if let issue = AccountPolicy.credentialIssue(email: email, password: typed) {
+      return fieldError(issue.0 == .email ? .email : .password, issue.1)
+    }
+    run(.signIn) { try await session.signIn(email: email, password: typed) }
+  }
+
+  private func submitSignUp() {
+    let email = signUpEmail.trimmingCharacters(in: .whitespaces)
+    let typed = password
+    let again = confirm
+    password = ""
+    confirm = ""
+    clearErrors()
+    guard AccountPolicy.emailIsValid(email) else { return fieldError(.email, .emailInvalid) }
+    if let issue = AccountPolicy.newPasswordIssue(typed, confirm: again) {
+      return fieldError(issue.0 == .confirm ? .confirm : .password, issue.1)
+    }
+    run(.register) {
+      try await session.register(email: email, password: typed)
+      code = ""
+    }
+  }
+
+  private func submitCode() {
+    clearErrors()
+    guard AccountPolicy.codeIsValid(code) else { return fieldError(.code, .codeInvalid) }
+    let typed = code.trimmingCharacters(in: .whitespaces)
+    run(.verify) { try await session.verify(code: typed) }
+  }
+
+  private func submitResetRequest() {
+    let email = resetEmail.trimmingCharacters(in: .whitespaces)
+    clearErrors()
+    guard AccountPolicy.emailIsValid(email) else { return fieldError(.email, .emailInvalid) }
+    run(.resetRequest) {
+      let seconds = try await session.requestPasswordReset(email: email)
+      pendingEmail = email
+      codeMinutes = max(1, (seconds + 59) / 60)
+      code = ""
+      show(.resetConfirm)
+    }
+  }
+
+  private func openResetConfirm() {
+    let email = resetEmail.trimmingCharacters(in: .whitespaces)
+    clearErrors()
+    guard AccountPolicy.emailIsValid(email) else { return fieldError(.email, .emailInvalid) }
+    pendingEmail = email
+    codeMinutes = 15
+    code = ""
+    show(.resetConfirm)
+  }
+
+  private func submitResetConfirm() {
+    let typedCode = code.trimmingCharacters(in: .whitespaces)
+    let typed = password
+    let again = confirm
+    password = ""
+    confirm = ""
+    clearErrors()
+    guard AccountPolicy.codeIsValid(typedCode) else { return fieldError(.code, .codeInvalid) }
+    if let issue = AccountPolicy.newPasswordIssue(typed, confirm: again) {
+      return fieldError(issue.0 == .confirm ? .confirm : .password, issue.1)
+    }
+    let email = pendingEmail.isEmpty ? resetEmail.trimmingCharacters(in: .whitespaces) : pendingEmail
+    guard AccountPolicy.emailIsValid(email) else {
+      show(.resetRequest)
+      return fieldError(.email, .emailInvalid)
+    }
+    run(.resetConfirm) {
+      try await session.confirmPasswordReset(email: email, code: typedCode, newPassword: typed)
+      notice = s.text(.resetDone)
+      signInEmail = email
+      code = ""
+      show(.signIn)
+    }
+  }
+
+  /// One request at a time; a failure is the banner above the card, as on Android.
   private func run(_ action: AccountAction, _ work: @escaping () async throws -> Void) {
     guard !busy else { return }
-    if session.demo { return show(.unavailable, at: nil) }
+    if session.demo {
+      banner = s.text(.unavailable)
+      return
+    }
     busy = true
-    focus = nil
     Task {
       do {
         try await work()
       } catch {
-        let message = AccountMessage.of(AccountError.from(error), action: action)
-        show(message, at: AccountProblem.field(for: message))
+        banner = s.text(AccountMessage.of(AccountError.from(error), action: action))
       }
       busy = false
     }
   }
 }
 
-/// The six-digit code of an email registration.
-struct AccountCodeStep: View {
-  @EnvironmentObject var s: Store
-  @EnvironmentObject var session: Session
-  let step: VerificationStep
-  @State private var code = ""
-  @State private var busy = false
-  @State private var problem: AccountProblem?
-  @FocusState private var focus: AccountPolicy.Field?
-
-  var body: some View {
-    VStack(alignment: .leading, spacing: 14) {
-      AccountHeader(
-        title: s.t("Enter verification code", "Введите код"),
-        subtitle: s.t(
-          "Enter the 6-digit code sent to \(step.email). The code expires in \(step.minutes) minutes.",
-          "Введите 6-значный код, отправленный на \(step.email). Код действует \(step.minutes) мин."))
-      AccountField(
-        title: s.t("6-digit code", "6-значный код"), text: $code, field: .code, focus: $focus,
-        content: .oneTimeCode, keyboard: .numberPad, problem: problem,
-        caption: s.t(
-          "6 digits from the email. Check spam if you do not see it.",
-          "6 цифр из письма. Если письма нет, проверьте папку Спам."))
-      if let problem, problem.field == nil { AccountProblemRow(text: problem.text) }
-      AccountBusyButton(title: s.t("Confirm code", "Подтвердить код"), busy: busy, action: submit)
-      AccountLinkButton(title: s.t("Use a different email", "Указать другую почту")) {
-        Task { await session.cancelVerification() }
-      }
-    }
-    .onAppear { focus = .code }
-  }
-
-  private func submit() {
-    guard !busy else { return }
-    guard AccountPolicy.codeIsValid(code) else {
-      problem = AccountProblem(field: .code, text: AccountMessage.codeInvalid.text(ru: s.russian))
-      return
-    }
-    problem = nil
-    busy = true
-    Task {
-      do {
-        try await session.verify(code: code)
-      } catch {
-        let message = AccountMessage.of(AccountError.from(error), action: .verify)
-        problem = AccountProblem(field: AccountProblem.field(for: message), text: message.text(ru: s.russian))
-      }
-      busy = false
-    }
+extension Store {
+  /// An account message in the app's language: Android's string, or the iPhone's own text
+  /// where Android has none.
+  func text(_ message: AccountMessage) -> String {
+    if let name = message.resource { return r(name) }
+    return message.fallback(ru: russian)
   }
 }
 
-/// The public nickname of a new account, with the rules it accepts.
-struct AccountNicknameStep: View {
-  @EnvironmentObject var s: Store
-  @EnvironmentObject var session: Session
-  /// The nickname already sent once: a retry must send exactly it.
-  let frozen: String?
-  @State private var nickname = ""
-  @State private var busy = false
-  @State private var problem: AccountProblem?
-  @FocusState private var focus: AccountPolicy.Field?
-
-  var body: some View {
-    VStack(alignment: .leading, spacing: 14) {
-      AccountHeader(
-        title: s.t("Choose a nickname", "Выберите псевдоним"),
-        subtitle: s.t(
-          "A public nickname is required before the account is created. You can cancel and return to Guest.",
-          "Публичный псевдоним нужен до создания аккаунта. Можно отменить и остаться гостем."))
-      AccountField(
-        title: s.t("Nickname", "Псевдоним"), text: $nickname, field: .nickname, focus: $focus,
-        content: .nickname, problem: problem,
-        caption: s.t(
-          "3 to 24 letters of one alphabet, digits or _. Can be changed every 30 days.",
-          "От 3 до 24 букв одного алфавита, цифр или _. Можно менять раз в 30 дней.")
-      )
-      .disabled(frozen != nil || busy)
-      .submitLabel(.done)
-      .onSubmit(submit)
-      Text(AccountTexts.rulesAcceptance(ru: s.russian)).font(.callout)
-      AccountLegalLinks()
-      if let problem, problem.field == nil { AccountProblemRow(text: problem.text) }
-      AccountBusyButton(
-        title: frozen == nil
-          ? s.t("Create account", "Создать аккаунт")
-          : s.t("Finish creating account", "Завершить создание аккаунта"),
-        busy: busy, action: submit)
-      AccountLinkButton(title: s.t("Cancel and stay Guest", "Отменить и остаться гостем")) { cancel() }
-        .disabled(busy)
-    }
-    .onAppear { nickname = frozen ?? nickname }
-    .onChange(of: frozen) { _, value in nickname = value ?? nickname }
-  }
-
-  private func submit() {
-    guard !busy else { return }
-    if frozen == nil, let issue = AccountPolicy.nicknameIssue(nickname) {
-      problem = AccountProblem(field: .nickname, text: issue.text(ru: s.russian))
-      return
-    }
-    problem = nil
-    busy = true
-    Task {
-      do {
-        try await session.completeProfile(nickname: nickname)
-      } catch {
-        let message = AccountMessage.of(AccountError.from(error), action: .nickname)
-        problem = AccountProblem(field: AccountProblem.field(for: message), text: message.text(ru: s.russian))
-      }
-      busy = false
-    }
-  }
-
-  private func cancel() {
-    busy = true
-    Task {
-      do {
-        try await session.cancelSignup()
-      } catch {
-        let message = AccountMessage.of(AccountError.from(error), action: .nickname)
-        problem = AccountProblem(field: nil, text: message.text(ru: s.russian))
-      }
-      busy = false
-    }
-  }
-}
-
-/// Sign-in with Yandex ID in the system web sheet.
-private struct AccountYandexButton: View {
-  @EnvironmentObject var s: Store
-  @EnvironmentObject var session: Session
-  @State private var busy = false
-  @State private var problem: String?
-
-  var body: some View {
-    VStack(alignment: .leading, spacing: 8) {
-      Button {
-        busy = true
-        Task {
-          do {
-            try await session.signInWithYandex()
-          } catch {
-            let failure = AccountError.from(error)
-            problem = failure == .cancelled ? nil : AccountMessage.of(failure, action: .signIn).text(ru: s.russian)
-          }
-          busy = false
-        }
-      } label: {
-        Text(s.t("Sign in with Yandex ID", "Войти с Яндекс ID")).frame(maxWidth: .infinity)
-      }
-      .glassButton().controlSize(.large).disabled(busy || session.demo)
-      if let problem { AccountProblemRow(text: problem) }
-    }
-  }
-}
-
-/// A problem with a form, shown next to its field, or under the form when it has none.
-struct AccountProblem: Equatable {
-  let field: AccountPolicy.Field?
-  let text: String
-
-  static func field(for message: AccountMessage) -> AccountPolicy.Field? {
-    switch message {
-    case .emailInvalid, .alreadyRegistered: return .email
-    case .passwordInvalid, .credentials, .reauthPassword: return .password
-    case .passwordsDiffer: return .confirm
-    case .codeInvalid, .invalidCode: return .code
-    case .nicknameInvalid, .nicknameTaken, .nicknameRequired: return .nickname
-    default: return nil
-    }
-  }
-}
-
-/// A labelled text field with its problem underneath.
-struct AccountField: View {
-  let title: String
+/// `App.TextInputLayout.Outlined` for account forms: the design system's outlined field
+/// (`OutlinedField`) with what sign-in needs on top: a secure entry, the keyboard and the
+/// autofill kind, and the large centred digits of a code field. The error sits under it in
+/// `disease_red`, otherwise the helper text.
+struct AccountOutlinedField: View {
+  let label: String
   @Binding var text: String
-  let field: AccountPolicy.Field
-  var focus: FocusState<AccountPolicy.Field?>.Binding
-  var secure = false
+  var error: String? = nil
+  var helper: String? = nil
+  var secure: Bool = false
   var content: UITextContentType? = nil
   var keyboard: UIKeyboardType = .default
-  var problem: AccountProblem? = nil
-  var caption: String? = nil
+  var limit: Int? = nil
+  /// The code field: 24 bold digits in the middle.
+  var large: Bool = false
+  /// The colour behind the field, so the label's cut-out matches (a card by default).
+  var surface: Color = tone("surface_container_low")
+  var identifier: String? = nil
+  @FocusState private var focused: Bool
 
   var body: some View {
-    VStack(alignment: .leading, spacing: 6) {
-      Text(title).font(.subheadline.bold())
-      input
+    VStack(alignment: .leading, spacing: Space.xs) {
+      field
+        .foregroundStyle(ink)
         .textContentType(content)
         .keyboardType(keyboard)
         .textInputAutocapitalization(.never)
         .autocorrectionDisabled()
-        .focused(focus, equals: field)
-        .padding(12)
-        .background(soft, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
-        .overlay {
-          RoundedRectangle(cornerRadius: 12, style: .continuous)
-            .stroke(message == nil ? Color.clear : danger, lineWidth: 1.5)
+        .focused($focused)
+        .accessibilityLabel(Text(label))
+        .accessibilityIdentifier(identifier ?? "")
+        .padding(.horizontal, Space.lg).padding(.vertical, 14)
+        .frame(minHeight: 56)
+        .overlay(
+          RoundedRectangle(cornerRadius: Radius.md, style: .continuous)
+            .strokeBorder(outline, lineWidth: focused || error != nil ? Stroke.focus : Stroke.hairline)
+        )
+        .overlay(alignment: .topLeading) {
+          Text(label).appFont(.caption).foregroundStyle(labelInk)
+            .padding(.horizontal, Space.xs).background(surface)
+            .offset(x: Space.md, y: -8)
+            .accessibilityHidden(true)
         }
-        .accessibilityLabel(title)
-      if let message {
-        AccountProblemRow(text: message)
-      } else if let caption {
-        Text(caption).font(.caption)
+        .padding(.top, 8)
+      if let error {
+        Text(error).appFont(.caption).foregroundStyle(tone("disease_red"))
+          .padding(.horizontal, Space.lg)
+      } else if let helper {
+        Text(helper).appFont(.caption).foregroundStyle(ink)
+          .padding(.horizontal, Space.lg)
       }
+    }
+    .onChange(of: text) { _, new in
+      if let limit, new.count > limit { text = String(new.prefix(limit)) }
     }
   }
 
-  private var message: String? { problem?.field == field ? problem?.text : nil }
+  @ViewBuilder private var field: some View {
+    if large {
+      input.appFont(size: TextSize.headline, weight: .bold).multilineTextAlignment(.center)
+    } else {
+      input.appFont(.body)
+    }
+  }
 
   @ViewBuilder private var input: some View {
     if secure {
@@ -410,65 +453,103 @@ struct AccountField: View {
       TextField("", text: $text)
     }
   }
-}
 
-struct AccountHeader: View {
-  let title: String
-  let subtitle: String
-  var body: some View {
-    VStack(alignment: .leading, spacing: 4) {
-      Text(title).font(.title3.bold())
-      Text(subtitle).font(.callout)
-    }
+  private var outline: Color {
+    if error != nil { return tone("disease_red") }
+    return focused ? tone("primary") : tone("card_stroke")
+  }
+
+  private var labelInk: Color {
+    if error != nil { return tone("disease_red") }
+    return focused ? tone("primary") : ink
   }
 }
 
-struct AccountProblemRow: View {
+/// `bg_email_error`: a failed request above the form, 13 bold in ink on `disease_red_bg`
+/// with a `disease_red` hairline.
+struct AccountErrorBanner: View {
   let text: String
+
   var body: some View {
-    Label {
-      Text(text).font(.caption.bold())
-    } icon: {
-      Image(systemName: "exclamationmark.circle.fill").foregroundStyle(danger)
-    }
-    .accessibilityElement(children: .combine)
+    Text(text).appFont(size: TextSize.bodySmall, weight: .bold).foregroundStyle(ink)
+      .frame(maxWidth: .infinity, alignment: .leading)
+      .padding(Space.md)
+      .background(
+        tone("disease_red_bg"), in: RoundedRectangle(cornerRadius: Radius.md, style: .continuous)
+      )
+      .overlay(
+        RoundedRectangle(cornerRadius: Radius.md, style: .continuous)
+          .strokeBorder(tone("disease_red"), lineWidth: Stroke.hairline)
+      )
+      .accessibilityIdentifier("accountError")
   }
 }
 
-struct AccountNoticeRow: View {
-  let text: String
-  var body: some View {
-    Label {
-      Text(text).font(.callout)
-    } icon: {
-      Image(systemName: "checkmark.circle.fill").foregroundStyle(leaf)
-    }
+/// `App.Button.Yandex`: Yandex ID's own button look, black with white 16 medium text, a
+/// pill 56 high, the multi-colour `ic_yandex_id` at 26 before the label.
+struct AccountYandexButtonStyle: ButtonStyle {
+  @Environment(\.isEnabled) private var enabled: Bool
+
+  func makeBody(configuration: Configuration) -> some View {
+    configuration.label
+      .appFont(size: TextSize.titleSmall, weight: .medium)
+      .foregroundStyle(tone("yandex_button_on_background"))
+      .padding(.horizontal, Space.lg)
+      .frame(maxWidth: .infinity, minHeight: 56)
+      .background(
+        configuration.isPressed ? tone("yandex_button_ripple") : tone("yandex_button_background"),
+        in: Capsule()
+      )
+      .opacity(enabled ? 1 : 0.5)
+      .contentShape(Capsule())
   }
 }
 
-/// The one main action of a step. The label keeps its size while the spinner shows.
-struct AccountBusyButton: View {
-  let title: String
-  let busy: Bool
-  let action: () -> Void
+/// `App.Button.ProviderOutlined`: a `surface` pill 56 high with the `card_stroke` outline,
+/// the label and its 22 icon in ink (sign in with email).
+struct AccountProviderButtonStyle: ButtonStyle {
+  @Environment(\.isEnabled) private var enabled: Bool
+
+  func makeBody(configuration: Configuration) -> some View {
+    configuration.label
+      .appFont(size: TextSize.titleSmall, weight: .medium)
+      .foregroundStyle(enabled ? ink : tone("guest_locked"))
+      .padding(.horizontal, Space.lg)
+      .frame(maxWidth: .infinity, minHeight: 56)
+      .background(
+        configuration.isPressed ? tone("surface_container") : tone("surface"), in: Capsule()
+      )
+      .overlay(Capsule().strokeBorder(tone("card_stroke"), lineWidth: Stroke.hairline))
+      .contentShape(Capsule())
+  }
+}
+
+/// The two sign-in buttons of the account screen and the quick sign-in sheet.
+struct AccountProviderButtons: View {
+  @EnvironmentObject var s: Store
+  var busy: Bool = false
+  let yandex: () -> Void
+  let email: () -> Void
+
   var body: some View {
-    Button(action: action) {
-      ZStack {
-        Text(title).opacity(busy ? 0 : 1)
-        if busy { ProgressView() }
+    VStack(spacing: Space.sm) {
+      Button(action: yandex) {
+        HStack(spacing: Space.md) {
+          Icon("ic_yandex_id", size: 26)
+          Text(s.r("account_continue_yandex"))
+        }
       }
-      .frame(maxWidth: .infinity)
+      .buttonStyle(AccountYandexButtonStyle())
+      .accessibilityIdentifier("yandexSignIn")
+      Button(action: email) {
+        HStack(spacing: Space.md) {
+          Icon("ic_mail", size: 22, tinted: true)
+          Text(s.r("account_email_sign_in"))
+        }
+      }
+      .buttonStyle(AccountProviderButtonStyle())
+      .accessibilityIdentifier("emailSignIn")
     }
-    .glassButton(prominent: true)
-    .controlSize(.large)
     .disabled(busy)
-  }
-}
-
-struct AccountLinkButton: View {
-  let title: String
-  let action: () -> Void
-  var body: some View {
-    Button(title, action: action).font(.callout.bold()).tint(leaf)
   }
 }

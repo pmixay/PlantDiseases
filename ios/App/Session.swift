@@ -82,6 +82,7 @@ final class Session: ObservableObject {
       engine = AccountEngine(vault: KeychainVault(), transport: AccountEngine.urlSession)
     }
     API.token = { [weak self] fresh in await self?.accessToken(fresh: fresh) }
+    ProfileTheme.start()
     guard let engine else { return }
     engine.onChange = { [weak self] phase in self?.update(phase) }
     Task { await self.start() }
@@ -248,10 +249,12 @@ final class Session: ObservableObject {
   }
 }
 
-/// Hosts the quick sign-in sheet. The app root has one; every sheet whose content can ask
-/// for an account adds its own, because a covered screen cannot present.
+/// Hosts the quick sign-in sheet and the limit dialog. The app root has one; every sheet
+/// whose content can ask for an account or spend an allowance adds its own, because a
+/// covered screen cannot present. Only the last one on screen presents.
 struct SignInGate: ViewModifier {
   @EnvironmentObject var session: Session
+  @ObservedObject private var limits = LimitCenter.shared
   @State private var id = UUID()
   func body(content: Content) -> some View {
     content
@@ -264,6 +267,18 @@ struct SignInGate: ViewModifier {
         onDismiss: { session.promptClosed() }
       ) { reason in
         QuickSignIn(reason: reason)
+      }
+      .sheet(
+        item: Binding(
+          get: { session.gates.last == id && session.prompt == nil ? limits.dialog : nil },
+          set: { if $0 == nil { limits.dialog = nil } }),
+        onDismiss: {
+          guard limits.signInAfter else { return }
+          limits.signInAfter = false
+          Task { _ = await session.requireAccount(.general) }
+        }
+      ) { dialog in
+        LimitDialogSheet(dialog: dialog)
       }
   }
 }

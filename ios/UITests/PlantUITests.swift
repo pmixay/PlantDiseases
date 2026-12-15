@@ -162,25 +162,32 @@ extension PlantUITests {
     back()
 
     tap(app.tabBars.buttons["Profile"])
-    title("Profile")
+    XCTAssertTrue(app.staticTexts["profileTitle"].waitForExistence(timeout: 8))
     screenshot("Profile")
-    tap(app.buttons["See plans"])
-    title("Plans")
+    tap(app.buttons["seePlans"])
+    XCTAssertTrue(app.staticTexts["plansStatus"].waitForExistence(timeout: 8))
     screenshot("Plans")
     back()
-    if !app.buttons["Community Rules"].isHittable { app.swipeUp() }
-    tap(app.buttons["Community Rules"])
+    // A guest's member-only action opens the quick sign-in sheet in place.
+    if !app.buttons["profileAchievements"].isHittable { app.swipeUp() }
+    tap(app.buttons["profileAchievements"])
+    XCTAssertTrue(app.staticTexts["quickSignInTitle"].waitForExistence(timeout: 8))
+    screenshot("Quick-sign-in")
+    app.swipeDown(velocity: .fast)
+    // The account screen: the account disclosure first (with the community rules), then the
+    // email form. Demo mode forgets the acceptance, so every run starts at the disclosure.
+    if !app.buttons["profileSignIn"].isHittable { app.swipeDown() }
+    tap(app.buttons["profileSignIn"])
+    title("Account")
+    tap(app.buttons["emailSignIn"])
+    XCTAssertTrue(app.buttons["disclosureAccept"].waitForExistence(timeout: 8))
+    screenshot("Sign-in-disclosure")
+    tap(app.buttons["disclosureRules"])
     XCTAssertTrue(app.staticTexts["What belongs here"].waitForExistence(timeout: 8))
     screenshot("Rules")
-    back()
-    app.swipeDown()
-    // A guest's sign-in opens in place, as a sheet: the account disclosure first, then the
-    // email form. Demo mode forgets the acceptance, so every run starts at the disclosure.
-    tap(app.buttons["Sign in"])
-    XCTAssertTrue(app.buttons["Accept and continue"].waitForExistence(timeout: 8))
-    screenshot("Sign-in-disclosure")
-    if !app.buttons["Accept and continue"].isHittable { app.swipeUp() }
-    tap(app.buttons["Accept and continue"])
+    tap(app.buttons["rulesClose"])
+    if !app.buttons["disclosureAccept"].isHittable { app.swipeUp() }
+    tap(app.buttons["disclosureAccept"])
     XCTAssertTrue(app.secureTextFields.firstMatch.waitForExistence(timeout: 8))
     screenshot("Sign-in")
   }
