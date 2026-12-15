@@ -65,7 +65,8 @@ struct Profile: View {
         .accessibilityIdentifier("profileEdit")
       }
     }
-    .frame(minHeight: 56)
+    // PageHeader's row: 40 high, the height of the edit button.
+    .frame(minHeight: 40)
   }
 
   @ViewBuilder private var links: some View {

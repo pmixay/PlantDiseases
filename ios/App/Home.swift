@@ -23,7 +23,7 @@ struct Home: View {
         diseasesSection
         guideSection.padding(.top, Space.xl)
       }
-      .padding(.top, Space.sm).padding(.bottom, Space.xl3)
+      .padding(.bottom, Space.xl3)
     }
     .tabPage()
     .softScrollEdges()

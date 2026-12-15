@@ -170,7 +170,9 @@ struct PageHeader<Actions: View>: View {
         Text(subtitle).appFont(.body).foregroundStyle(ink)
       }
     }
-    .padding(.horizontal, Space.gutter).padding(.top, Space.sm)
+    // No space above: the status bar area already holds the header clear of the clock, so
+    // the title sits where a pushed page's navigation bar title sits.
+    .padding(.horizontal, Space.gutter)
     .frame(maxWidth: .infinity, alignment: .leading)
   }
 }

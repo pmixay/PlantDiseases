@@ -210,22 +210,26 @@ struct ResultView: View {
         VStack(alignment: .leading, spacing: Space.xxs) {
           Text(statusLabel(state).uppercased()).appFont(size: 13, weight: .medium)
             .tracking(0.6).foregroundStyle(status.strong)
-          HStack(alignment: .firstTextBaseline, spacing: Space.xs) {
-            Text(diseaseName(state)).appFont(size: 18, weight: .medium).foregroundStyle(ink)
-              .fixedSize(horizontal: false, vertical: true)
+          // The name and its help ring share one line, centred on each other. A long name
+          // shrinks to 14 and then ends in dots (`fitDiseaseNameToQuestionButton`).
+          HStack(alignment: .center, spacing: Space.xs) {
+            Text(diseaseName(state)).appFont(size: 18, weight: .medium).tracking(-0.18)
+              .foregroundStyle(ink).lineLimit(1).minimumScaleFactor(14.0 / 18.0)
               .accessibilityIdentifier("verdict")
             if !state.rejected {
               Button {
                 appearance = true
               } label: {
                 // `bg_disease_appearance_button`: a 16pt ring in ink around the small mark.
+                // The row keeps the ring's own 16pt, so it cannot push the name down; the
+                // touch area reaches 14pt past it on every side.
                 Icon("ic_question", size: 26).foregroundStyle(ink)
                   .frame(width: 16, height: 16)
                   .overlay(Circle().strokeBorder(ink, lineWidth: 1.5))
-                  .frame(width: 32, height: 32)
-                  .contentShape(Rectangle())
+                  .contentShape(Rectangle().inset(by: -14))
               }
               .buttonStyle(.plain)
+              .offset(y: -1)
               .accessibilityLabel(Text(s.r("example_photos_label")))
               .accessibilityIdentifier("appearance")
             }
@@ -235,17 +239,17 @@ struct ResultView: View {
       }
       if state.showsConfidence, d.confidence != nil {
         HStack {
-          Text(s.r("confidence_label")).appFont(.bodyMedium).foregroundStyle(ink)
+          Text(s.r("confidence_label")).appFont(.body).foregroundStyle(ink)
           Spacer()
-          Text(s.r("confidence_format", d.percent)).appFont(size: 14, weight: .bold)
+          Text(s.r("confidence_format", d.percent)).appFont(.bodyMedium)
             .foregroundStyle(tone("primary"))
         }
-        .padding(.top, Space.lg)
+        .padding(.top, Space.md)
         ResultBar(value: Double(max(0, min(1, d.confidence ?? 0))), height: 8)
           .padding(.top, Space.sm)
       }
       Text(s.relativeTime(scan.date)).appFont(.bodySmall).foregroundStyle(ink)
-        .padding(.top, Space.md)
+        .padding(.top, Space.sm)
       if let advisory = state.advisory { advisoryView(advisory).padding(.top, Space.md) }
       recheck(state)
     }
