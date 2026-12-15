@@ -1,6 +1,6 @@
 import SwiftUI
 
-/// The feed of the Community tab: filters, spaces, search and paging. Network calls and
+/// The feed of the Community tab: filters, spaces, follows and paging. Network calls and
 /// decisions are here or in PlantCore (`CommunityAPI`, `ForumList`), never in the views.
 @MainActor
 final class CommunityFeedModel: ObservableObject {
@@ -13,16 +13,11 @@ final class CommunityFeedModel: ObservableObject {
   @Published private(set) var spaces = [ForumSpace]()
   @Published private(set) var followed = Set<String>()
   @Published private(set) var following = false
-
-  @Published var search = ForumSearch()
-  @Published private(set) var results = [ForumPost]()
-  @Published private(set) var resultsCursor: String?
-  @Published private(set) var searching = false
-  @Published private(set) var searched = false
-  @Published private(set) var searchFailure: ForumRefusal?
+  /// A moderator's decision to show once (`CommunityFragment.showNewDecision`).
+  @Published var decision: ModNotice?
 
   private var generation = 0
-  private var searchGeneration = 0
+  private static let decisionKey = "forum.decision_shown_at"
 
   static func cancelled(_ error: Error) -> Bool {
     error is CancellationError || (error as? URLError)?.code == .cancelled
@@ -63,36 +58,6 @@ final class CommunityFeedModel: ObservableObject {
     }
   }
 
-  func runSearch(blocked: Set<String>, more: Bool = false) async {
-    guard search.runnable else {
-      results = []
-      resultsCursor = nil
-      searched = false
-      searchFailure = nil
-      return
-    }
-    if more && resultsCursor == nil { return }
-    searchGeneration += 1
-    let mine = searchGeneration
-    searching = true
-    searchFailure = nil
-    do {
-      let page: ForumFeed = try await API.fetch(
-        CommunityAPI.search(search, cursor: more ? resultsCursor : nil))
-      guard mine == searchGeneration else { return }
-      results = ForumList.merge(more ? results : [], page.items, blocked: blocked)
-      resultsCursor = page.next_cursor
-    } catch {
-      guard mine == searchGeneration, !Self.cancelled(error) else { return }
-      if !more {
-        results = []
-        searchFailure = ForumRefusal(error)
-      }
-    }
-    searching = false
-    searched = true
-  }
-
   func loadSpaces(signedIn: Bool) async {
     if spaces.isEmpty, let reply: ForumSpaces = try? await API.fetch(CommunityAPI.spaces()) {
       spaces = reply.items
@@ -104,6 +69,18 @@ final class CommunityFeedModel: ObservableObject {
     if let reply: ForumFollowedSpaces = try? await API.fetch(CommunityAPI.followedSpaces()) {
       followed = Set(reply.items)
     }
+  }
+
+  /// The newest moderator decision about the member's own content, once, and only while
+  /// it is recent; after that it lives in the moderation notices.
+  func checkDecision() async {
+    guard let reply: ModNotices = try? await API.fetch(CommunityAPI.notices()) else { return }
+    let defaults = UserDefaults.standard
+    let now = Int(Date().timeIntervalSince1970)
+    let picked = ForumDecisionPopup.pick(
+      reply.items, shownAt: defaults.integer(forKey: Self.decisionKey), now: now)
+    defaults.set(picked.shownAt, forKey: Self.decisionKey)
+    if let show = picked.show { decision = show }
   }
 
   /// Follow or unfollow, shown at once and put back if refused.
@@ -142,56 +119,114 @@ final class CommunityFeedModel: ObservableObject {
 
   private func apply(_ id: String, _ state: LikeState) {
     posts = ForumList.updating(posts, id) { $0.likeState = state }
-    results = ForumList.updating(results, id) { $0.likeState = state }
   }
 }
 
-enum CommunitySheet: String, Identifiable {
-  case filters, compose, rules
-  var id: String { rawValue }
+// MARK: Android's feed texts
+
+extension Store {
+  /// `CommunityFragment.TAB_LABELS`.
+  func forumTab(_ tab: FeedTab) -> String {
+    switch tab {
+    case .all: return r("forum_tab_all")
+    case .needsHelp: return r("forum_tab_needs_help")
+    case .solved: return r("forum_tab_solved")
+    case .mine: return r("forum_tab_mine")
+    case .following: return r("forum_tab_following")
+    }
+  }
+
+  /// `CommunityFragment.SORT_LABELS`.
+  func forumSort(_ sort: FeedSort) -> String {
+    switch sort {
+    case .hot: return r("forum_sort_hot")
+    case .new: return r("forum_sort_new")
+    case .top: return r("forum_sort_top")
+    }
+  }
+
+  /// `CommunityFragment.emptyText`.
+  func forumEmpty(_ tab: FeedTab) -> String {
+    switch tab {
+    case .all: return r("forum_empty_all")
+    case .needsHelp: return r("forum_empty_needs_help")
+    case .solved: return r("forum_empty_solved")
+    case .mine: return r("forum_empty_mine")
+    case .following: return r("forum_empty_following")
+    }
+  }
+
+  /// "Post removed: Spam" (`ForumUi.modNoticeHeading`).
+  func forumNoticeHeading(_ notice: ModNotice) -> String {
+    let action: String
+    switch notice.action {
+    case "remove":
+      action = notice.target_type == "answer" ? r("mod_notice_answer_removed") : r("mod_notice_post_removed")
+    case "hide_auto": action = r("mod_notice_hidden")
+    case "warn": action = r("mod_notice_warned")
+    case "mute": action = r("mod_notice_muted")
+    case "ban": action = r("mod_notice_ban")
+    case "lock": action = r("mod_notice_locked")
+    case "move": action = r("mod_notice_moved")
+    default: action = r("mod_action_other")
+    }
+    let reason: String
+    switch notice.reason_code {
+    case "spam": reason = r("mod_reason_spam")
+    case "harassment": reason = r("mod_reason_harassment")
+    case "dangerous_advice": reason = r("mod_reason_dangerous_advice")
+    case "off_topic": reason = r("mod_reason_off_topic")
+    case "inappropriate_image": reason = r("mod_reason_inappropriate_image")
+    case "privacy": reason = r("mod_reason_privacy")
+    case "duplicate": reason = r("mod_reason_duplicate")
+    case "other_rules": reason = r("mod_reason_other")
+    default: reason = r("mod_reason_reports")
+    }
+    return r("mod_notice_heading", action, reason)
+  }
 }
 
-/// The Community tab's root. The tab shell puts it in a `NavigationStack`.
+// MARK: the tab
+
+/// The Community tab's root (`fragment_community.xml`, `CommunityFragment`): the header
+/// with the rules book and the overflow menu, the search bar and the Filters chip, the
+/// filters that differ from the default (each removable) with Follow for a space, the
+/// feed, and the Ask button. The tab shell puts it in a `NavigationStack`.
 struct Community: View {
   @EnvironmentObject var s: Store
   @EnvironmentObject var session: Session
   @StateObject private var model = CommunityFeedModel()
   @ObservedObject private var blocks = CommunityBlocklist.shared
   @ObservedObject private var activity = CommunityActivity.shared
-  @State private var sheet: CommunitySheet?
   @State private var route: ForumRoute?
   @State private var note: String?
+  @State private var showFilters = false
+  @State private var composing = false
+  @State private var showRules = false
+  @State private var searching = false
 
   private var shown: [ForumPost] {
     model.posts.filter { ForumList.shows($0, blocked: blocks.authors) }
   }
-  private var found: [ForumPost] {
-    model.results.filter { ForumList.shows($0, blocked: blocks.authors) }
-  }
 
   var body: some View {
-    List {
-      if model.search.text.isEmpty {
-        feedHeader
-        feedRows
-        feedFooter
-      } else {
-        CommunitySearchRows(model: model, found: found, like: like)
+    ScrollView {
+      LazyVStack(alignment: .leading, spacing: 0) {
+        header
+        searchRow
+        activeFilters
+        feed
       }
+      .padding(.bottom, 96)
     }
-    .listStyle(.plain)
-    .navigationTitle(s.t("Community", "Сообщество"))
-    .searchable(
-      text: $model.search.text,
-      prompt: Text(s.t("Search questions and answers", "Поиск по вопросам и ответам"))
-    )
-    .onSubmit(of: .search) { Task { await model.runSearch(blocked: blocks.authors) } }
-    .task(id: model.search) {
+    .refreshable {
       guard !s.demo else { return }
-      try? await Task.sleep(nanoseconds: 450_000_000)
-      guard !Task.isCancelled else { return }
-      await model.runSearch(blocked: blocks.authors)
+      await model.reload(blocked: blocks.authors)
+      await activity.refresh(signedIn: session.signedIn)
     }
+    .tabPage()
+    .floatingButton(icon: "ic_add", label: s.r("forum_ask"), identifier: "forumAsk", action: ask)
+    .snackbar($note)
     .task(id: model.filter) {
       guard !s.demo else { return }
       await model.reload(blocked: blocks.authors)
@@ -200,104 +235,245 @@ struct Community: View {
       guard !s.demo else { return }
       await model.loadSpaces(signedIn: session.signedIn)
       await activity.refresh(signedIn: session.signedIn)
+      if session.signedIn { await model.checkDecision() }
     }
-    .refreshable {
-      guard !s.demo else { return }
-      await model.reload(blocked: blocks.authors)
-      await activity.refresh(signedIn: session.signedIn)
-    }
-    .toolbar { toolbar }
     .forumDestinations()
     .navigationDestination(item: $route) { ForumRouteView(route: $0) }
-    .sheet(item: $sheet) { sheetView($0) }
+    .navigationDestination(isPresented: $showRules) { CommunityRulesView() }
+    .navigationDestination(isPresented: $searching) { ForumSearchView() }
+    .sheet(isPresented: $showFilters) {
+      ForumFiltersSheet(filter: model.filter, spaces: model.spaces) { model.filter = $0 }
+        .presentationDetents([.medium, .large])
+        .signInGate()
+    }
+    .sheet(isPresented: $composing) {
+      NavigationStack {
+        ForumComposer(mode: .new) { post in
+          composing = false
+          route = .post(post.id)
+          Task { await model.reload(blocked: blocks.authors) }
+        }
+      }
+      .signInGate()
+    }
     .alert(
-      s.t("Community", "Сообщество"),
-      isPresented: Binding(get: { note != nil }, set: { if !$0 { note = nil } })
+      s.r("forum_decision_title"),
+      isPresented: Binding(
+        get: { model.decision != nil }, set: { if !$0 { model.decision = nil } })
     ) {
-      Button("OK") { note = nil }
+      Button(s.r("forum_close"), role: .cancel) { model.decision = nil }
+      Button(s.r("forum_decision_details")) {
+        model.decision = nil
+        route = .notices
+      }
     } message: {
-      Text(note ?? "")
+      Text(decisionMessage)
     }
   }
 
-  // MARK: feed rows
+  private var decisionMessage: String {
+    guard let notice = model.decision else { return "" }
+    var lines = [s.forumNoticeHeading(notice)]
+    if let title = notice.post_title?.trimmingCharacters(in: .whitespaces), !title.isEmpty {
+      lines.append(s.r("forum_quoted", title))
+    }
+    return lines.joined(separator: "\n")
+  }
 
-  @ViewBuilder private var feedHeader: some View {
-    if model.filter.activeCount > 0 || model.filter.space != nil {
-      ScrollView(.horizontal, showsIndicators: false) {
-        HStack(spacing: 8) { activeFilters }
+  // MARK: header
+
+  private var header: some View {
+    PageHeader(s.r("tab_community")) {
+      // The member's answers and replies: Android brings them as notifications, which
+      // the iPhone app does not have.
+      if session.signedIn {
+        HeaderIconButton(
+          icon: "ic_bell", label: s.r("forum_answer_notifs_title"), badge: activity.unread
+        ) { route = .activity }
       }
-      .listRowSeparator(.hidden)
-    }
-  }
-
-  @ViewBuilder private var activeFilters: some View {
-    if model.filter.tab != .all {
-      removable(s.t(model.filter.tab.label)) { model.filter.tab = .all }
-    }
-    if let space = model.filter.space {
-      removable(s.t(ForumLabels.space(space, in: model.spaces))) { model.filter.space = nil }
-      followButton(space)
-    }
-    if model.filter.sort != .hot && model.filter.tab != .needsHelp {
-      removable(s.t(model.filter.sort.label)) { model.filter.sort = .hot }
-    }
-  }
-
-  private func removable(_ text: String, _ remove: @escaping () -> Void) -> some View {
-    Button(action: remove) {
-      HStack(spacing: 4) {
-        Text(text).font(.caption.bold())
-        Image(systemName: "xmark").font(.caption.bold()).foregroundStyle(leaf)
+      HeaderIconButton(icon: "ic_menu_book", label: s.r("community_rules_page_title")) {
+        showRules = true
       }
-      .padding(.horizontal, 10).padding(.vertical, 6)
-      .background(soft, in: Capsule())
+      .accessibilityIdentifier("communityRules")
+      moreMenu
     }
-    .buttonStyle(.borderless)
-    .accessibilityLabel(s.t("Remove filter: ", "Убрать фильтр: ") + text)
   }
 
-  private func followButton(_ slug: String) -> some View {
-    let on = model.followed.contains(slug)
-    return Button {
-      Task {
-        guard await session.requireAccount(.follow) else { return }
-        if let refusal = await model.toggleFollow(slug, blocked: blocks.authors) {
-          note = s.t(refusal.phrase)
+  /// `ForumMenu` of the overflow button: achievements and the map as on Android, then
+  /// screens Android reaches from its notifications and the map.
+  private var moreMenu: some View {
+    Menu {
+      Button {
+        Task {
+          guard await session.requireAccount(.general) else { return }
+          route = .achievements
+        }
+      } label: {
+        Label { Text(s.r("forum_my_achievements")) } icon: { Icon("ic_trophy") }
+      }
+      Button {
+        route = .map
+      } label: {
+        Label { Text(s.r("community_map_title")) } icon: { Icon("ic_world_map") }
+      }
+      Button {
+        route = .nearby
+      } label: {
+        Label { Text(s.t("Scans nearby", "Сканы рядом")) } icon: { Icon("ic_my_location") }
+      }
+      if session.signedIn {
+        Button {
+          route = .notices
+        } label: {
+          Label { Text(s.r("forum_moderation_notices")) } icon: { Icon("ic_shield_check") }
+        }
+        Button {
+          route = .blocks
+        } label: {
+          Label { Text(s.r("community_manage_blocks")) } icon: { Icon("ic_ban") }
         }
       }
     } label: {
-      Chip(
-        text: on ? s.t("Following", "Вы подписаны") : s.t("Follow", "Подписаться"),
-        icon: on ? "checkmark" : "bell", tint: session.signedIn ? leaf : .gray)
+      Icon("ic_more_horiz", size: 24).foregroundStyle(ink)
+        .frame(width: 40, height: 40)
+        .contentShape(Rectangle())
     }
-    .buttonStyle(.borderless)
+    .accessibilityLabel(Text(s.r("forum_more")))
+    .accessibilityIdentifier("communityMore")
   }
 
-  @ViewBuilder private var feedRows: some View {
-    ForEach(shown) { post in
-      NavigationLink(value: ForumRoute.post(post.id)) {
+  // MARK: search and filters
+
+  /// The search bar that opens the search screen, and the Filters chip beside it.
+  private var searchRow: some View {
+    HStack(spacing: Space.sm) {
+      Button {
+        searching = true
+      } label: {
+        HStack(spacing: 10) {
+          Icon("ic_search", size: 20).foregroundStyle(tone("on_surface_secondary"))
+          Text(s.r("forum_search")).appFont(.body).foregroundStyle(ink).lineLimit(1)
+          Spacer(minLength: 0)
+        }
+        .padding(.horizontal, Space.lg)
+        .frame(height: 44)
+        .background(tone("surface_container"), in: Capsule())
+        .contentShape(Capsule())
+      }
+      .buttonStyle(.plain)
+      .accessibilityIdentifier("forumSearch")
+      Button {
+        showFilters = true
+      } label: {
+        HStack(spacing: Space.sm) {
+          Icon("ic_sort", size: 18).foregroundStyle(tone("primary"))
+          Text(filtersTitle).appFont(size: TextSize.body, weight: .medium)
+            .foregroundStyle(ink).lineLimit(1)
+        }
+        .padding(.horizontal, 14)
+        .frame(height: 44)
+        .background(tone("surface_container"), in: Capsule())
+        .contentShape(Capsule())
+      }
+      .buttonStyle(.plain)
+      .accessibilityIdentifier("forumFilters")
+    }
+    .padding(.horizontal, Space.gutter).padding(.top, Space.md)
+  }
+
+  private var filtersTitle: String {
+    let count = model.filter.activeCount
+    return count == 0 ? s.r("forum_filters") : s.r("forum_filters_active", count)
+  }
+
+  /// Only the filters that differ from the default, each removable, and Follow for a
+  /// chosen space (`CommunityFragment.renderActiveFilters`).
+  @ViewBuilder private var activeFilters: some View {
+    let filter = model.filter
+    if filter.activeCount > 0 {
+      ScrollView(.horizontal, showsIndicators: false) {
+        HStack(spacing: Space.sm) {
+          if filter.tab != .all {
+            ForumInputChip(text: s.forumTab(filter.tab), open: { showFilters = true }) {
+              model.filter.tab = .all
+            }
+          }
+          if let space = filter.space {
+            let name = s.forumSpace(space, model.spaces)
+            ForumInputChip(
+              text: name, icon: model.spaces.first { $0.slug == space }?.icon ?? "leaf",
+              open: { showFilters = true }
+            ) { model.filter.space = nil }
+          }
+          if filter.sort != .hot && filter.tab != .needsHelp {
+            ForumInputChip(text: s.forumSort(filter.sort), open: { showFilters = true }) {
+              model.filter.sort = .hot
+            }
+          }
+          if let space = filter.space { followChip(space) }
+        }
+        .padding(.horizontal, Space.gutter)
+      }
+      .padding(.top, Space.sm)
+    }
+  }
+
+  private func followChip(_ slug: String) -> some View {
+    let on = model.followed.contains(slug)
+    let name = s.forumSpace(slug, model.spaces)
+    return FilterChip(
+      on ? s.r("forum_following_space") : s.r("forum_follow_space"), selected: on,
+      icon: on ? nil : "ic_bell"
+    ) {
+      Task {
+        guard await session.requireAccount(.follow) else { return }
+        if let refusal = await model.toggleFollow(slug, blocked: blocks.authors) {
+          note = s.forumError(refusal)
+        }
+      }
+    }
+    .accessibilityLabel(
+      Text(
+        on
+          ? s.r("forum_unfollow_space_description", name)
+          : s.r("forum_follow_space_description", name)))
+  }
+
+  // MARK: feed
+
+  @ViewBuilder private var feed: some View {
+    if shown.isEmpty {
+      Group {
+        if let failure = model.failure {
+          ErrorNotice(text: s.forumError(failure)) {
+            Task { await model.reload(blocked: blocks.authors) }
+          }
+          .padding(.horizontal, Space.gutter)
+        } else if model.loading {
+          ProgressView().frame(maxWidth: .infinity)
+        } else if model.loaded || s.demo {
+          Text(s.forumEmpty(model.filter.tab))
+            .appFont(.body).foregroundStyle(ink).multilineTextAlignment(.center)
+            .frame(maxWidth: .infinity)
+            .padding(.horizontal, Space.xl3)
+        }
+      }
+      .padding(.top, 48)
+    } else {
+      ForEach(Array(shown.enumerated()), id: \.element.id) { index, post in
         ForumPostCard(
           post: post, spaces: model.spaces, guest: !session.signedIn,
-          like: { like(post) }, answer: { open(post) })
+          open: { route = .post(post.id) }, like: { like(post) }, answer: { answer(post) }
+        )
+        .padding(.horizontal, Space.lg).padding(.top, 10)
+        .onAppear {
+          // Next page three cards before the end, as Android's scroll listener does.
+          if index >= shown.count - 3 { Task { await model.loadMore(blocked: blocks.authors) } }
+        }
       }
-      .onAppear {
-        if post.id == shown.last?.id { Task { await model.loadMore(blocked: blocks.authors) } }
+      if model.loading {
+        ProgressView().frame(maxWidth: .infinity).padding(.vertical, Space.lg)
       }
-    }
-  }
-
-  @ViewBuilder private var feedFooter: some View {
-    if let failure = model.failure {
-      StateNote(
-        icon: "wifi.exclamationmark", text: s.t(failure.phrase), action: s.t("Try again", "Повторить")
-      ) { Task { await model.reload(blocked: blocks.authors) } }
-      .listRowSeparator(.hidden)
-    } else if model.loading {
-      ProgressView().frame(maxWidth: .infinity).listRowSeparator(.hidden)
-    } else if shown.isEmpty && (model.loaded || s.demo) {
-      StateNote(icon: "bubble.left.and.bubble.right", text: s.t(model.filter.tab.empty))
-        .listRowSeparator(.hidden)
     }
   }
 
@@ -306,12 +482,12 @@ struct Community: View {
   private func like(_ post: ForumPost) {
     Task {
       guard await session.requireAccount(.like), post.likable else { return }
-      if let refusal = await model.toggleLike(post) { note = s.t(refusal.phrase) }
+      if let refusal = await model.toggleLike(post) { note = s.forumError(refusal) }
     }
   }
 
   /// Answering is taking part: a guest is asked to sign in first.
-  private func open(_ post: ForumPost) {
+  private func answer(_ post: ForumPost) {
     Task {
       guard await session.requireAccount(.answer) else { return }
       route = .post(post.id)
@@ -321,283 +497,48 @@ struct Community: View {
   private func ask() {
     Task {
       guard await session.requireAccount(.post) else { return }
-      sheet = .compose
-    }
-  }
-
-  // MARK: toolbar and sheets
-
-  @ToolbarContentBuilder private var toolbar: some ToolbarContent {
-    ToolbarItem(placement: .topBarLeading) {
-      Button {
-        sheet = .filters
-      } label: {
-        Label(filtersTitle, systemImage: "line.3.horizontal.decrease.circle")
-      }
-    }
-    if session.signedIn {
-      ToolbarItem(placement: .topBarTrailing) {
-        Button {
-          route = .activity
-        } label: {
-          Image(systemName: activity.unread > 0 ? "bell.badge" : "bell")
-        }
-        .accessibilityLabel(s.t("Answers to my posts", "Ответы на мои посты"))
-      }
-    }
-    ToolbarItem(placement: .topBarTrailing) {
-      Button(action: ask) { Image(systemName: "square.and.pencil") }
-        .accessibilityLabel(s.t("Ask", "Спросить"))
-    }
-    ToolbarItem(placement: .topBarTrailing) { moreMenu }
-  }
-
-  private var filtersTitle: String {
-    let count = model.filter.activeCount
-    return count == 0 ? s.t("Filters", "Фильтры") : s.t("Filters (\(count))", "Фильтры (\(count))")
-  }
-
-  private var moreMenu: some View {
-    Menu {
-      Button {
-        Task {
-          guard await session.requireAccount(.general) else { return }
-          route = .achievements
-        }
-      } label: {
-        Label(s.t("My achievements", "Мои достижения"), systemImage: "trophy")
-      }
-      Button {
-        route = .map
-      } label: {
-        Label(s.t("Community map", "Карта сообщества"), systemImage: "map")
-      }
-      Button {
-        route = .nearby
-      } label: {
-        Label(s.t("Scans nearby", "Сканы рядом"), systemImage: "location.circle")
-      }
-      if session.signedIn {
-        Button {
-          route = .notices
-        } label: {
-          Label(s.t("Moderation notices", "Решения модераторов"), systemImage: "checkmark.shield")
-        }
-        Button {
-          route = .blocks
-        } label: {
-          Label(s.t("Blocked authors", "Заблокированные авторы"), systemImage: "hand.raised")
-        }
-      }
-      Button {
-        sheet = .rules
-      } label: {
-        Label(s.t("Rules & safety", "Правила и безопасность"), systemImage: "book")
-      }
-    } label: {
-      Image(systemName: "ellipsis.circle")
-    }
-    .accessibilityLabel(s.t("More", "Ещё"))
-  }
-
-  @ViewBuilder private func sheetView(_ sheet: CommunitySheet) -> some View {
-    switch sheet {
-    case .filters:
-      NavigationStack {
-        ForumFiltersSheet(filter: model.filter, spaces: model.spaces) { model.filter = $0 }
-      }
-      .presentationDetents([.medium, .large])
-      .signInGate()
-    case .compose:
-      NavigationStack {
-        ForumComposer(mode: .new) { post in
-          self.sheet = nil
-          route = .post(post.id)
-          Task { await model.reload(blocked: blocks.authors) }
-        }
-      }
-      .signInGate()
-    case .rules:
-      NavigationStack { CommunityRulesView() }.presentationDetents([.medium, .large])
+      composing = true
     }
   }
 }
 
-/// Search results with their filters: solved only, with photos, a condition.
-struct CommunitySearchRows: View {
+/// An active filter under the header (`item_forum_active_filter.xml`): `primary_light`
+/// with `primary_dark` text and a close icon; a tap opens the filters, the icon removes
+/// the filter.
+struct ForumInputChip: View {
   @EnvironmentObject var s: Store
-  @EnvironmentObject var session: Session
-  @ObservedObject var model: CommunityFeedModel
-  let found: [ForumPost]
-  let like: (ForumPost) -> Void
+  let text: String
+  var icon: String? = nil
+  let open: () -> Void
+  let remove: () -> Void
 
   var body: some View {
-    searchFilters.listRowSeparator(.hidden)
-    ForEach(found) { post in
-      NavigationLink(value: ForumRoute.post(post.id)) {
-        ForumPostCard(
-          post: post, spaces: model.spaces, guest: !session.signedIn,
-          like: { like(post) }, answer: {})
-      }
-      .onAppear {
-        if post.id == found.last?.id {
-          Task { await model.runSearch(blocked: CommunityBlocklist.shared.authors, more: true) }
+    let shape = RoundedRectangle(cornerRadius: Radius.chip, style: .continuous)
+    HStack(spacing: Space.xs) {
+      Button(action: open) {
+        HStack(spacing: Space.sm) {
+          if let icon { ForumSpaceIcon(icon: icon).foregroundStyle(tone("primary")) }
+          Text(text).appFont(.bodyMedium).foregroundStyle(tone("primary_dark")).lineLimit(1)
         }
+        .contentShape(Rectangle())
       }
-    }
-    footer
-  }
-
-  private var searchFilters: some View {
-    ScrollView(.horizontal, showsIndicators: false) {
-      HStack(spacing: 8) {
-        toggle(s.t("Solved", "Решённые"), on: model.search.solvedOnly) {
-          model.search.solvedOnly.toggle()
-        }
-        toggle(s.t("With photos", "С фото"), on: model.search.withPhotos) {
-          model.search.withPhotos.toggle()
-        }
-        conditionMenu
+      .buttonStyle(.plain)
+      Button(action: remove) {
+        Icon("ic_close", size: 18).foregroundStyle(tone("primary_dark"))
+          .frame(width: 24, height: 32)
+          .contentShape(Rectangle())
       }
+      .buttonStyle(.plain)
+      .accessibilityLabel(Text(s.r("forum_filter_remove", text)))
     }
-  }
-
-  private func toggle(_ text: String, on: Bool, _ flip: @escaping () -> Void) -> some View {
-    Button(action: flip) {
-      Chip(text: text, icon: on ? "checkmark" : nil, tint: on ? leaf : .gray)
-    }.buttonStyle(.borderless)
-  }
-
-  private var conditionMenu: some View {
-    Menu {
-      Button(s.t("Any condition", "Любая проблема")) { model.search.condition = nil }
-      ForEach(ForumLabels.diagnosisKeys, id: \.self) { key in
-        Button(s.t(ForumLabels.condition(key))) { model.search.condition = key }
-      }
-    } label: {
-      Chip(
-        text: model.search.condition.map { s.t(ForumLabels.condition($0)) }
-          ?? s.t("Condition", "Проблема"),
-        icon: "cross.case", tint: model.search.condition == nil ? .gray : leaf)
-    }
-  }
-
-  @ViewBuilder private var footer: some View {
-    if let failure = model.searchFailure {
-      StateNote(icon: "wifi.exclamationmark", text: s.t(failure.phrase)).listRowSeparator(.hidden)
-    } else if model.searching {
-      ProgressView().frame(maxWidth: .infinity).listRowSeparator(.hidden)
-    } else if !model.search.runnable {
-      StateNote(
-        icon: "magnifyingglass",
-        text: s.t(
-          "Search in Russian or English, or filter by condition.",
-          "Ищите на русском или английском или выберите проблему.")
-      ).listRowSeparator(.hidden)
-    } else if model.searched && found.isEmpty {
-      StateNote(
-        icon: "magnifyingglass",
-        text: s.t(
-          "Nothing found. Try other words or fewer filters.",
-          "Ничего не нашлось. Попробуйте другие слова или меньше фильтров.")
-      ).listRowSeparator(.hidden)
-    }
+    .padding(.leading, Space.md).padding(.trailing, Space.xs)
+    .frame(minHeight: 32)
+    .background(tone("primary_light"), in: shape)
   }
 }
 
-/// A post in the feed or in search results.
-struct ForumPostCard: View {
-  @EnvironmentObject var s: Store
-  let post: ForumPost
-  let spaces: [ForumSpace]
-  let guest: Bool
-  let like: () -> Void
-  let answer: () -> Void
-
-  private var meta: String {
-    var parts = [String]()
-    if post.postKind != "question" { parts.append(s.t(ForumLabels.kind(post.kind))) }
-    parts.append(s.t(ForumLabels.space(post.space, in: spaces)))
-    return parts.joined(separator: ", ")
-  }
-
-  var body: some View {
-    VStack(alignment: .leading, spacing: 10) {
-      HStack(alignment: .top) {
-        ForumByline(author: post.author, time: post.created_at, detail: meta)
-        Spacer(minLength: 8)
-        if let status = ForumLabels.feedStatus(post) { ForumStatusBadge(status: status) }
-      }
-      Text(s.t(ForumLabels.title(post))).font(.headline)
-      if let body = post.body, !body.isEmpty { Text(body).lineLimit(4) }
-      photo
-      solution
-      actions
-    }
-    .padding(.vertical, 8)
-  }
-
-  @ViewBuilder private var photo: some View {
-    let verdict = ForumLabels.verdict(post.ai)
-    if let first = post.media?.first {
-      RemotePhoto(url: CommunityAPI.mediaURL(first.media_id))
-        .frame(height: 190).frame(maxWidth: .infinity)
-        .overlay(alignment: .bottomLeading) {
-          if let verdict {
-            Text(s.t(verdict)).font(.caption.bold()).padding(.horizontal, 10).padding(.vertical, 6)
-              .glassCapsule().padding(8)
-          }
-        }
-        .overlay(alignment: .topTrailing) {
-          let count = max(post.media_count ?? 0, post.media?.count ?? 0)
-          if count > 1 {
-            Label(String(count), systemImage: "photo.on.rectangle").font(.caption.bold())
-              .padding(.horizontal, 10).padding(.vertical, 6).glassCapsule().padding(8)
-          }
-        }
-    } else if let verdict {
-      Label(s.t(verdict), systemImage: "sparkles").font(.subheadline.bold())
-    }
-  }
-
-  @ViewBuilder private var solution: some View {
-    if post.solved == true, let excerpt = post.accepted_excerpt, !excerpt.isEmpty {
-      HStack(alignment: .firstTextBaseline, spacing: 6) {
-        Image(systemName: "checkmark.seal.fill").foregroundStyle(leaf)
-        Text("\(Text(s.t("Solution", "Решение")).bold())  \(excerpt)").lineLimit(3)
-      }
-      .card(corner: Metrics.control)
-    }
-  }
-
-  private var actions: some View {
-    HStack(spacing: 18) {
-      Button(action: like) {
-        ForumCount(
-          icon: post.liked_by_me == true ? "heart.fill" : "heart", count: post.like_count ?? 0,
-          active: post.liked_by_me == true, locked: guest)
-      }
-      .buttonStyle(.borderless)
-      .disabled(post.mine)
-      .accessibilityLabel(s.t("Like", "Нравится"))
-      Button(action: answer) {
-        ForumCount(icon: "bubble.left", count: post.answer_count ?? 0, locked: guest)
-      }
-      .buttonStyle(.borderless)
-      .accessibilityLabel(s.t(ForumLabels.answers(post.answer_count ?? 0)))
-      Spacer()
-      if ForumLabels.needsHelp(post) {
-        Button(action: answer) {
-          Text(s.t("Help", "Помочь")).font(.subheadline.bold())
-        }
-        .buttonStyle(.borderless)
-        .tint(guest ? .gray : leaf)
-      }
-    }
-  }
-}
-
-/// What to show, the space and the order, applied together (Android's filter sheet).
+/// What to show, the space and the order, applied together (`sheet_forum_filters.xml`).
+/// Mine and Following ask a guest to sign in when applied.
 struct ForumFiltersSheet: View {
   @EnvironmentObject var s: Store
   @EnvironmentObject var session: Session
@@ -607,40 +548,37 @@ struct ForumFiltersSheet: View {
   let apply: (FeedFilter) -> Void
 
   var body: some View {
-    Form {
-      Section(s.t("Show", "Показывать")) {
-        Picker(s.t("Show", "Показывать"), selection: $filter.tab) {
-          ForEach(FeedTab.allCases) { tab in Text(s.t(tab.label)).tag(tab) }
+    SheetScaffold(s.r("forum_filters"), close: { dismiss() }) {
+      section(s.r("forum_filters_show")) {
+        ForEach(FeedTab.allCases) { tab in
+          ForumChoiceChip(s.forumTab(tab), selected: filter.tab == tab) { filter.tab = tab }
         }
-        .pickerStyle(.inline)
-        .labelsHidden()
       }
-      Section(s.t("Spaces", "Разделы")) {
-        Picker(s.t("Spaces", "Разделы"), selection: $filter.space) {
-          Text(s.t("All spaces", "Все разделы")).tag(String?.none)
-          ForEach(spaces) { space in
-            Label(s.t(ForumLabels.space(space.slug, in: spaces)), systemImage: ForumLabels.spaceSymbol(space.icon))
-              .tag(Optional(space.slug))
-          }
+      section(s.r("forum_spaces")) {
+        ForumChoiceChip(
+          s.r("forum_all_spaces"), selected: filter.space == nil,
+          leading: { ForumSpaceIcon(icon: "leaf") }
+        ) { filter.space = nil }
+        ForEach(spaces) { space in
+          ForumChoiceChip(
+            s.forumSpace(space.slug, spaces), selected: filter.space == space.slug,
+            leading: { ForumSpaceIcon(icon: space.icon) }
+          ) { filter.space = space.slug }
         }
       }
       if filter.tab != .needsHelp {
-        Section(s.t("Sort by", "Сортировка")) {
-          Picker(s.t("Sort by", "Сортировка"), selection: $filter.sort) {
-            ForEach(FeedSort.allCases) { sort in Text(s.t(sort.label)).tag(sort) }
+        section(s.r("forum_filters_sort")) {
+          ForEach(FeedSort.allCases) { sort in
+            ForumChoiceChip(s.forumSort(sort), selected: filter.sort == sort) { filter.sort = sort }
           }
-          .pickerStyle(.segmented)
         }
       }
-    }
-    .navigationTitle(s.t("Filters", "Фильтры"))
-    .navigationBarTitleDisplayMode(.inline)
-    .toolbar {
-      ToolbarItem(placement: .cancellationAction) {
-        Button(s.t("Reset", "Сбросить")) { filter = FeedFilter() }
-      }
-      ToolbarItem(placement: .confirmationAction) {
-        Button(s.t("Show posts", "Показать посты")) {
+    } buttons: {
+      HStack(spacing: Space.sm) {
+        Button(s.r("forum_filters_reset")) { filter = FeedFilter() }
+          .appButton(.text)
+          .accessibilityIdentifier("forumFiltersReset")
+        Button(s.r("forum_filters_apply")) {
           Task {
             if filter.tab.needsAccount {
               guard await session.requireAccount(.general) else { return }
@@ -649,7 +587,18 @@ struct ForumFiltersSheet: View {
             dismiss()
           }
         }
+        .appButton(.filled, fullWidth: true)
+        .accessibilityIdentifier("forumFiltersApply")
       }
+    }
+  }
+
+  private func section<Content: View>(
+    _ title: String, @ViewBuilder chips: () -> Content
+  ) -> some View {
+    VStack(alignment: .leading, spacing: Space.sm) {
+      Text(title).appFont(.title).foregroundStyle(ink).accessibilityAddTraits(.isHeader)
+      ForumFlow { chips() }
     }
   }
 }

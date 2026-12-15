@@ -37,8 +37,9 @@ final class CommunityDecodingTests: XCTestCase {
     XCTAssertTrue(post.visible)
     XCTAssertFalse(post.mine)
     XCTAssertNil(post.answers)
-    XCTAssertEqual(ForumLabels.title(post).en, "Is the AI right? It says Sap-sucking Pests")
-    XCTAssertEqual(ForumLabels.verdict(post.ai)?.ru, "PlantVision: Сосущие вредители, 82%")
+    XCTAssertEqual(ForumLabels.titleSource(post), .scanFallback("pests"))
+    XCTAssertEqual(ForumLabels.verdict(post.ai)?.disease, "pests")
+    XCTAssertEqual(ForumLabels.verdict(post.ai)?.percent, 82)
     let search = try decode(
       ForumFeed.self, "{\"items\": [], \"terms\": [\"mealy\"], \"next_cursor\": null}")
     XCTAssertEqual(search.terms, ["mealy"])

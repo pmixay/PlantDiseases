@@ -38,47 +38,11 @@ enum FeedTab: String, CaseIterable, Identifiable {
   var id: String { rawValue }
   /// `mine` and `following` answer 401 for a guest.
   var needsAccount: Bool { self == .mine || self == .following }
-  var label: Phrase {
-    switch self {
-    case .all: return Phrase("For you", "Для вас")
-    case .needsHelp: return Phrase("Needs help", "Нужна помощь")
-    case .solved: return Phrase("Solved", "Решённые")
-    case .mine: return Phrase("Mine", "Мои")
-    case .following: return Phrase("Following", "Подписки")
-    }
-  }
-  var empty: Phrase {
-    switch self {
-    case .all:
-      return Phrase(
-        "No posts here yet. Ask the first question.",
-        "Здесь пока нет публикаций. Задайте первый вопрос.")
-    case .needsHelp:
-      return Phrase(
-        "Every recent question has an answer. Thank you, helpers.",
-        "На все свежие вопросы уже ответили. Спасибо всем, кто помогает.")
-    case .solved:
-      return Phrase("No solved questions here yet.", "Решённых вопросов здесь пока нет.")
-    case .mine: return Phrase("You haven't posted yet.", "Вы ещё ничего не публиковали.")
-    case .following:
-      return Phrase(
-        "Follow a space to see its posts here: open Filters, pick a space, then tap Follow.",
-        "Подпишитесь на раздел, чтобы видеть его посты здесь: откройте фильтры, выберите раздел и нажмите Подписаться."
-      )
-    }
-  }
 }
 
 enum FeedSort: String, CaseIterable, Identifiable {
   case hot, new, top
   var id: String { rawValue }
-  var label: Phrase {
-    switch self {
-    case .hot: return Phrase("Hot", "Популярные")
-    case .new: return Phrase("New", "Новые")
-    case .top: return Phrase("Top this week", "Лучшие за неделю")
-    }
-  }
 }
 
 struct FeedFilter: Equatable {
@@ -97,9 +61,19 @@ struct ForumSearch: Equatable {
   var withPhotos = false
   var condition: String?
   var space: String?
-  /// The server refuses a search with neither words nor a condition (`query_required`).
+  /// "Search with your last scan" sends the scan's species with its condition.
+  var species: String?
+  /// Words count from two letters, as on Android (`MIN_QUERY`).
+  static let minimumQuery = 2
+  /// Android searches only with at least two letters, a condition or a species; the server
+  /// refuses a search with none of them (`query_required`).
   var runnable: Bool {
-    !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || condition != nil
+    query != nil || condition != nil || species != nil
+  }
+  /// The words sent as `q`, when there are enough of them.
+  var query: String? {
+    let clean = text.trimmingCharacters(in: .whitespacesAndNewlines)
+    return clean.count >= Self.minimumQuery ? String(clean.prefix(200)) : nil
   }
 }
 
@@ -395,6 +369,9 @@ struct ForumRefusal: Equatable {
   let phrase: Phrase
   /// Muted or banned: the member cannot take part for now.
   var sanction = false
+  /// The Android error text for this refusal (`ForumUi.errorMessage`): the screens show
+  /// that string, so a code Android does not single out reads as its generic error.
+  var key: ForumErrorKey = .generic
 
   static let generic = Phrase(
     "Something went wrong. Try again.", "Что-то пошло не так. Попробуйте ещё раз.")
@@ -426,17 +403,21 @@ struct ForumRefusal: Equatable {
     Phrase("Keep it under \(limit) characters.", "Не больше \(limit) символов.")
   }
 
-  init(field: ForumField = .form, phrase: Phrase, sanction: Bool = false) {
+  init(
+    field: ForumField = .form, phrase: Phrase, sanction: Bool = false,
+    key: ForumErrorKey = .generic
+  ) {
     self.field = field
     self.phrase = phrase
     self.sanction = sanction
+    self.key = key
   }
 
   /// Maps any failure of a community call. Codes are the server's `detail` strings
   /// (`ForumError` codes in `community_forum.py` and `community_moderation.py`).
   init(_ error: Error) {
     if error is URLError {
-      self.init(phrase: Self.offline)
+      self.init(phrase: Self.offline, key: .offline)
       return
     }
     guard let api = error as? APIError else {
@@ -444,10 +425,12 @@ struct ForumRefusal: Equatable {
       return
     }
     switch api {
-    case .signInRequired: self.init(phrase: Self.signIn)
+    case .signInRequired: self.init(phrase: Self.signIn, key: .signIn)
     // 429: the daily write budget, the report limit or the shared-scan quota.
-    case .quota: self.init(phrase: Self.quota)
-    case .server(let status, let code): self = Self.of(code: code, status: status)
+    case .quota: self.init(phrase: Self.quota, key: .quota)
+    case .server(let status, let code):
+      self = Self.of(code: code, status: status)
+      self.key = ForumErrorKey.of(code: code)
     default: self.init(phrase: Self.generic)
     }
   }
@@ -542,6 +525,41 @@ struct ForumRefusal: Equatable {
   }
 }
 
+/// Android's error texts for a community call (`ForumUi.errorRes`). Each case is one
+/// `forum_error_*` string (or `community_sign_in_required`).
+enum ForumErrorKey: Equatable {
+  case generic, offline, signIn, muted, banned, levelRequired, links, blockedTerms, image, quota
+  case locked, notFound, blocked, selfAction, titleRequired, bodyRequired, scanPosted, scan
+  case accountDeleted, forbidden, rolesUnavailable, alreadyAppealed, sameModerator
+
+  /// The server's `detail` code as Android maps it.
+  static func of(code: String?) -> ForumErrorKey {
+    switch code {
+    case "muted": return .muted
+    case "banned": return .banned
+    case "level_required": return .levelRequired
+    case "links_not_allowed_yet": return .links
+    case "blocked_terms": return .blockedTerms
+    case "image_not_allowed", "invalid_image": return .image
+    case "daily_quota_reached", "report_limit": return .quota
+    case "post_locked": return .locked
+    case "post_not_found", "answer_not_found": return .notFound
+    case "blocked_interaction": return .blocked
+    case "self_like", "self_reaction", "self_accept", "self_target": return .selfAction
+    case "title_required": return .titleRequired
+    case "body_required", "body_or_photo_required": return .bodyRequired
+    case "scan_already_posted": return .scanPosted
+    case "scan_unknown", "scan_image_mismatch", "scan_taken", "scan_photo_required": return .scan
+    case "account_deleted": return .accountDeleted
+    case "forbidden", "admin_required", "global_moderator_required": return .forbidden
+    case "roles_unavailable": return .rolesUnavailable
+    case "already_appealed": return .alreadyAppealed
+    case "same_moderator": return .sameModerator
+    default: return .generic
+    }
+  }
+}
+
 // MARK: report reasons
 
 /// The fixed report reasons (`REPORT_REASONS`); no free text is sent.
@@ -554,18 +572,6 @@ enum ReportReason: String, CaseIterable, Identifiable {
   case privacy = "privacy_or_impersonation"
   case other = "other_rules_violation"
   var id: String { rawValue }
-  var label: Phrase {
-    switch self {
-    case .spam: return Phrase("Spam or misleading", "Спам или обман")
-    case .harassment: return Phrase("Hate or harassment", "Ненависть или травля")
-    case .violence: return Phrase("Violence or threats", "Насилие или угрозы")
-    case .sexual: return Phrase("Sexual content", "Сексуальный контент")
-    case .dangerous: return Phrase("Illegal or dangerous", "Незаконное или опасное")
-    case .privacy:
-      return Phrase("Privacy or impersonation", "Личные данные или выдача себя за другого")
-    case .other: return Phrase("Breaks another rule", "Другое нарушение правил")
-    }
-  }
 }
 
 // MARK: activity

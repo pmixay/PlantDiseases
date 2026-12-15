@@ -1,3 +1,4 @@
+import PhotosUI
 import SwiftUI
 
 /// One post and its answers, with every action on them.
@@ -105,45 +106,103 @@ final class ForumThreadModel: ObservableObject {
   }
 }
 
-/// What the answer sheet is for.
-enum AnswerSheet: Identifiable {
-  case new(parent: ForumAnswer?)
-  case edit(ForumAnswer)
-  var id: String {
-    switch self {
-    case .new(let parent): return "new" + (parent?.id ?? "")
-    case .edit(let answer): return "edit" + answer.id
+/// The answer being written in the bar under a thread (`PostDetailActivity`'s composer):
+/// text, steps, a diagnosis, up to three photos and the answer it replies to. The draft
+/// is kept per post in `ForumDrafts`, so leaving the thread loses nothing.
+@MainActor
+final class ForumAnswerBarModel: ObservableObject {
+  let postID: String
+  @Published var draft: AnswerDraft {
+    didSet { ForumDrafts.shared.answers[postID] = draft }
+  }
+  /// The name shown in "Replying to ..." while `draft.parentID` is set.
+  @Published var replyName: String?
+  @Published var showSteps: Bool
+  @Published private(set) var uploading = 0
+  @Published private(set) var sending = false
+
+  init(postID: String) {
+    self.postID = postID
+    let start = ForumDrafts.shared.answers[postID] ?? AnswerDraft()
+    draft = start
+    showSteps = !start.steps.isEmpty
+  }
+
+  var busy: Bool { sending || uploading > 0 }
+
+  func reply(to answer: ForumAnswer?, name: String?) {
+    draft.parentID = answer?.id
+    replyName = answer == nil ? nil : name
+  }
+
+  /// Nil when the photo was added, else why not.
+  func add(_ data: Data) async -> ForumRefusal? {
+    guard draft.mediaIDs.count < ForumLimits.answerPhotos else { return nil }
+    guard let jpeg = ForumPhotoPrep.prepare(data) else {
+      return ForumRefusal(field: .photos, phrase: ForumRefusal.image, key: .image)
+    }
+    uploading += 1
+    defer { uploading -= 1 }
+    do {
+      let upload: ForumMediaUpload = try await API.fetch(CommunityAPI.uploadMedia(jpeg))
+      ForumDrafts.shared.previews[upload.media_id] = jpeg
+      draft.mediaIDs.append(upload.media_id)
+      return nil
+    } catch {
+      return ForumRefusal(error)
+    }
+  }
+
+  func remove(_ id: String) {
+    draft.mediaIDs.removeAll { $0 == id }
+    ForumDrafts.shared.previews[id] = nil
+  }
+
+  /// Nil when the answer was sent, else why not. An empty answer is refused before any
+  /// request, as on Android.
+  func send() async -> ForumRefusal? {
+    if let problem = draft.problems().first {
+      let key: ForumErrorKey = problem.value == ForumRefusal.bodyRequired ? .bodyRequired : .generic
+      return ForumRefusal(field: problem.key, phrase: problem.value, key: key)
+    }
+    guard !busy else { return nil }
+    sending = true
+    defer { sending = false }
+    do {
+      let _: ForumAnswer = try await API.fetch(try CommunityAPI.answer(postID, draft))
+      for id in draft.mediaIDs { ForumDrafts.shared.previews[id] = nil }
+      draft = AnswerDraft()
+      replyName = nil
+      showSteps = false
+      return nil
+    } catch {
+      return ForumRefusal(error)
     }
   }
 }
 
-enum ThreadSheet: Identifiable {
-  case answer(AnswerSheet)
-  case editPost(ForumPost)
-  case update(ForumPost)
-  var id: String {
-    switch self {
-    case .answer(let sheet): return sheet.id
-    case .editPost(let post): return "edit" + post.id
-    case .update(let post): return "update" + post.id
-    }
-  }
-}
-
+/// A post's own screen (`activity_forum_post.xml`, `PostDetailActivity`,
+/// `PostThreadAdapter`): the post, its answers as a thread, and the answer bar.
 struct ForumThreadView: View {
   @EnvironmentObject var s: Store
   @EnvironmentObject var session: Session
   @Environment(\.dismiss) private var dismiss
   @StateObject private var model: ForumThreadModel
+  @StateObject private var bar: ForumAnswerBarModel
   @ObservedObject private var blocks = CommunityBlocklist.shared
   @State private var spaces = [ForumSpace]()
-  @State private var sheet: ThreadSheet?
+  @State private var composer: ThreadComposer?
   @State private var note: String?
   @State private var confirm: ThreadConfirm?
+  @State private var reporting: ForumTarget?
   @State private var route: ForumRoute?
+  @State private var picked = [PhotosPickerItem]()
+  @State private var pickingDiagnosis = false
+  @FocusState private var typing: Bool
 
   init(postID: String) {
     _model = StateObject(wrappedValue: ForumThreadModel(id: postID))
+    _bar = StateObject(wrappedValue: ForumAnswerBarModel(postID: postID))
   }
 
   private var answers: [ForumAnswer] {
@@ -152,10 +211,10 @@ struct ForumThreadView: View {
 
   var body: some View {
     content
-      .navigationTitle(s.t(ForumLabels.space(model.post?.space, in: spaces)))
-      .navigationBarTitleDisplayMode(.inline)
+      .pageTitle(model.post.map { s.forumSpace($0.space, spaces) } ?? "")
       .toolbar { ToolbarItem(placement: .topBarTrailing) { postMenu } }
       .bottomBar { answerBar }
+      .snackbar($note)
       .task {
         guard !s.demo else { return }
         await model.load()
@@ -164,58 +223,71 @@ struct ForumThreadView: View {
           spaces = reply.items
         }
       }
-      .refreshable { await model.load() }
-      .onChange(of: session.signedIn) { _, _ in Task { await model.load() } }
+      .refreshable {
+        guard !s.demo else { return }
+        await model.load()
+      }
+      .onChange(of: session.signedIn) { _, _ in
+        guard !s.demo else { return }
+        Task { await model.load() }
+      }
       .onChange(of: blocks.authors) { _, authors in
         if let token = model.post?.author?.author_token, authors.contains(token) { dismiss() }
       }
-      .sheet(item: $sheet) { sheetView($0) }
+      .onChange(of: picked) { _, items in load(items) }
+      .sheet(item: $composer) { sheetView($0) }
       .navigationDestination(item: $route) { ForumRouteView(route: $0) }
-      .confirmationDialog(
-        confirm?.title(s) ?? "", isPresented: Binding(
-          get: { confirm != nil }, set: { if !$0 { confirm = nil } }),
-        titleVisibility: .visible, presenting: confirm
-      ) { action in
-        Button(action.button(s), role: .destructive) { run(action) }
-        Button(s.t("Cancel", "Отмена"), role: .cancel) {}
-      }
       .alert(
-        s.t("Community", "Сообщество"),
-        isPresented: Binding(get: { note != nil }, set: { if !$0 { note = nil } })
+        "", isPresented: Binding(get: { confirm != nil }, set: { if !$0 { confirm = nil } }),
+        presenting: confirm
+      ) { action in
+        Button(s.r("forum_cancel"), role: .cancel) {}
+        Button(s.r("forum_confirm"), role: .destructive) { run(action) }
+      } message: { action in
+        Text(action.message(s))
+      }
+      .confirmationDialog(
+        s.r("forum_report"),
+        isPresented: Binding(get: { reporting != nil }, set: { if !$0 { reporting = nil } }),
+        titleVisibility: .visible, presenting: reporting
+      ) { target in
+        ForEach(ReportReason.allCases) { reason in
+          Button(s.forumReportReason(reason)) { report(target, reason) }
+        }
+        Button(s.r("forum_cancel"), role: .cancel) {}
+      }
+      .confirmationDialog(
+        s.r("forum_add_diagnosis"), isPresented: $pickingDiagnosis, titleVisibility: .visible
       ) {
-        Button("OK") { note = nil }
-      } message: {
-        Text(note ?? "")
+        ForEach(ForumLabels.diagnosisKeys, id: \.self) { key in
+          Button(s.forumCondition(key)) { bar.draft.diagnosis = key }
+        }
+        Button(s.r("forum_cancel"), role: .cancel) {}
       }
   }
 
   @ViewBuilder private var content: some View {
     if let post = model.post {
-      List {
-        Section {
+      ScrollView {
+        LazyVStack(alignment: .leading, spacing: 0) {
           ForumPostHeader(
             post: post, spaces: spaces, guest: !session.signedIn, like: like,
-            update: { sheet = .update(post) }, open: { route = $0 })
-        }
-        Section {
-          if answers.isEmpty {
-            Text(s.t("No answers yet", "Пока без ответов")).font(.subheadline)
-          }
+            edit: { composer = .edit(post) }, open: { route = $0 })
           ForEach(answers) { answer in
             ForumAnswerRow(
               post: post, answer: answer, guest: !session.signedIn, signedIn: session.signedIn,
               act: { act($0, answer) }, open: { route = $0 })
           }
-        } header: {
-          Text(s.t(ForumLabels.answers(post.answer_count ?? answers.count))).font(.headline)
         }
+        .padding(.bottom, Space.lg)
       }
-      .listStyle(.insetGrouped)
+      .scrollDismissesKeyboard(.interactively)
     } else if let failure = model.failure {
-      StateNote(
-        icon: "exclamationmark.bubble", text: s.t(failure.phrase),
-        action: s.t("Try again", "Повторить")
-      ) { Task { await model.load() } }
+      VStack {
+        ErrorNotice(text: s.forumError(failure)) { Task { await model.load() } }
+      }
+      .padding(Space.gutter)
+      .frame(maxWidth: .infinity, maxHeight: .infinity)
     } else {
       ProgressView().frame(maxWidth: .infinity, maxHeight: .infinity)
     }
@@ -226,70 +298,45 @@ struct ForumThreadView: View {
   @ViewBuilder private var answerBar: some View {
     if let post = model.post {
       if post.locked == true {
-        Label(
-          s.t("Answers are closed on this post.", "Ответы на эту публикацию закрыты."),
-          systemImage: "lock"
-        )
-        .font(.subheadline.bold()).padding(12).frame(maxWidth: .infinity).glass(corner: 28)
-        .padding(.horizontal, Metrics.gap).padding(.bottom, 6)
-      } else {
-        ActionBar {
-          Button {
-            Task {
-              guard await session.requireAccount(.answer) else { return }
-              sheet = .answer(.new(parent: nil))
-            }
-          } label: {
-            Label(
-              session.signedIn
-                ? s.t("Explain what to do…", "Объясните, что делать…")
-                : s.t("Sign in to answer", "Войдите, чтобы ответить"),
-              systemImage: session.signedIn ? "square.and.pencil" : "lock"
-            )
-            .frame(maxWidth: .infinity)
-            .foregroundStyle(session.signedIn ? Color.primary : Color.gray)
-          }
-          .glassButton(prominent: session.signedIn)
+        HStack(spacing: Space.sm) {
+          Icon("ic_lock", size: 18).foregroundStyle(tone("on_surface_secondary"))
+          Text(s.r("forum_locked_banner")).appFont(.bodyMedium).foregroundStyle(ink)
         }
+        .padding(.horizontal, Space.lg).padding(.vertical, Space.md)
+        .frame(maxWidth: .infinity)
+        .background(tone("surface_container"))
+      } else {
+        ForumAnswerBar(
+          model: bar, guest: !session.signedIn, picked: $picked, typing: $typing,
+          diagnose: { pickingDiagnosis = true }, send: send,
+          signIn: {
+            Task { _ = await session.requireAccount(.answer) }
+          })
       }
     }
   }
 
   // MARK: post menu
 
+  /// The author edits, updates and deletes; another member reports and blocks; a guest
+  /// has no menu (`PostDetailActivity.showPostMenu`).
   @ViewBuilder private var postMenu: some View {
     if let post = model.post, session.signedIn {
       Menu {
         if post.mine {
-          Button {
-            sheet = .editPost(post)
-          } label: {
-            Label(s.t("Edit", "Редактировать"), systemImage: "pencil")
-          }
           if post.postKind != "tip" {
-            Button {
-              sheet = .update(post)
-            } label: {
-              Label(s.t("Post an update", "Добавить обновление"), systemImage: "arrow.uturn.forward")
-            }
+            Button(s.r("forum_post_update")) { composer = .update(post) }
           }
-          Button(role: .destructive) {
-            confirm = .deletePost
-          } label: {
-            Label(s.t("Delete post", "Удалить публикацию"), systemImage: "trash")
-          }
+          Button(s.r("forum_delete_post"), role: .destructive) { confirm = .deletePost }
         } else {
-          ForumReportMenu { reason in act(.report(reason), nil) }
-          Button(role: .destructive) {
-            confirm = .block(.post(post))
-          } label: {
-            Label(s.t("Block author", "Заблокировать автора"), systemImage: "hand.raised")
-          }
+          Button(s.r("forum_report")) { reporting = .post(post) }
+          Button(s.r("forum_block_author"), role: .destructive) { confirm = .block(.post(post)) }
         }
       } label: {
-        Image(systemName: "ellipsis.circle")
+        Icon("ic_more_horiz", size: 24).foregroundStyle(ink)
       }
-      .accessibilityLabel(s.t("More", "Ещё"))
+      .accessibilityLabel(Text(s.r("forum_more")))
+      .accessibilityIdentifier("forumPostMenu")
     }
   }
 
@@ -298,46 +345,47 @@ struct ForumThreadView: View {
   private func like() {
     Task {
       guard await session.requireAccount(.like), model.post?.likable == true else { return }
-      if let refusal = await model.toggleLike() { note = s.t(refusal.phrase) }
+      if let refusal = await model.toggleLike() { note = s.forumError(refusal) }
     }
   }
 
-  private func act(_ action: AnswerAction, _ answer: ForumAnswer?) {
+  private func act(_ action: AnswerAction, _ answer: ForumAnswer) {
     Task {
       let refusal: ForumRefusal?
       switch action {
       case .like, .notHelpful:
-        guard let answer, await session.requireAccount(.like) else { return }
+        guard await session.requireAccount(.like), !answer.mine else { return }
         refusal = await model.react(answer, action == .like ? "like" : "not_helpful")
       case .reply:
-        guard let answer, await session.requireAccount(.answer) else { return }
-        sheet = .answer(.new(parent: answer))
+        guard await session.requireAccount(.answer) else { return }
+        let name = answer.ai ? s.r("forum_ai_answer_title") : s.forumNickname(answer.author)
+        bar.reply(to: answer, name: name)
+        typing = true
         return
       case .accept:
-        guard let answer else { return }
         refusal = await model.accept(answer)
-      case .edit:
-        guard let answer else { return }
-        sheet = .answer(.edit(answer))
-        return
       case .delete:
-        guard let answer else { return }
         confirm = .deleteAnswer(answer)
         return
       case .block:
-        guard let answer else { return }
         confirm = .block(.answer(answer))
         return
-      case .report(let reason):
-        guard await session.requireAccount(.general) else { return }
-        let target = answer.map(ForumTarget.answer) ?? model.post.map(ForumTarget.post)
-        guard let target else { return }
-        refusal = await model.report(target, reason)
-        if refusal == nil {
-          note = s.t("Thanks. A moderator will look at it.", "Спасибо. Модератор посмотрит.")
-        }
+      case .report:
+        reporting = .answer(answer)
+        return
       }
-      if let refusal { note = s.t(refusal.phrase) }
+      if let refusal { note = s.forumError(refusal) }
+    }
+  }
+
+  private func report(_ target: ForumTarget, _ reason: ReportReason) {
+    Task {
+      guard await session.requireAccount(.general) else { return }
+      if let refusal = await model.report(target, reason) {
+        note = s.forumError(refusal)
+      } else {
+        note = s.r("forum_reported")
+      }
     }
   }
 
@@ -346,15 +394,15 @@ struct ForumThreadView: View {
       switch action {
       case .deletePost:
         if let refusal = await model.deletePost() {
-          note = s.t(refusal.phrase)
+          note = s.forumError(refusal)
         } else {
           dismiss()
         }
       case .deleteAnswer(let answer):
-        if let refusal = await model.deleteAnswer(answer) { note = s.t(refusal.phrase) }
+        if let refusal = await model.deleteAnswer(answer) { note = s.forumError(refusal) }
       case .block(let target):
         if let refusal = await model.block(target) {
-          note = s.t(refusal.phrase)
+          note = s.forumError(refusal)
         } else if target.type == "answer" {
           await model.load()
         }
@@ -362,29 +410,45 @@ struct ForumThreadView: View {
     }
   }
 
-  @ViewBuilder private func sheetView(_ sheet: ThreadSheet) -> some View {
-    switch sheet {
-    case .answer(let mode):
-      NavigationStack {
-        AnswerComposer(postID: model.id, mode: mode) {
-          self.sheet = nil
-          Task { await model.load() }
-        }
+  private func send() {
+    Task {
+      guard await session.requireAccount(.answer) else { return }
+      if let refusal = await bar.send() {
+        note = s.forumProblem(refusal)
+      } else {
+        typing = false
+        await model.load()
       }
-      .presentationDetents([.medium, .large])
-      .signInGate()
-    case .editPost(let post):
+    }
+  }
+
+  private func load(_ items: [PhotosPickerItem]) {
+    guard !items.isEmpty else { return }
+    picked = []
+    Task {
+      for item in items {
+        guard let data = try? await item.loadTransferable(type: Data.self) else { continue }
+        if let refusal = await bar.add(data) { note = s.forumProblem(refusal) }
+      }
+    }
+  }
+
+  @ViewBuilder private func sheetView(_ sheet: ThreadComposer) -> some View {
+    switch sheet {
+    case .edit(let post):
       NavigationStack {
         ForumComposer(mode: .edit(post)) { _ in
-          self.sheet = nil
+          composer = nil
+          note = s.r("forum_edit_saved")
           Task { await model.load() }
         }
       }
       .signInGate()
     case .update(let post):
       NavigationStack {
-        ForumComposer(mode: .update(parent: post.id)) { _ in
-          self.sheet = nil
+        ForumComposer(mode: .update(parent: post.id)) { update in
+          composer = nil
+          route = .post(update.id)
           Task { await model.load() }
         }
       }
@@ -393,6 +457,19 @@ struct ForumThreadView: View {
   }
 }
 
+/// The post composer opened from a thread.
+enum ThreadComposer: Identifiable {
+  case edit(ForumPost)
+  case update(ForumPost)
+  var id: String {
+    switch self {
+    case .edit(let post): return "edit" + post.id
+    case .update(let post): return "update" + post.id
+    }
+  }
+}
+
+/// Android's message-only confirmation dialogs.
 enum ThreadConfirm: Identifiable {
   case deletePost
   case deleteAnswer(ForumAnswer)
@@ -404,142 +481,154 @@ enum ThreadConfirm: Identifiable {
     case .block(let target): return "block" + target.id
     }
   }
-  @MainActor func title(_ s: Store) -> String {
+  @MainActor func message(_ s: Store) -> String {
     switch self {
-    case .deletePost: return s.t("Delete this post and its photos?", "Удалить публикацию и её фото?")
-    case .deleteAnswer: return s.t("Delete this answer?", "Удалить этот ответ?")
-    case .block:
-      return s.t(
-        "Hide this person's posts and answers from you everywhere? You can undo this later.",
-        "Скрыть публикации и ответы этого человека везде? Это можно будет отменить.")
-    }
-  }
-  @MainActor func button(_ s: Store) -> String {
-    switch self {
-    case .deletePost: return s.t("Delete post", "Удалить публикацию")
-    case .deleteAnswer: return s.t("Delete answer", "Удалить ответ")
-    case .block: return s.t("Block author", "Заблокировать автора")
+    case .deletePost: return s.r("forum_delete_post_confirm")
+    case .deleteAnswer: return s.r("forum_delete_answer_confirm")
+    case .block: return s.r("forum_block_confirm")
     }
   }
 }
 
 enum AnswerAction: Equatable {
-  case like, notHelpful, reply, accept, edit, delete, block
-  case report(ReportReason)
+  case like, notHelpful, reply, accept, delete, block, report
 }
 
-/// The report reasons, as a submenu. No free text is sent.
-struct ForumReportMenu: View {
-  @EnvironmentObject var s: Store
-  let pick: (ReportReason) -> Void
-  var body: some View {
-    Menu {
-      ForEach(ReportReason.allCases) { reason in
-        Button(s.t(reason.label)) { pick(reason) }
-      }
-    } label: {
-      Label(s.t("Report", "Пожаловаться"), systemImage: "flag")
-    }
-  }
-}
+// MARK: the post
 
-/// The post at the top of a thread.
+/// The post at the top of a thread (`item_forum_post_header.xml`).
 struct ForumPostHeader: View {
   @EnvironmentObject var s: Store
   let post: ForumPost
   let spaces: [ForumSpace]
   let guest: Bool
   let like: () -> Void
-  let update: () -> Void
+  let edit: () -> Void
   let open: (ForumRoute) -> Void
 
-  private var meta: String {
-    var parts = [String]()
-    if post.postKind != "question" { parts.append(s.t(ForumLabels.kind(post.kind))) }
-    if post.edited_at != nil { parts.append(s.t("edited", "изменено")) }
-    return parts.joined(separator: ", ")
-  }
-
   var body: some View {
-    VStack(alignment: .leading, spacing: 12) {
-      HStack(alignment: .top) {
-        ForumByline(author: post.author, time: post.created_at, detail: meta, open: open)
-        Spacer(minLength: 8)
-        if let status = ForumLabels.threadStatus(post) { ForumStatusBadge(status: status) }
+    VStack(alignment: .leading, spacing: 0) {
+      author
+      Text(s.forumTitle(post))
+        .appFont(size: 22, weight: .semibold).foregroundStyle(ink)
+        .padding(.top, Space.md)
+        .accessibilityAddTraits(.isHeader)
+      if let text = post.body, !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+        Text(text).appFont(size: 15, weight: .regular).foregroundStyle(ink).lineSpacing(3)
+          .textSelection(.enabled)
+          .padding(.top, Space.sm)
       }
-      Text(s.t(ForumLabels.title(post))).font(.title3.bold())
-      if let body = post.body, !body.isEmpty { Text(body).textSelection(.enabled) }
       tags
-      if let media = post.media, !media.isEmpty { ForumPhotoStrip(media: media) }
-      if let verdict = ForumLabels.verdict(post.ai) {
-        VStack(alignment: .leading, spacing: 4) {
-          Label(s.t(verdict), systemImage: "sparkles").font(.subheadline.bold())
-          Text(
-            s.t(
-              "An automatic estimate from the photo. Compare it with the answers below.",
-              "Автоматическая оценка по фото. Сверьте её с ответами ниже.")
-          ).font(.caption.bold())
-        }.card(corner: Metrics.control)
+      if let media = post.media, !media.isEmpty {
+        ForumPhotoStrip(media: media).padding(.top, Space.md)
       }
       links
-      HStack(spacing: 18) {
-        Button(action: like) {
-          ForumCount(
-            icon: post.liked_by_me == true ? "heart.fill" : "heart", count: post.like_count ?? 0,
-            active: post.liked_by_me == true, locked: guest)
-        }
-        .buttonStyle(.borderless)
-        .disabled(post.mine)
-        .accessibilityLabel(s.t("Like", "Нравится"))
-        ForumCount(icon: "bubble.left", count: post.answer_count ?? 0, locked: guest)
-        Spacer()
-        if post.mine && post.postKind != "tip" {
-          Button(s.t("Post an update", "Добавить обновление"), action: update)
-            .buttonStyle(.borderless).font(.subheadline.bold())
-        }
-      }
+      actions.padding(.top, Space.sm)
+      Hairline().padding(.top, Space.xs)
+      Text(s.rq("forum_answers_title", post.answer_count ?? 0, post.answer_count ?? 0))
+        .appFont(size: TextSize.titleSmall, weight: .medium).foregroundStyle(ink)
+        .padding(.top, Space.lg).padding(.bottom, Space.xs)
+        .accessibilityAddTraits(.isHeader)
     }
-    .padding(.vertical, 4)
+    .padding(.horizontal, Space.lg).padding(.top, Space.lg)
   }
 
+  private var author: some View {
+    HStack(spacing: 10) {
+      ForumAvatar(author: post.author, size: 36)
+      VStack(alignment: .leading, spacing: 0) {
+        Button {
+          if let token = post.author?.author_token { open(.helper(token)) }
+        } label: {
+          Text(s.forumNickname(post.author))
+            .appFont(size: TextSize.body, weight: .medium).foregroundStyle(ink).lineLimit(1)
+        }
+        .buttonStyle(.plain)
+        Text(s.forumMeta(post, spaces)).appFont(.caption).foregroundStyle(ink).lineLimit(1)
+      }
+      .frame(maxWidth: .infinity, alignment: .leading)
+      if let status = ForumLabels.threadStatus(post) { ForumStatusPill(status: status) }
+    }
+  }
+
+  /// The species in `primary` italics and the condition (`bindTags`).
   @ViewBuilder private var tags: some View {
     let species = (post.species ?? "").trimmingCharacters(in: .whitespaces)
-    if !species.isEmpty || post.condition != nil {
-      HStack(spacing: 8) {
-        if !species.isEmpty { Chip(text: species, icon: "leaf") }
-        if let condition = post.condition {
-          Chip(text: s.t(ForumLabels.condition(condition)), icon: "cross.case", tint: .orange)
+    let condition = (post.condition ?? "").trimmingCharacters(in: .whitespaces)
+    if !species.isEmpty || !condition.isEmpty {
+      HStack(spacing: Space.sm) {
+        if !species.isEmpty {
+          ForumTagPill(
+            text: species, icon: "ic_leaf", ink: tone("primary"), iconTint: tone("primary"),
+            fill: tone("primary_light"), italic: true)
+        }
+        if !condition.isEmpty {
+          ForumTagPill(text: s.forumCondition(condition), icon: "ic_first_aid")
         }
       }
+      .padding(.top, Space.md)
     }
   }
 
+  /// The original question of an update, and the updates of a question (`bindUpdates`).
   @ViewBuilder private var links: some View {
-    if let parent = post.parent_post_id {
-      Button {
-        open(.post(parent))
-      } label: {
-        Label(s.t("Original question", "Исходный вопрос"), systemImage: "arrow.uturn.backward")
-          .font(.subheadline.bold())
+    let updates = post.recovery_updates ?? []
+    if post.parent_post_id != nil || !updates.isEmpty {
+      VStack(alignment: .leading, spacing: 0) {
+        if let parent = post.parent_post_id {
+          link(s.r("forum_original_post")) { open(.post(parent)) }
+        }
+        ForEach(updates) { update in
+          link(s.r("forum_recovery_link", update.title ?? "", s.ago(update.created_at))) {
+            open(.post(update.id))
+          }
+        }
       }
-      .buttonStyle(.borderless)
+      .padding(.top, Space.sm)
     }
-    ForEach(post.recovery_updates ?? []) { update in
-      Button {
-        open(.post(update.id))
-      } label: {
-        Label(
-          s.t("Update: ", "Обновление: ") + [update.title ?? "", s.ago(update.created_at)]
-            .filter { !$0.isEmpty }.joined(separator: ", "),
-          systemImage: "arrow.uturn.forward"
-        ).font(.subheadline.bold())
+  }
+
+  private func link(_ text: String, _ action: @escaping () -> Void) -> some View {
+    Button(action: action) {
+      Text(text).appFont(size: TextSize.body, weight: .medium).foregroundStyle(tone("primary"))
+        .frame(minHeight: 36, alignment: .leading)
+        .contentShape(Rectangle())
+    }
+    .buttonStyle(.plain)
+  }
+
+  private var actions: some View {
+    let liked = post.liked_by_me == true
+    let likeInk: Color =
+      guest ? tone("guest_locked") : (liked ? tone("disease_red") : tone("on_surface"))
+    return HStack(spacing: Space.md) {
+      Button(action: like) {
+        ForumActionLabel(
+          icon: liked ? "ic_heart_filled" : "ic_heart", text: String(post.like_count ?? 0),
+          iconTint: likeInk, textTint: likeInk)
       }
-      .buttonStyle(.borderless)
+      .buttonStyle(.plain)
+      .allowsHitTesting(!post.mine)
+      .accessibilityLabel(Text(s.r("forum_like")))
+      .accessibilityValue(Text(String(post.like_count ?? 0)))
+      ForumActionLabel(
+        icon: "ic_comment", text: String(post.answer_count ?? 0),
+        iconTint: guest ? tone("guest_locked") : tone("on_surface_secondary"),
+        textTint: guest ? tone("guest_locked") : tone("on_surface"))
+      Spacer(minLength: 0)
+      if post.mine && post.postKind != "tip" {
+        ForumTonalButton(text: s.r("forum_post_edit"), icon: "ic_note_pencil", action: edit)
+      }
     }
+    .padding(.leading, -Space.xs)
   }
 }
 
-/// One answer: author, marks, body, steps, diagnosis, photos and actions.
+// MARK: answers
+
+/// One answer (`item_forum_answer.xml`, `PostThreadAdapter.AnswerHolder`): replies step
+/// in with a thread line; PlantVision's answer is a tinted card and the accepted one is
+/// outlined.
 struct ForumAnswerRow: View {
   @EnvironmentObject var s: Store
   let post: ForumPost
@@ -549,160 +638,403 @@ struct ForumAnswerRow: View {
   let act: (AnswerAction) -> Void
   let open: (ForumRoute) -> Void
 
+  private var depth: Int { max(0, answer.depth ?? 0) }
+  private var removed: Bool { !answer.visible }
+
   var body: some View {
-    VStack(alignment: .leading, spacing: 8) {
-      if answer.visible {
-        visibleAnswer
+    HStack(alignment: .top, spacing: 0) {
+      if depth > 0 {
+        Rectangle().fill(tone("divider")).frame(width: 2)
+          .padding(.trailing, 10)
+          .accessibilityHidden(true)
+      }
+      card
+    }
+    // `forum_reply_indent` per level, as Android pads the row.
+    .padding(.leading, Space.lg + CGFloat(depth) * 12)
+    .padding(.trailing, Space.lg).padding(.top, Space.md)
+    .fixedSize(horizontal: false, vertical: true)
+  }
+
+  @ViewBuilder private var card: some View {
+    let shape = RoundedRectangle(cornerRadius: Radius.md, style: .continuous)
+    let inner = VStack(alignment: .leading, spacing: 0) {
+      marks
+      authorRow
+      if removed {
+        Text(s.r("forum_answer_removed")).appFont(.body).italic().foregroundStyle(ink)
+          .padding(.top, Space.xs)
       } else {
-        Text(s.t("This answer was removed.", "Этот ответ удалён.")).font(.subheadline)
+        aiBlock
+        if let text = answer.body, !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+          Text(text).appFont(.body).foregroundStyle(ink).lineSpacing(2)
+            .textSelection(.enabled)
+            .padding(.top, Space.xs)
+        }
+        steps
+        if !answer.ai, let diagnosis = answer.diagnosis, !diagnosis.isEmpty {
+          ForumTagPill(
+            text: s.r("forum_diagnosis_tag", s.forumCondition(diagnosis)), icon: "ic_first_aid",
+            ink: tone("primary"), iconTint: tone("primary"), fill: tone("primary_light")
+          )
+          .padding(.top, Space.sm)
+        }
+        if let media = answer.media, !media.isEmpty {
+          ForumPhotoStrip(media: media, height: 88, square: true).padding(.top, Space.sm)
+        }
+        actions
       }
     }
-    .padding(.leading, CGFloat(min(answer.depth ?? 0, 2)) * 18)
-    .padding(.vertical, 4)
-    .listRowBackground(background)
+    if removed {
+      inner
+    } else if answer.ai {
+      inner.padding(.horizontal, Space.md).padding(.top, Space.md).padding(.bottom, Space.xs)
+        .background(tone("forum_ai_bg"), in: shape)
+        .overlay(shape.strokeBorder(tone("forum_ai_stroke"), lineWidth: Stroke.hairline))
+    } else if answer.accepted == true {
+      inner.padding(.horizontal, Space.md).padding(.top, Space.md).padding(.bottom, Space.xs)
+        .background(tone("surface"), in: shape)
+        .overlay(shape.strokeBorder(tone("forum_solution_stroke"), lineWidth: Stroke.selected))
+    } else {
+      inner
+    }
   }
 
-  private var background: Color? {
-    if !answer.visible { return nil }
-    if answer.ai { return soft }
-    if answer.accepted == true { return leaf.opacity(0.14) }
-    return nil
-  }
-
-  @ViewBuilder private var visibleAnswer: some View {
-    HStack(alignment: .top) {
-      ForumByline(
-        author: answer.author, ai: answer.ai, time: answer.created_at,
-        detail: answer.edited_at != nil ? s.t("edited", "изменено") : nil, open: open)
-      Spacer(minLength: 8)
-      menu
-    }
-    marks
-    if let body = answer.body, !body.isEmpty { Text(body).textSelection(.enabled) }
-    if answer.ai, let diagnosis = answer.diagnosis {
-      Text(s.t(ForumLabels.condition(diagnosis))).font(.headline)
-    }
-    steps
-    if !answer.ai, let diagnosis = answer.diagnosis {
-      Chip(
-        text: s.t("Diagnosis: ", "Диагноз: ") + s.t(ForumLabels.condition(diagnosis)),
-        icon: "cross.case")
-    }
-    if let media = answer.media, !media.isEmpty { ForumPhotoStrip(media: media, height: 96) }
-    actions
-  }
-
+  /// "Solution, Expert-checked" above the answer.
   @ViewBuilder private var marks: some View {
     let accepted = answer.accepted == true
     let verified = answer.verified == true
-    if accepted || verified {
+    if !removed && (accepted || verified) {
       let text = [
-        accepted ? s.t("Solution", "Решение") : nil,
-        verified ? s.t("Expert-checked", "Проверено экспертом") : nil,
+        accepted ? s.r("forum_mark_solution") : nil,
+        verified ? s.r("forum_badge_expert_verified") : nil,
       ].compactMap { $0 }.joined(separator: ", ")
-      Label(text, systemImage: accepted ? "checkmark.seal.fill" : "checkmark.shield")
-        .font(.subheadline.bold())
-        .labelStyle(TintedIconLabel())
+      HStack(spacing: Space.xs) {
+        Icon(accepted ? "ic_check" : "ic_shield_check", size: 16)
+        Text(text).appFont(size: TextSize.caption, weight: .medium)
+      }
+      .foregroundStyle(tone("healthy_green"))
+      .padding(.bottom, Space.xs)
     }
   }
 
+  private var authorRow: some View {
+    let name: String =
+      answer.ai
+      ? s.r("forum_ai_answer_title")
+      : (answer.author == nil ? s.r("forum_removed_author") : s.forumNickname(answer.author))
+    return HStack(spacing: Space.sm) {
+      ForumAvatar(author: answer.author, size: 26, ai: answer.ai)
+      Button {
+        if let token = answer.author?.author_token { open(.helper(token)) }
+      } label: {
+        Text(name).appFont(size: TextSize.bodySmall, weight: .medium)
+          .foregroundStyle(answer.ai ? tone("forum_ai_fg") : ink).lineLimit(1)
+      }
+      .buttonStyle(.plain)
+      .layoutPriority(1)
+      if answer.author?.is_post_author == true {
+        Text(s.r("forum_badge_asker")).appFont(size: TextSize.caption, weight: .medium)
+          .foregroundStyle(ink)
+          .padding(.horizontal, Space.sm).padding(.vertical, 2)
+          .background(tone("surface_container"), in: Capsule())
+      }
+      Text(s.ago(answer.created_at)).appFont(.caption).foregroundStyle(ink).lineLimit(1)
+      Spacer(minLength: 0)
+      menu
+    }
+    .frame(minHeight: 32)
+  }
+
+  /// PlantVision's verdict with a confidence bar (`bindAi`).
+  @ViewBuilder private var aiBlock: some View {
+    if answer.ai {
+      let percent = ForumLabels.percent(post.ai?.confidence)
+      VStack(alignment: .leading, spacing: Space.xs) {
+        Text(s.forumCondition(answer.diagnosis ?? post.ai?.disease))
+          .appFont(size: TextSize.titleSmall, weight: .medium).foregroundStyle(ink)
+        HStack(spacing: Space.sm) {
+          GeometryReader { geo in
+            ZStack(alignment: .leading) {
+              Capsule().fill(tone("forum_ai_track"))
+              Capsule().fill(tone("forum_ai_fg"))
+                .frame(width: geo.size.width * CGFloat(min(max(percent, 0), 100)) / 100)
+            }
+          }
+          .frame(height: 6)
+          Text(s.r("forum_ai_confidence", percent))
+            .appFont(size: TextSize.bodySmall, weight: .medium).foregroundStyle(tone("forum_ai_fg"))
+        }
+        .accessibilityElement(children: .combine)
+        Text(s.r("forum_ai_note")).appFont(.caption).foregroundStyle(ink)
+      }
+      .padding(.top, Space.xs)
+    }
+  }
+
+  /// Numbered steps in `primary_light` circles.
   @ViewBuilder private var steps: some View {
     if let steps = answer.steps, !steps.isEmpty {
-      VStack(alignment: .leading, spacing: 4) {
+      VStack(alignment: .leading, spacing: Space.sm) {
         ForEach(Array(steps.enumerated()), id: \.offset) { index, step in
-          HStack(alignment: .firstTextBaseline, spacing: 8) {
-            Text("\(index + 1).").bold()
-            Text(step)
+          HStack(alignment: .top, spacing: 10) {
+            Text(String(index + 1)).appFont(size: TextSize.caption, weight: .bold)
+              .foregroundStyle(tone("primary"))
+              .frame(width: 22, height: 22)
+              .background(tone("primary_light"), in: Circle())
+            Text(step).appFont(.body).foregroundStyle(ink)
+              .frame(maxWidth: .infinity, alignment: .leading)
+              .padding(.top, 1)
           }
         }
       }
+      .padding(.top, Space.sm)
     }
   }
 
   private var actions: some View {
     let state = answer.reactionState
-    return HStack(spacing: 16) {
+    let liked = state.mine == "like"
+    let notHelpful = state.mine == "not_helpful"
+    return HStack(spacing: Space.xs) {
       Button {
         act(.like)
       } label: {
-        ForumCount(
-          icon: state.mine == "like" ? "heart.fill" : "heart", count: state.likes,
-          active: state.mine == "like", locked: guest)
+        reaction(liked ? "ic_heart_filled" : "ic_heart", state.likes, liked, tone("disease_red"))
       }
-      .disabled(answer.mine)
-      .accessibilityLabel(s.t("Like", "Нравится"))
+      .buttonStyle(.plain)
+      .allowsHitTesting(!answer.mine)
+      .accessibilityLabel(Text(s.r("forum_like")))
+      .accessibilityValue(Text(String(state.likes)))
       Button {
         act(.notHelpful)
       } label: {
-        ForumCount(
-          icon: state.mine == "not_helpful" ? "hand.thumbsdown.fill" : "hand.thumbsdown",
-          count: state.notHelpful, active: state.mine == "not_helpful", activeTint: .orange,
-          locked: guest)
+        reaction("ic_thumb_down", state.notHelpful, notHelpful, tone("on_surface"))
       }
-      .disabled(answer.mine)
-      .accessibilityLabel(s.t("Not helpful", "Не помогло"))
+      .buttonStyle(.plain)
+      .allowsHitTesting(!answer.mine)
+      .accessibilityLabel(Text(s.r("forum_not_helpful")))
+      .accessibilityValue(Text(String(state.notHelpful)))
       if post.locked != true {
         Button {
           act(.reply)
         } label: {
-          Text(s.t("Reply", "Ответить")).font(.subheadline.bold())
-            .foregroundStyle(guest ? Color.gray : Color.primary)
+          ForumActionLabel(
+            icon: "ic_reply", text: s.r("forum_reply"),
+            iconTint: guest ? tone("guest_locked") : tone("on_surface_secondary"),
+            textTint: guest ? tone("guest_locked") : tone("on_surface"))
         }
+        .buttonStyle(.plain)
       }
-      Spacer()
-      if post.mine && !answer.mine && (answer.depth ?? 0) == 0 {
+      Spacer(minLength: 0)
+      if post.mine && !answer.mine && depth == 0 {
         Button {
           act(.accept)
         } label: {
-          Label(
-            answer.accepted == true ? s.t("Accepted", "Принят") : s.t("Accept", "Принять"),
-            systemImage: answer.accepted == true ? "checkmark.circle.fill" : "checkmark.circle"
-          ).font(.subheadline.bold())
+          HStack(spacing: Space.xs) {
+            Icon("ic_check", size: 18)
+            Text(answer.accepted == true ? s.r("forum_unaccept") : s.r("forum_accept"))
+              .appFont(size: TextSize.bodySmall, weight: .medium)
+          }
+          .foregroundStyle(tone("primary"))
+          .padding(.horizontal, Space.sm)
+          .frame(minHeight: 36)
+          .contentShape(Rectangle())
         }
+        .buttonStyle(.plain)
       }
     }
-    .buttonStyle(.borderless)
+    .padding(.leading, -Space.xs).padding(.top, Space.xs)
   }
 
-  /// Own answers: edit and delete. Other people's (not PlantVision's): report and block,
-  /// which a guest never sees.
+  /// A reaction's icon and count, the count only above zero (`styleReaction`).
+  private func reaction(_ icon: String, _ count: Int, _ active: Bool, _ activeInk: Color)
+    -> some View
+  {
+    let color: Color = guest ? tone("guest_locked") : (active ? activeInk : tone("on_surface"))
+    return ForumActionLabel(
+      icon: icon, text: count > 0 ? String(count) : "", iconTint: color, textTint: color)
+  }
+
+  /// One's own answer: delete. Another member's (not PlantVision's): report and block.
+  /// A guest never sees it (`PostDetailActivity.showAnswerMenu`).
   @ViewBuilder private var menu: some View {
-    if signedIn && (answer.mine || !answer.ai) {
+    if signedIn && !removed && (answer.mine || !answer.ai) {
       Menu {
         if answer.mine {
-          Button {
-            act(.edit)
-          } label: {
-            Label(s.t("Edit", "Редактировать"), systemImage: "pencil")
-          }
-          Button(role: .destructive) {
-            act(.delete)
-          } label: {
-            Label(s.t("Delete answer", "Удалить ответ"), systemImage: "trash")
-          }
+          Button(s.r("forum_delete_answer"), role: .destructive) { act(.delete) }
         } else {
-          ForumReportMenu { act(.report($0)) }
-          Button(role: .destructive) {
-            act(.block)
-          } label: {
-            Label(s.t("Block author", "Заблокировать автора"), systemImage: "hand.raised")
-          }
+          Button(s.r("forum_report")) { act(.report) }
+          Button(s.r("forum_block_author"), role: .destructive) { act(.block) }
         }
       } label: {
-        Image(systemName: "ellipsis").padding(8).contentShape(Rectangle())
+        Icon("ic_more_horiz", size: 20).foregroundStyle(tone("on_surface_secondary"))
+          .frame(width: 32, height: 32)
+          .contentShape(Rectangle())
       }
-      .buttonStyle(.borderless)
-      .accessibilityLabel(s.t("More", "Ещё"))
+      .accessibilityLabel(Text(s.r("forum_more")))
     }
   }
 }
 
-/// A label whose icon takes the brand tint while the text stays in the label colour.
-struct TintedIconLabel: LabelStyle {
-  func makeBody(configuration: Configuration) -> some View {
-    HStack(spacing: 6) {
-      configuration.icon.foregroundStyle(leaf)
-      configuration.title
+// MARK: the answer bar
+
+/// The composer under a thread: who the answer replies to, the steps field, the photos,
+/// the diagnosis, then the row of tools, the field and the send button. A guest sees the
+/// field locked; a tap on it asks them to sign in.
+struct ForumAnswerBar: View {
+  @EnvironmentObject var s: Store
+  @ObservedObject var model: ForumAnswerBarModel
+  let guest: Bool
+  @Binding var picked: [PhotosPickerItem]
+  var typing: FocusState<Bool>.Binding
+  let diagnose: () -> Void
+  let send: () -> Void
+  let signIn: () -> Void
+
+  var body: some View {
+    VStack(alignment: .leading, spacing: Space.sm) {
+      if let name = model.replyName, model.draft.parentID != nil {
+        HStack(spacing: Space.sm) {
+          Icon("ic_reply", size: 16).foregroundStyle(tone("primary"))
+          Text(s.r("forum_replying_to", name)).appFont(size: TextSize.bodySmall, weight: .medium)
+            .foregroundStyle(ink).lineLimit(1)
+          Spacer(minLength: 0)
+          Button {
+            model.reply(to: nil, name: nil)
+          } label: {
+            Icon("ic_close", size: 18).foregroundStyle(tone("on_surface_secondary"))
+              .frame(width: 32, height: 32).contentShape(Rectangle())
+          }
+          .buttonStyle(.plain)
+          .accessibilityLabel(Text(s.r("forum_cancel_reply")))
+        }
+      }
+      if model.showSteps && !guest {
+        TextField(
+          "", text: $model.draft.steps,
+          prompt: Text(s.r("forum_steps_hint")).foregroundStyle(ink), axis: .vertical
+        )
+        .lineLimit(2...6)
+        .appFont(.body).foregroundStyle(ink)
+        .padding(.horizontal, Space.lg).padding(.vertical, 10)
+        .background(
+          tone("surface_container"),
+          in: RoundedRectangle(cornerRadius: Radius.small, style: .continuous))
+      }
+      if !model.draft.mediaIDs.isEmpty || model.uploading > 0 {
+        ScrollView(.horizontal, showsIndicators: false) {
+          HStack(spacing: Space.sm) {
+            ForEach(model.draft.mediaIDs, id: \.self) { id in
+              Button {
+                model.remove(id)
+              } label: {
+                ComposerThumb(id: id, size: 72)
+              }
+              .buttonStyle(.plain)
+              .accessibilityLabel(Text(s.r("forum_remove_photo")))
+            }
+            if model.uploading > 0 { ProgressView().frame(width: 72, height: 72) }
+          }
+        }
+      }
+      if let diagnosis = model.draft.diagnosis {
+        Button {
+          model.draft.diagnosis = nil
+        } label: {
+          ForumTagPill(
+            text: s.r("forum_diagnosis_selected", s.forumCondition(diagnosis)),
+            icon: "ic_first_aid", ink: tone("primary"), iconTint: tone("primary"),
+            fill: tone("primary_light"))
+        }
+        .buttonStyle(.plain)
+      }
+      row
     }
+    .padding(.horizontal, Space.md).padding(.vertical, Space.sm)
+    .glass(corner: 28)
+    .padding(.horizontal, Space.sm).padding(.bottom, Space.xs)
+  }
+
+  private var row: some View {
+    HStack(spacing: Space.xs) {
+      if !guest {
+        let add = s.r("forum_add_photo")
+        PhotosPicker(
+          selection: $picked,
+          maxSelectionCount: max(1, ForumLimits.answerPhotos - model.draft.mediaIDs.count),
+          matching: .images
+        ) {
+          tool("ic_image")
+        }
+        .disabled(model.draft.mediaIDs.count >= ForumLimits.answerPhotos)
+        .accessibilityLabel(Text(add))
+        Button {
+          model.showSteps.toggle()
+        } label: {
+          tool("ic_steps")
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(Text(s.r("forum_add_steps")))
+        Button(action: diagnose) { tool("ic_first_aid") }
+          .buttonStyle(.plain)
+          .accessibilityLabel(Text(s.r("forum_add_diagnosis")))
+      }
+      field
+      Button(action: guest ? signIn : send) {
+        Group {
+          if model.sending {
+            ProgressView().tint(tone("on_primary"))
+          } else {
+            Icon("ic_send", size: 20).foregroundStyle(tone("on_primary"))
+          }
+        }
+        .frame(width: 44, height: 44)
+        .background(guest ? tone("guest_locked") : tone("primary"), in: Circle())
+      }
+      .buttonStyle(.plain)
+      .disabled(model.busy)
+      .accessibilityLabel(Text(s.r("forum_send")))
+      .accessibilityIdentifier("forumSendAnswer")
+    }
+  }
+
+  @ViewBuilder private var field: some View {
+    if guest {
+      Button(action: signIn) {
+        HStack(spacing: Space.sm) {
+          Icon("ic_lock", size: 16)
+          Text(s.r("forum_answer_hint_guest")).appFont(.body).lineLimit(1)
+          Spacer(minLength: 0)
+        }
+        .foregroundStyle(tone("guest_locked"))
+        .padding(.horizontal, Space.lg)
+        .frame(minHeight: 44)
+        .background(tone("surface_container"), in: Capsule())
+        .contentShape(Capsule())
+      }
+      .buttonStyle(.plain)
+      .accessibilityIdentifier("forumAnswerField")
+    } else {
+      TextField(
+        "", text: $model.draft.body,
+        prompt: Text(s.r("forum_answer_hint")).foregroundStyle(ink), axis: .vertical
+      )
+      .lineLimit(1...5)
+      .focused(typing)
+      .appFont(.body).foregroundStyle(ink)
+      .padding(.horizontal, Space.lg).padding(.vertical, 11)
+      .frame(minHeight: 44)
+      .background(
+        tone("surface_container"),
+        in: RoundedRectangle(cornerRadius: 22, style: .continuous))
+      .accessibilityIdentifier("forumAnswerField")
+    }
+  }
+
+  private func tool(_ icon: String) -> some View {
+    Icon(icon, size: 22).foregroundStyle(tone("on_surface_secondary"))
+      .frame(width: 36, height: 44)
+      .contentShape(Rectangle())
   }
 }
