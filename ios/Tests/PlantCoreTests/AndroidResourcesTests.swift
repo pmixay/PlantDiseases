@@ -433,7 +433,11 @@ final class AndroidResourcesTests: XCTestCase {
       let walker = FileManager.default.enumerator(at: folder, includingPropertiesForKeys: [.isRegularFileKey])
       while let file = walker?.nextObject() as? URL {
         guard (try file.resourceValues(forKeys: [.isRegularFileKey])).isRegularFile == true else { continue }
-        all[String(file.path.dropFirst(folder.path.count))] = try Data(contentsOf: file)
+        // Keyed by the path below the folder. Not by cutting the folder's length off the
+        // front: on a Mac the walker answers /private/var/... for a folder asked as /var/...
+        let parts = file.pathComponents
+        guard let root = parts.lastIndex(of: folder.lastPathComponent) else { continue }
+        all[parts[(root + 1)...].joined(separator: "/")] = try Data(contentsOf: file)
       }
       return all
     }
