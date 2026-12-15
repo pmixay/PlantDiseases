@@ -319,26 +319,6 @@ struct EmptyState: View {
   }
 }
 
-/// The small empty, failed and loading note of a list: an SF Symbol in `primary`, the
-/// text centred, an optional tonal button. Kept for the screens that use it; Android's
-/// empty states are `EmptyState`.
-struct StateNote: View {
-  let icon: String
-  let text: String
-  var action: String? = nil
-  var run: (() -> Void)? = nil
-
-  var body: some View {
-    VStack(spacing: Space.md) {
-      Image(systemName: icon).font(.system(size: 40)).foregroundStyle(leaf)
-        .accessibilityHidden(true)
-      Text(text).appFont(.body).foregroundStyle(ink).multilineTextAlignment(.center)
-      if let action, let run { Button(action, action: run).appButton(.tonal) }
-    }
-    .padding(28).frame(maxWidth: .infinity)
-  }
-}
-
 /// `OfflineNoticeView`: the slim amber strip of a screen that needs the server, shown
 /// while the phone is offline. `warning_amber` 13 medium text and `ic_offline` on
 /// `warning_amber_bg`, full width. Default text: `offline_notice_needs_connection`.
@@ -441,7 +421,7 @@ struct BundledPhoto: View {
 /// A photo from the network with the plant placeholder while it loads or when it fails.
 struct RemotePhoto: View {
   let url: URL?
-  var corner: CGFloat = Metrics.control
+  var corner: CGFloat = Radius.md
   var body: some View {
     AsyncImage(url: url) { phase in
       if let image = phase.image {

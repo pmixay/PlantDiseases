@@ -8,7 +8,7 @@ extension View {
   /// `App.GlassCard` on Android (an opaque panel despite the name): padded, full width,
   /// `surface_container_low` with the `card_stroke` hairline, `radius_lg`. A `tint` replaces
   /// the fill and drops the stroke (a tinted panel); prefer `statusPanel` for status colours.
-  func card(_ tint: Color? = nil, corner: CGFloat = Metrics.corner) -> some View {
+  func card(_ tint: Color? = nil, corner: CGFloat = Radius.lg) -> some View {
     padding(Space.lg).frame(maxWidth: .infinity, alignment: .leading)
       .background(
         tint ?? tone("surface_container_low"),

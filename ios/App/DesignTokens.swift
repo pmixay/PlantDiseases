@@ -15,17 +15,6 @@ let ink: Color = tone("on_surface")
 /// `on_surface_secondary`: the muted ink. Icon tints only, never text.
 let mutedInk: Color = tone("on_surface_secondary")
 
-/// The older names, kept for the screens that use them; each is now an Android token.
-enum Metrics {
-  /// `radius_lg`
-  static let corner: CGFloat = Radius.lg
-  /// `radius_md`
-  static let control: CGFloat = Radius.md
-  /// `space_lg`
-  static let gap: CGFloat = Space.lg
-  static let thumb: CGFloat = 56
-}
-
 /// `space_*` and `content_gutter` (values/dimens.xml). `xl2` is `space_2xl` and so on.
 enum Space {
   static let xxs: CGFloat = 2

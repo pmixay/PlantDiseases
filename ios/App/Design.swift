@@ -38,7 +38,6 @@ import UIKit
 //  .appFont(size:weight:) a size a layout states directly (18sp...). All scale with
 //                         Dynamic Type.
 //  StatusTone             .healthy .disease .warning .neutral (colour + its _bg), .plain, .brand.
-//  Metrics.*              older names: corner = radius_lg, control = radius_md, gap = space_lg.
 //
 // SURFACES (DesignSurfaces.swift)
 //  .card(tint?)           App.GlassCard (opaque): surface_container_low, card_stroke, 22, pad 16.
@@ -78,7 +77,6 @@ import UIKit
 //  StatusPill(text, icon:, status:)         Forum.Pill / Forum.Badge status label.
 //  CountBadge(count:)     the red count on an icon (tv_notifications_badge).
 //  PhotoChip(text, icon:, prominent:)       Forum.PhotoLabel over a photo: glass.
-//  Chip(text:icon:tint:)  older pill with an SF Symbol; new code uses StatusPill.
 //
 // ROWS (DesignRows.swift)
 //  SectionHeader(title:caption:action:run:) 16 bold title, regular caption, "See all".
@@ -93,7 +91,6 @@ import UIKit
 //
 // STATES (DesignRows.swift)
 //  EmptyState(illustration:/icon:, title:, text:, action:, run:)  Android empty states.
-//  StateNote(icon:text:action:run:)         small list note with an SF Symbol (older).
 //  OfflineNotice(text:)   OfflineNoticeView: the amber offline strip.
 //  ErrorNotice(text:retry:)                 failed load panel with Retry.
 //  ShimmerBlock(height:corner:)             ShimmerFrameLayout placeholder.
@@ -112,7 +109,7 @@ import UIKit
 /// Liquid Glass behind a floating control group. A material stands in before iOS 26.
 extension View {
   @ViewBuilder
-  func glass(corner: CGFloat = Metrics.corner, tint: Color? = nil, interactive: Bool = false)
+  func glass(corner: CGFloat = Radius.lg, tint: Color? = nil, interactive: Bool = false)
     -> some View
   {
     if #available(iOS 26.0, *) {

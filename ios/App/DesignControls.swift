@@ -128,23 +128,6 @@ struct StatusPill: View {
   }
 }
 
-/// The older chip: a pill with an SF Symbol, the fill tinted with `tint`. It now has the
-/// `StatusPill` shape; new code uses `StatusPill` with Android icons.
-struct Chip: View {
-  let text: String
-  var icon: String? = nil
-  var tint: Color = leaf
-  var body: some View {
-    HStack(spacing: Space.xs) {
-      if let icon { Image(systemName: icon).foregroundStyle(tint).imageScale(.small) }
-      Text(text).appFont(size: TextSize.caption, weight: .medium).foregroundStyle(ink)
-        .lineLimit(1)
-    }
-    .padding(.horizontal, 10).padding(.vertical, Space.xs)
-    .background(tint.opacity(0.14), in: Capsule())
-  }
-}
-
 /// The red count on an icon (the Home bell's `tv_notifications_badge`): white 9pt medium
 /// on `disease_red`, at least 16 across.
 struct CountBadge: View {
