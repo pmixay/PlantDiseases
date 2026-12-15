@@ -238,7 +238,11 @@ struct Community: View {
       await activity.refresh(signedIn: session.signedIn)
       if session.signedIn { await model.checkDecision() }
       // Android's `refreshStaff`: the roles decide whether the menu offers the staff tools.
-      staff = session.signedIn ? try? await API.fetch(ModerationAPI.me()) : nil
+      if session.signedIn {
+        staff = try? await API.fetch(ModerationAPI.me())
+      } else {
+        staff = nil
+      }
     }
     .forumDestinations()
     .navigationDestination(item: $route) { ForumRouteView(route: $0) }

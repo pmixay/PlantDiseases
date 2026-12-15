@@ -7,6 +7,8 @@ final class Store: ObservableObject {
   @Published var tab = 0
   @Published var message: String?
   @Published var selected: Scan?
+  /// The plant whose page asked for a new scan: the next accepted result joins it.
+  var scanTarget: UUID?
   /// A result was saved since the Profile tab was last opened (Android's new-result badge
   /// on Profile, where My scans lives).
   @Published var newResult = false
@@ -68,7 +70,12 @@ final class Store: ObservableObject {
   func image(_ scan: Scan) -> UIImage? { UIImage(contentsOfFile: photo(scan).path) }
 
   func save(_ result: Diagnosis, jpeg: Data) throws {
-    let scan = Scan(result: result)
+    var scan = Scan(result: result)
+    // A scan started from a plant page joins that plant, as Android's does.
+    if let target = scanTarget, result.canAssign, garden.plant(target) != nil {
+      scan.plantID = target
+      scanTarget = nil
+    }
     try jpeg.write(to: photo(scan), options: [.atomic, .completeFileProtection])
     guard update({ $0.scans.insert(scan, at: 0) }) else {
       try? FileManager.default.removeItem(at: photo(scan))
@@ -189,6 +196,8 @@ struct RootTabs: View {
     }
     .onChange(of: s.tab) { _, tab in
       if tab == 4 { s.newResult = false }
+      // Leaving the scanner drops a plant page's request for a scan.
+      if tab != 2 { s.scanTarget = nil }
     }
     .sheet(item: $s.selected) { scan in
       NavigationStack { ResultView(scan: scan) }.signInGate()

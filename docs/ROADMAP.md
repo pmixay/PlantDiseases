@@ -229,8 +229,8 @@ When 2.7.5's successor ships, refresh the README status section and
       (answers are asked for when the app opens), model update and revocation for
       Aqua, VK ID and linking a second sign-in method, checkout, the Profile switches
       (autosave to the gallery, answer notifications, telemetry, the community photo
-      of a scan), the light meter's peak on the plant, a scan started from a plant
-      page joining that plant by itself, Done and Snooze on a reminder notification.
+      of a scan), the light meter's peak on the plant, Done and Snooze on a reminder
+      notification.
       RuStore's subscription restore and the in-app update and review prompts belong
       to Android's stores and are not planned.
       The account service labels every session "Android device"

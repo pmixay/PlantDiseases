@@ -106,10 +106,9 @@ struct PlantDetail: View {
       PhotoCompareView(before: s.gardenFile(pair.before), after: s.gardenFile(pair.after))
     }
     .confirmationDialog(s.r("new_scan"), isPresented: $newScan, titleVisibility: .visible) {
-      // The scanner takes the photo or the gallery pick; its result's "Add to garden" brings
-      // the scan to this plant.
-      Button(s.r("take_photo")) { s.tab = 2 }
-      Button(s.r("gallery")) { s.tab = 2 }
+      // The scanner takes the photo or the gallery pick; the accepted result joins this plant.
+      Button(s.r("take_photo")) { scanForPlant() }
+      Button(s.r("gallery")) { scanForPlant() }
       Button(s.r("cancel"), role: .cancel) {}
     } message: {
       Text(s.r("new_scan_hint"))
@@ -194,6 +193,11 @@ struct PlantDetail: View {
   private func openHero() {
     let files = s.garden.heroPhotos(of: plantID)
     if !files.isEmpty { viewer = PlantPhotoSet(files: files) }
+  }
+
+  private func scanForPlant() {
+    s.scanTarget = plantID
+    s.tab = 2
   }
 
   /// A logged action: the journal entry, then for watering and feeding the schedule moves on

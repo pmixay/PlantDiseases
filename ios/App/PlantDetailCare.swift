@@ -76,7 +76,10 @@ struct PlantCurePlanCard: View {
       Text(subtitle).appFont(.bodySmall).foregroundStyle(ink).padding(.top, Space.xxs)
       Group {
         if scan == nil {
-          problem(s.r("care_plan_awaiting_scan"), action: s.r("care_plan_scan_now")) { s.tab = 2 }
+          problem(s.r("care_plan_awaiting_scan"), action: s.r("care_plan_scan_now")) {
+            s.scanTarget = plant.id
+            s.tab = 2
+          }
         } else if let plan {
           content(plan)
         } else if failed {

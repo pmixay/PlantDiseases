@@ -101,12 +101,11 @@ struct MyScansView: View {
     FilterChip(text, selected: filter == value, check: false) { filter = value }
   }
 
-  /// Removes scans from the garden and their photos from the phone.
+  /// Removes scans from the garden, and their photos and doctor conversations from the phone.
   private func remove(_ scans: [Scan]) {
     let ids = Set(scans.map(\.id))
-    let files = scans.map { s.photo($0) }
     if s.update({ garden in garden.scans.removeAll { ids.contains($0.id) } }) {
-      for file in files { try? FileManager.default.removeItem(at: file) }
+      for scan in scans { s.removeFiles(of: scan) }
     }
   }
 }

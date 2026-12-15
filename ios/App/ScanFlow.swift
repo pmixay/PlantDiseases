@@ -50,7 +50,7 @@ extension Store {
       g.scans.removeAll { $0.id == old.id }
     }
     if removed {
-      try? FileManager.default.removeItem(at: photo(old))
+      removeFiles(of: old)
       if var current = selected, current.id == fresh.id {
         current.plantID = old.plantID
         selected = current
@@ -58,12 +58,24 @@ extension Store {
     }
   }
 
-  /// Deletes a scan and its photo from this phone.
+  /// Deletes a scan from this phone, with its photo and the doctor's conversation.
   func deleteScan(_ scan: Scan) {
     if update({ $0.scans.removeAll { $0.id == scan.id } }) {
-      try? FileManager.default.removeItem(at: photo(scan))
+      removeFiles(of: scan)
       selected = nil
     }
+  }
+
+  /// Where the plant doctor keeps its conversation about a scan.
+  func doctorFile(_ scan: Scan) -> URL {
+    root.appendingPathComponent("doctor", isDirectory: true)
+      .appendingPathComponent(scan.id.uuidString + ".json")
+  }
+
+  /// Removes what a deleted scan left on the phone.
+  func removeFiles(of scan: Scan) {
+    try? FileManager.default.removeItem(at: photo(scan))
+    try? FileManager.default.removeItem(at: doctorFile(scan))
   }
 
   /// True when the blur gate would refuse the photo: the same statistic as the server's.

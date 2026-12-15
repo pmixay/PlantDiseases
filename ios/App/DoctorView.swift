@@ -208,10 +208,7 @@ struct DoctorView: View {
 
   // MARK: data
 
-  private var file: URL {
-    s.root.appendingPathComponent("doctor", isDirectory: true)
-      .appendingPathComponent(scan.id.uuidString + ".json")
-  }
+  private var file: URL { s.doctorFile(scan) }
 
   private func load() {
     guard !loaded else { return }
