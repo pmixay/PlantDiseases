@@ -195,7 +195,8 @@ final class CareDayTests: XCTestCase {
     let today = at(c, 2026, 8, 15, 8)
     var garden = Garden(plants: [Plant(name: "Fern", interval: 7, lastWatered: at(c, 2026, 8, 1))])
     let id = garden.plants[0].id
-    XCTAssertEqual(CareDay(garden, date: today, today: today, calendar: c).state, .overdue)
+    // Today lists the latest occurrence (15 August, 9:00), not yet due at 8:00.
+    XCTAssertEqual(CareDay(garden, date: today, today: today, calendar: c).state, .pending)
     garden.markWatered(id, at: today)
     let day = CareDay(garden, date: today, today: today, calendar: c)
     XCTAssertEqual(day.state, .done)

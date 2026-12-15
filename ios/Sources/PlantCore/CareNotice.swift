@@ -11,6 +11,11 @@ struct CareNotice: Equatable {
   var title: String
   var body: String
   var date: Date
+  /// The job's preset type, the reminder's own non-blank name and its description: what
+  /// the app words the notification from, as Android's PlantReminderWorker does.
+  var type: String = ""
+  var label: String? = nil
+  var note: String? = nil
 }
 
 struct RoomPreset: Equatable {
@@ -58,12 +63,17 @@ extension Plant {
     let custom = Dictionary(uniqueKeysWithValues: (reminders ?? []).map { ($0.id.uuidString, $0) })
     for job in careJobs(russian: russian) where job.enabled && job.id != ReminderPresets.watering {
       let body: String
+      var label: String? = nil
+      var description: String? = nil
       if job.id == ReminderPresets.fertilize {
         guard feedingReminder == true else { continue }
         body = russian ? "Пора удобрить растение." : "Time to fertilize."
       } else if let item = custom[job.id], item.notify {
         let note = item.note?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
         body = note.isEmpty ? job.title : job.title + ", " + note
+        let name = item.label?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        label = name.isEmpty ? nil : name
+        description = note.isEmpty ? nil : note
       } else {
         continue
       }
@@ -74,7 +84,7 @@ extension Plant {
           notices.append(
             CareNotice(
               id: Plant.noticePrefix(id) + job.id + "." + String(k), title: name, body: body,
-              date: date))
+              date: date, type: job.type, label: label, note: description))
         }
       }
     }

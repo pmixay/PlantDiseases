@@ -1,229 +1,359 @@
 import SwiftUI
 
-/// The lunar calendar of one plant, on its detail screen only. Today's phase is always
-/// shown; the month grid, the day advice and the upcoming days need Plus. A guest or a Free
-/// member sees them blurred under a glass note with a way to the plans.
+/// The lunar calendar of one plant, on its detail screen only (Android LunarCalendarView,
+/// view_lunar_calendar.xml, under the plant screen's "LUNAR CALENDAR" label). Two cards: the
+/// month grid with the day panel under it and the legend, then the upcoming favourable
+/// days. Today's phase is always shown. The grid, the day's tasks and the upcoming days
+/// need Plus: without it they are blurred under a glass overlay whose "See plans" opens the
+/// plans.
 struct PlantLunar: View {
   @EnvironmentObject var s: Store
   @EnvironmentObject var session: Session
   let plant: Plant
+  /// The "LUNAR CALENDAR" label above the cards; a screen that draws its own passes false.
+  var showsTitle: Bool = true
+  @State private var month = LunarCalendar.clamp(YearMonth(lunarToday()))
+  @State private var picked = LunarCalendar.clamp(lunarToday())
   @State private var showPlans = false
 
-  var unlocked: Bool { session.tier >= .plus }
-  var category: PlantCategory { plant.category }
+  private var unlocked: Bool { session.tier >= .plus }
+  private var category: PlantCategory { plant.category }
 
   var body: some View {
-    VStack(alignment: .leading, spacing: 14) {
-      SectionHeader(
-        title: s.t("Lunar calendar", "Лунный календарь"),
-        caption: s.t(
-          "Favourable and unfavourable days by moon phase.",
-          "Благоприятные и неблагоприятные дни по фазам луны."))
-      Text(s.t("Tailored for: ", "Подобрано для: ") + category.name(ru: s.russian))
-        .font(.caption.bold())
-      LunarToday(category: category)
-      LunarFull(category: category)
-        .blur(radius: unlocked ? 0 : 8)
-        .allowsHitTesting(unlocked).accessibilityHidden(!unlocked)
-        .overlay { if !unlocked { lock } }
-    }
-    .card()
-    .sheet(isPresented: $showPlans) {
-      NavigationStack { PlansView() }.signInGate()
-    }
-  }
-
-  var lock: some View {
-    VStack(spacing: 10) {
-      Image(systemName: "lock.fill").font(.title2).foregroundStyle(leaf)
-      Text(s.t("Unlock the full month", "Откройте календарь на месяц")).font(.headline)
-      Text(
-        s.t(
-          "Today stays visible. Plus and Pro add the month grid, tailored tasks and upcoming favourable days.",
-          "Сегодняшний день остаётся доступен. В Plus и Pro есть сетка месяца, персональные задачи и ближайшие благоприятные дни."
-        )
-      ).multilineTextAlignment(.center)
-      Button(s.t("See plans", "Смотреть тарифы")) { showPlans = true }.glassButton(prominent: true)
-    }.padding(Metrics.gap).glass().padding(Metrics.gap)
-  }
-}
-
-extension LunarCalendar.Phase {
-  var symbol: String {
-    switch self {
-    case .new: return "moonphase.new.moon"
-    case .waxingCrescent: return "moonphase.waxing.crescent"
-    case .firstQuarter: return "moonphase.first.quarter"
-    case .waxingGibbous: return "moonphase.waxing.gibbous"
-    case .full: return "moonphase.full.moon"
-    case .waningGibbous: return "moonphase.waning.gibbous"
-    case .lastQuarter: return "moonphase.last.quarter"
-    case .waningCrescent: return "moonphase.waning.crescent"
-    }
-  }
-}
-
-extension LunarCalendar.Rating {
-  var tint: Color {
-    switch self {
-    case .good: return leaf
-    case .neutral: return .orange
-    case .bad: return danger
-    }
-  }
-}
-
-func civilToday() -> CivilDate { CivilDate(Date(), calendar: .current) }
-
-/// The phase, sign, rating and tasks of one day.
-struct LunarDayPanel: View {
-  @EnvironmentObject var s: Store
-  let info: LunarCalendar.DayInfo
-  var title: String? = nil
-
-  var body: some View {
-    VStack(alignment: .leading, spacing: 8) {
-      HStack(spacing: 12) {
-        Image(systemName: info.phase.symbol).font(.largeTitle).foregroundStyle(leaf)
-        VStack(alignment: .leading, spacing: 2) {
-          if let title { Text(title).font(.caption.bold()) }
-          Text(info.phase.name(ru: s.russian)).font(.headline)
-          Text(
-            info.zodiac.name(ru: s.russian) + ", " + "\(Int((info.illumination * 100).rounded()))%")
-        }
-        Spacer()
-        Chip(text: info.rating.day(ru: s.russian), tint: info.rating.tint)
+    VStack(alignment: .leading, spacing: 0) {
+      if showsTitle {
+        Text(s.r("lunar_title"))
+          .appFont(size: TextSize.caption, weight: .medium)
+          .tracking(0.06 * TextSize.caption).textCase(.uppercase)
+          .foregroundStyle(ink)
+          .padding(.top, Space.lg).padding(.bottom, 14)
+          .accessibilityAddTraits(.isHeader)
       }
-      tasks(s.t("The day is good for:", "День благоприятен для:"), info.favourable)
-      tasks(s.t("Better to postpone:", "Лучше отложить:"), info.avoid)
+      monthCard
+      upcomingCard.padding(.top, Space.md)
+    }
+    .navigationDestination(isPresented: $showPlans) { PlansView() }
+  }
+
+  // MARK: Month card
+
+  private var monthCard: some View {
+    VStack(alignment: .leading, spacing: 0) {
+      LunarLockedGate(locked: !unlocked, minHeight: 230, open: { showPlans = true }) {
+        LunarMonthGrid(month: $month, picked: $picked, category: category)
+      }
+      Hairline().padding(.top, Space.lg)
+      dayPanel.padding(.top, Space.lg)
+      legend.padding(.top, Space.lg)
+    }
+    .lunarCard()
+  }
+
+  /// The selected day (today until a member picks another): its title, the category note,
+  /// the moon, the phase and the sign, then the day's tasks behind the gate.
+  private var dayPanel: some View {
+    let info = LunarCalendar.dayInfo(picked, category: category)
+    let today = lunarToday()
+    let inRange = LunarCalendar.isInRange(today)
+    let date = s.careDayMonth(picked.start(in: .current))
+    return VStack(alignment: .leading, spacing: 0) {
+      Text(picked == today && inRange ? s.r("lunar_today", date) : date)
+        .appFont(size: TextSize.titleSmall, weight: .medium).foregroundStyle(tone("primary"))
+      Text(s.r("lunar_category_note", s.lunarCategoryName(category)))
+        .appFont(.caption).foregroundStyle(ink).padding(.top, 2)
+      if !inRange {
+        Text(s.r("lunar_out_of_range")).appFont(.caption).foregroundStyle(tone("warning_amber"))
+          .padding(.top, 2)
+      }
+      HStack(spacing: Space.lg) {
+        MoonPhaseView(cycle: LunarCalendar.cyclePosition(picked))
+        VStack(alignment: .leading, spacing: 2) {
+          Text(s.lunarPhaseName(info.phase)).appFont(size: TextSize.titleSmall).foregroundStyle(ink)
+          HStack(spacing: Space.xs) {
+            lunarZodiacIcon(info.zodiac, size: 20).foregroundStyle(tone("primary"))
+            Text(s.lunarZodiacName(info.zodiac)).appFont(.body).foregroundStyle(ink)
+          }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+      }
+      .padding(.top, Space.md)
+      .accessibilityElement(children: .combine)
+      LunarLockedGate(locked: !unlocked, minHeight: 200, open: { showPlans = true }) {
+        recommendations(info)
+      }
+      .padding(.top, Space.lg)
     }
   }
 
-  @ViewBuilder func tasks(_ title: String, _ list: [LunarCalendar.Task]) -> some View {
+  private func recommendations(_ info: LunarCalendar.DayInfo) -> some View {
+    VStack(alignment: .leading, spacing: 0) {
+      Text(s.r("lunar_good_for")).appFont(.bodySmall).foregroundStyle(tone("primary"))
+      tasks(info.favourable).padding(.top, Space.sm)
+      Text(s.r("lunar_avoid")).appFont(.bodySmall).foregroundStyle(tone("disease_red"))
+        .padding(.top, Space.lg)
+      tasks(info.avoid).padding(.top, Space.sm)
+    }
+    .frame(maxWidth: .infinity, alignment: .leading)
+  }
+
+  /// Equal tiles: the task's icon in `primary` over its name in 12 bold.
+  @ViewBuilder private func tasks(_ list: [LunarCalendar.Task]) -> some View {
     if !list.isEmpty {
-      VStack(alignment: .leading, spacing: 4) {
-        Text(title).font(.caption.bold())
-        HStack(spacing: 6) {
-          ForEach(list, id: \.self) { task in
-            Chip(text: task.name(ru: s.russian), icon: task.symbol)
+      HStack(alignment: .top, spacing: 0) {
+        ForEach(list, id: \.self) { task in
+          VStack(spacing: Space.xs) {
+            lunarTaskIcon(task, size: 24).foregroundStyle(tone("primary"))
+            Text(s.lunarTaskName(task)).appFont(.caption).foregroundStyle(ink)
+              .multilineTextAlignment(.center)
+          }
+          .frame(maxWidth: .infinity)
+          .accessibilityElement(children: .combine)
+        }
+      }
+    }
+  }
+
+  private var legend: some View {
+    VStack(alignment: .leading, spacing: 0) {
+      legendRow(.good)
+      legendRow(.neutral)
+      legendRow(.bad)
+    }
+  }
+
+  private func legendRow(_ rating: LunarCalendar.Rating) -> some View {
+    HStack(spacing: Space.sm) {
+      Circle().fill(lunarDayFill(rating)).frame(width: 12, height: 12)
+      Text(s.lunarRatingLegend(rating)).appFont(.bodySmall).foregroundStyle(ink)
+    }
+    .padding(.vertical, Space.xs)
+  }
+
+  // MARK: Upcoming card
+
+  private var upcomingCard: some View {
+    LunarLockedGate(locked: !unlocked, minHeight: 200, open: { showPlans = true }) {
+      VStack(alignment: .leading, spacing: 0) {
+        Text(s.r("lunar_upcoming"))
+          .appFont(size: TextSize.titleSmall, weight: .medium).foregroundStyle(ink)
+          .accessibilityAddTraits(.isHeader)
+        VStack(spacing: 0) {
+          ForEach(
+            LunarCalendar.upcomingFavourable(
+              from: LunarCalendar.clamp(lunarToday()), limit: 4, category: category),
+            id: \.date
+          ) { info in
+            upcomingRow(info)
+          }
+        }
+        .padding(.top, Space.xs)
+      }
+      .lunarCard()
+    }
+  }
+
+  /// item_lunar_favourable_day: the green dot, the date, the sign, a chevron. A tap picks
+  /// that day in the grid.
+  private func upcomingRow(_ info: LunarCalendar.DayInfo) -> some View {
+    Button {
+      picked = info.date
+      month = YearMonth(info.date)
+    } label: {
+      HStack(spacing: Space.md) {
+        Circle().fill(lunarDayFill(.good)).frame(width: 12, height: 12)
+        VStack(alignment: .leading, spacing: 2) {
+          Text(s.careDayMonth(info.date.start(in: .current)))
+            .appFont(.body).foregroundStyle(tone("primary"))
+          HStack(spacing: Space.sm) {
+            lunarZodiacIcon(info.zodiac, size: 20).foregroundStyle(tone("primary"))
+            Text(s.lunarZodiacName(info.zodiac)).appFont(.body).foregroundStyle(ink)
+          }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        Icon("ic_chevron_right", size: 20).foregroundStyle(mutedInk)
+      }
+      .padding(.vertical, Space.md)
+      .contentShape(Rectangle())
+    }
+    .buttonStyle(.plain)
+  }
+}
+
+/// Today as a calendar date in the phone's time zone.
+func lunarToday() -> CivilDate { CivilDate(Date(), calendar: .current) }
+
+/// The month grid of the lunar card: the chevrons and the month, Monday-first weekday
+/// names, and 36pt day cells filled by the day's rating, a ring on the picked day and a dot
+/// under today. The chevrons stop at the ends of the calendar's window.
+struct LunarMonthGrid: View {
+  @EnvironmentObject var s: Store
+  @Binding var month: YearMonth
+  @Binding var picked: CivilDate
+  let category: PlantCategory
+
+  var body: some View {
+    let first = month.firstDay
+    let lead = first.weekday - 1
+    let count = lead + month.lengthOfMonth
+    let total = count + (7 - count % 7) % 7
+    let rows = total / 7
+    return VStack(spacing: 0) {
+      header
+      weekdays.padding(.top, Space.md)
+      VStack(spacing: 4) {
+        ForEach(0..<rows, id: \.self) { row in
+          HStack(spacing: 0) {
+            ForEach(0..<7, id: \.self) { column in
+              cell(first.plusDays(row * 7 + column - lead))
+            }
           }
         }
       }
-    }
-  }
-}
-
-struct LunarToday: View {
-  @EnvironmentObject var s: Store
-  let category: PlantCategory
-  var body: some View {
-    let today = civilToday()
-    if LunarCalendar.isInRange(today) {
-      let name = Date().formatted(.dateTime.day().month(.wide).locale(Locale(identifier: s.locale)))
-      LunarDayPanel(
-        info: LunarCalendar.dayInfo(today, category: category),
-        title: s.t("Today, \(name)", "Сегодня, \(name)"))
-    }
-  }
-}
-
-/// The month grid, the picked day and the upcoming favourable days.
-struct LunarFull: View {
-  @EnvironmentObject var s: Store
-  let category: PlantCategory
-  @State private var month = LunarCalendar.clamp(YearMonth(civilToday()))
-  @State private var picked = LunarCalendar.clamp(civilToday())
-
-  var body: some View {
-    VStack(alignment: .leading, spacing: 12) {
-      header
-      grid
-      legend
-      LunarDayPanel(info: LunarCalendar.dayInfo(picked, category: category))
-      upcoming
+      .padding(.top, Space.sm)
     }
   }
 
-  var header: some View {
-    HStack {
+  private var header: some View {
+    HStack(spacing: 0) {
       step(-1)
-      Spacer()
-      Text(month.firstDay.start(in: .current), format: .dateTime.month(.wide).year()).font(.headline)
-      Spacer()
+      Text(s.careMonthTitle(month.firstDay.start(in: .current)))
+        .appFont(size: TextSize.titleSmall, weight: .medium).foregroundStyle(ink)
+        .frame(maxWidth: .infinity)
+        .accessibilityAddTraits(.isHeader)
       step(1)
     }
   }
 
-  func step(_ n: Int) -> some View {
+  private func step(_ n: Int) -> some View {
     let target = month.plusMonths(n)
+    let enabled = LunarCalendar.clamp(target) == target
     return Button {
       month = target
-      if YearMonth(picked) != target { picked = target.firstDay }
     } label: {
-      Image(systemName: n < 0 ? "chevron.left" : "chevron.right").frame(width: 40, height: 44)
-    }
-    .buttonStyle(.plain).disabled(LunarCalendar.clamp(target) != target)
-    .accessibilityLabel(
-      n < 0 ? s.t("Previous month", "Предыдущий месяц") : s.t("Next month", "Следующий месяц"))
-  }
-
-  var grid: some View {
-    let days = LunarCalendar.month(year: month.year, month: month.month, category: category)
-    let offset = month.firstDay.weekday - 1
-    return LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 2), count: 7), spacing: 6) {
-      ForEach(0..<7, id: \.self) { i in
-        Text(Calendar.current.shortStandaloneWeekdaySymbols[(i + 1) % 7]).font(.caption.bold())
-      }
-      ForEach(0..<offset, id: \.self) { _ in Color.clear.frame(height: 40) }
-      ForEach(days, id: \.date) { info in cell(info) }
-    }
-  }
-
-  func cell(_ info: LunarCalendar.DayInfo) -> some View {
-    let selected = info.date == picked
-    return Button {
-      picked = info.date
-    } label: {
-      VStack(spacing: 0) {
-        Text("\(info.date.day)").font(.callout.monospacedDigit())
-        Image(systemName: info.phase.symbol).font(.caption2).foregroundStyle(leaf)
-      }
-      .frame(maxWidth: .infinity, minHeight: 40)
-      .background(info.rating.tint.opacity(0.22), in: RoundedRectangle(cornerRadius: 10))
-      .overlay(RoundedRectangle(cornerRadius: 10).strokeBorder(selected ? leaf : .clear, lineWidth: 2))
+      Icon("ic_chevron_right", size: 24)
+        .rotationEffect(.degrees(n < 0 ? 180 : 0))
+        .foregroundStyle(mutedInk)
+        .opacity(enabled ? 1 : 0.28)
+        .frame(width: 32, height: 32)
+        .contentShape(Rectangle())
     }
     .buttonStyle(.plain)
-    .accessibilityLabel("\(info.date.day), " + info.phase.name(ru: s.russian))
-    .accessibilityValue(info.rating.day(ru: s.russian))
-    .accessibilityAddTraits(selected ? .isSelected : [])
+    .disabled(!enabled)
+    .accessibilityLabel(Text(n < 0 ? s.r("lunar_prev_month") : s.r("lunar_next_month")))
   }
 
-  var legend: some View {
-    HStack(spacing: 12) {
-      ForEach([LunarCalendar.Rating.good, .neutral, .bad], id: \.self) { rating in
-        HStack(spacing: 4) {
-          Circle().fill(rating.tint).frame(width: 8, height: 8)
-          Text(rating.legend(ru: s.russian)).font(.caption.bold())
-        }
+  private var weekdays: some View {
+    let names = [
+      s.r("lunar_dow_mon"), s.r("lunar_dow_tue"), s.r("lunar_dow_wed"), s.r("lunar_dow_thu"),
+      s.r("lunar_dow_fri"), s.r("lunar_dow_sat"), s.r("lunar_dow_sun"),
+    ]
+    return HStack(spacing: 0) {
+      ForEach(0..<7, id: \.self) { i in
+        Text(names[i]).appFont(.bodySmall).foregroundStyle(ink).frame(maxWidth: .infinity)
       }
     }
+    .accessibilityHidden(true)
   }
 
-  @ViewBuilder var upcoming: some View {
-    let list = LunarCalendar.upcomingFavourable(from: civilToday(), category: category)
-    if !list.isEmpty {
-      VStack(alignment: .leading, spacing: 6) {
-        Text(s.t("Upcoming favourable days", "Ближайшие благоприятные дни")).font(.headline)
-        ForEach(list, id: \.date) { info in
-          HStack {
-            Image(systemName: info.phase.symbol).foregroundStyle(leaf)
-            Text(info.date.start(in: .current), format: .dateTime.weekday(.wide).day().month(.wide))
-            Spacer()
-            Text(info.favourable.map { $0.name(ru: s.russian) }.joined(separator: ", "))
-              .font(.caption.bold()).multilineTextAlignment(.trailing)
+  @ViewBuilder private func cell(_ date: CivilDate) -> some View {
+    let inMonth = date.year == month.year && date.month == month.month
+    // The window holds whole months, so every day of a month on show is inside it; a day
+    // of another month stays blank (no faded text).
+    if !inMonth || !LunarCalendar.isInRange(date) {
+      Color.clear.frame(height: 36).frame(maxWidth: .infinity).accessibilityHidden(true)
+    } else {
+      let rating = LunarCalendar.rating(date, category: category)
+      let selected = date == picked
+      let today = date == lunarToday()
+      Button {
+        picked = date
+      } label: {
+        ZStack(alignment: .bottom) {
+          Circle().fill(lunarDayFill(rating))
+          if selected { Circle().strokeBorder(tone("primary"), lineWidth: Stroke.focus) }
+          Text(String(date.day)).appFont(.body).monospacedDigit()
+            .foregroundStyle(lunarDayInk(rating))
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+          if today {
+            Circle().fill(tone("primary")).frame(width: 4, height: 4).padding(.bottom, 3)
           }
         }
+        .frame(width: 36, height: 36)
+        .contentShape(Circle())
       }
+      .buttonStyle(.plain)
+      .frame(maxWidth: .infinity)
+      .accessibilityLabel(
+        Text(s.careDayMonth(date.start(in: .current)) + ", " + s.lunarRatingLegend(rating)))
+      .accessibilityAddTraits(selected ? .isSelected : [])
     }
+  }
+}
+
+/// Android's ProLockedOverlayView over a part of the lunar card: the part is blurred and
+/// hidden from VoiceOver, and a Liquid Glass layer over it carries the "Plus" badge, the
+/// title, the text and "See plans". A tap anywhere on it opens the plans. `minHeight` keeps
+/// the part tall enough for the overlay while it is locked.
+struct LunarLockedGate<Content: View>: View {
+  @EnvironmentObject var s: Store
+  let locked: Bool
+  var minHeight: CGFloat = 0
+  let open: () -> Void
+  @ViewBuilder var content: Content
+
+  var body: some View {
+    if locked {
+      ZStack {
+        content
+          .frame(minHeight: minHeight, alignment: .top)
+          .blur(radius: 4)
+          .opacity(0.78)
+          .allowsHitTesting(false)
+          .accessibilityHidden(true)
+          .overlay { Color.clear.glass(corner: Radius.lg) }
+        gate
+      }
+      .contentShape(Rectangle())
+      .onTapGesture(perform: open)
+    } else {
+      content
+    }
+  }
+
+  private var gate: some View {
+    VStack(spacing: 0) {
+      Text(s.r("pro_locked_badge"))
+        .appFont(size: TextSize.caption, weight: .black)
+        .tracking(0.08 * TextSize.caption)
+        .foregroundStyle(tone("primary_dark"))
+        .padding(.horizontal, Space.md).padding(.vertical, Space.xs)
+        .background(tone("primary_light"), in: Capsule())
+      Text(s.r("pro_lunar_locked_title"))
+        .appFont(size: TextSize.titleSmall, weight: .medium).foregroundStyle(ink)
+        .multilineTextAlignment(.center)
+        .padding(.top, Space.sm)
+      Text(s.r("pro_lunar_locked_body"))
+        .appFont(.bodySmall).foregroundStyle(ink)
+        .multilineTextAlignment(.center).lineLimit(3)
+        .padding(.top, Space.xs)
+      Button(action: open) { Text(s.r("pro_unlock")) }
+        .appButton(.filled)
+        .padding(.top, Space.md)
+        .accessibilityIdentifier("lunarSeePlans")
+    }
+    .padding(Space.lg)
+    .frame(maxWidth: .infinity)
+  }
+}
+
+extension View {
+  /// The lunar cards: `App.GlassCard` with Android's `surface` fill (view_lunar_calendar).
+  func lunarCard() -> some View {
+    padding(Space.lg).frame(maxWidth: .infinity, alignment: .leading)
+      .background(tone("surface"), in: RoundedRectangle(cornerRadius: Radius.lg, style: .continuous))
+      .overlay(
+        RoundedRectangle(cornerRadius: Radius.lg, style: .continuous)
+          .strokeBorder(tone("card_stroke"), lineWidth: Stroke.hairline)
+      )
   }
 }

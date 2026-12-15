@@ -72,12 +72,18 @@ struct CareReminder: Identifiable, Codable, Equatable {
   var notify = true
   /// The last time it was done, or when it was created. The next one is `interval` days later.
   var anchor = Date()
+  /// The preset whose icon the row shows (Android's `icon` column); nil shows the type's.
+  /// Optional so a garden.json written before it existed still decodes.
+  var icon: String?
 
   func title(russian: Bool) -> String {
     ReminderPresets.displayLabel(label: label, type: type, russian: russian)
   }
 
-  var symbol: String { ReminderPresets.symbol(iconKey: type, type: type) }
+  var symbol: String { ReminderPresets.symbol(iconKey: icon, type: type) }
+
+  /// The preset key of the icon: the explicit icon, then the type's, then the bell.
+  var iconKey: String { (ReminderPresets.byKey(icon) ?? ReminderPresets.preset(forType: type)).key }
 
   func due(calendar: Calendar = .current) -> Date {
     CareSchedule.scheduledDueAt(
