@@ -12,7 +12,7 @@ on:
     # `ccr-*` is what Claude Code cloud sessions push to. The 2026-11 test
     # rework sat on one for a day with every Kotlin edit unbuilt because the
     # name matched nothing here.
-    branches: [main, "claude/**", "work/**", "codex/**", "model-*", "ccr-*"]
+    branches: [main, "feature/yookassa-payment-v2", "claude/**", "work/**", "codex/**", "model-*", "ccr-*"]
 
 # Push-only, deliberately — there is no `pull_request` trigger. Every branch
 # that reaches a PR here is pushed to one of the globs above first, so a PR

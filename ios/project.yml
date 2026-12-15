@@ -21,7 +21,10 @@ targets:
     type: application
     platform: iOS
     sources:
-      - App
+      - path: App
+        excludes: [Resources]
+      - path: App/Resources/tour_morning.m4a
+        buildPhase: resources
       - Sources/PlantCore
       - path: ../docs/assets/classes
         buildPhase: resources
@@ -30,8 +33,24 @@ targets:
         buildPhase: resources
       - path: ../android/app/src/main/assets/privacy_policy.html
         buildPhase: resources
-      # The leaf photo of the first-launch preview.
+      # The same bundled photos and artwork as the Android guided tour.
       - path: ../android/app/src/main/res/drawable-nodpi/onboarding_intro_leaf.jpg
+        buildPhase: resources
+      - path: ../android/app/src/main/res/drawable-nodpi/tour_canopy.jpg
+        buildPhase: resources
+      - path: ../android/app/src/main/res/drawable-nodpi/tour_glass.jpg
+        buildPhase: resources
+      - path: ../android/app/src/main/res/drawable-nodpi/tour_neighbor03.jpg
+        buildPhase: resources
+      - path: ../android/app/src/main/res/drawable-nodpi/tour_neighbor04.jpg
+        buildPhase: resources
+      - path: ../android/app/src/main/res/drawable-nodpi/tour_relief.jpg
+        buildPhase: resources
+      - path: ../android/app/src/main/res/drawable-nodpi/tour_tree.jpg
+        buildPhase: resources
+      - path: ../android/app/src/main/res/drawable-nodpi/tour_window.jpg
+        buildPhase: resources
+      - path: ../android/app/src/main/res/drawable-nodpi/tour_worry.jpg
         buildPhase: resources
     dependencies:
       - package: LiteRT

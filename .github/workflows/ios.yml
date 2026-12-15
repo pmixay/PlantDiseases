@@ -5,7 +5,7 @@ on:
   # at all, and a branch could then show a head commit the iPhone build never saw. The
   # `gate` job below decides instead, per branch, as ci.yml does.
   push:
-    branches: [main, "ios/**", "claude/**", "work/**", "codex/**", "ccr-*"]
+    branches: [main, "feature/yookassa-payment-v2", "ios/**", "claude/**", "work/**", "codex/**", "ccr-*"]
   workflow_dispatch:
 permissions:
   contents: read
@@ -50,6 +50,7 @@ jobs:
               - 'android/app/src/main/assets/community_rules.html'
               - 'android/app/src/main/assets/privacy_policy.html'
               - 'android/app/src/main/res/drawable-nodpi/onboarding_intro_leaf.jpg'
+              - 'android/app/src/main/res/drawable-nodpi/tour_*.jpg'
               - 'account-server/app/billing/subscription_catalog.properties'
               - 'account-server/app/services/entitlements.py'
               - 'server/main.py'

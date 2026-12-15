@@ -127,6 +127,37 @@ extension PlantUITests {
     }
     XCTAssertTrue(app.buttons["introContinue"].waitForExistence(timeout: 10))
     screenshot("Preview")
+    tap(app.buttons["introAudio"])
+    tap(app.buttons["introContinue"])
+    screenshot("Scanner")
+    tap(app.buttons["introGallery"])
+    tap(app.buttons["introFlash"])
+    tap(app.buttons["introCapture"])
+    tap(app.buttons["introContinue"])
+    tap(app.buttons["introQuestion2"])
+    tap(app.buttons["introContinue"])
+    screenshot("Doctor")
+    tap(app.buttons["introBack"])
+    XCTAssertTrue(app.buttons["introQuestion2"].waitForExistence(timeout: 8))
+    tap(app.buttons["introContinue"])
+    tap(app.buttons["introContinue"])
+    tap(app.buttons["introStudy"])
+    tap(app.buttons["introContinue"])
+    tap(app.buttons["introRoomCard"])
+    screenshot("Garden")
+    tap(app.buttons["introContinue"])
+    tap(app.buttons["introKindTip"])
+    tap(app.buttons["introExtraPhoto"])
+    let topic = app.buttons["introTopic"]
+    if !topic.isHittable { app.swipeUp() }
+    tap(topic)
+    tap(app.buttons["Pests"])
+    screenshot("Draft")
+    tap(app.buttons["introContinue"])
+    let more = app.buttons["introMore"]
+    if !more.isHittable { app.swipeUp() }
+    tap(more)
+    screenshot("Community")
     tap(app.buttons["introContinue"])
     XCTAssertTrue(app.buttons["start"].waitForExistence(timeout: 8))
     screenshot("Privacy")
@@ -136,6 +167,18 @@ extension PlantUITests {
     tap(app.navigationBars.buttons.firstMatch)
     tap(app.buttons["start"])
     XCTAssertTrue(app.descendants(matching: .any)["homeGreeting"].waitForExistence(timeout: 8))
+  }
+
+  func testFirstLaunchSkip() {
+    let app = XCUIApplication()
+    app.launchArguments = [
+      "-UITest", "-FirstLaunch", "-introPreviewSeen", "NO",
+      "-AppleLanguages", "(en)", "-AppleLocale", "en_US",
+    ]
+    app.launch()
+    XCTAssertTrue(app.buttons["introSkip"].waitForExistence(timeout: 10))
+    app.buttons["introSkip"].tap()
+    XCTAssertTrue(app.buttons["start"].waitForExistence(timeout: 8))
   }
 
   /// Opens every tab and the main screens behind them and keeps a picture of each. Demo
