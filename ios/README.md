@@ -95,8 +95,8 @@ generated from (decided per branch, like the main CI):
   `xcodebuild` logs and the exported screenshots for seven days as `iPhone-test-results`.
   A failed test runs once more. When the simulator itself goes down under a test (its
   host process has crashed on the hosted machine, which kills the app and the test
-  runner), `simulator.sh` runs the tests a second time; a failed assertion gets no
-  second pass.
+  runner), `simulator.sh` runs the tests that were lost again, at most twice; a pass
+  that failed on assertions alone is not repeated.
 
 The UI tests run the app in demo mode (`-UITest`, debug builds only): they check the
 two-answer symptom threshold, a canned diagnosis in each result state, saving it to a new
