@@ -35,22 +35,30 @@ extension Store {
 }
 
 /// An Android vector drawable. A one-ink icon takes the current foreground style; a picture
-/// with several colours keeps its own, with its night variant in dark mode.
+/// with several colours keeps its own, with its night variant in dark mode. `tinted` is
+/// Android's `app:tint` on a picture with several colours (the disease icons in a tinted
+/// badge): the whole shape is drawn in the current foreground style.
 struct Icon: View {
   let name: String
   let size: CGFloat
+  let tinted: Bool
 
-  init(_ name: String, size: CGFloat = 24) {
+  init(_ name: String, size: CGFloat = 24, tinted: Bool = false) {
     self.name = name
     self.size = size
+    self.tinted = tinted
   }
 
   var body: some View {
-    Image(name)
+    picture
       .resizable()
       .scaledToFit()
       .frame(width: size, height: size)
       .accessibilityHidden(true)
+  }
+
+  private var picture: Image {
+    tinted ? Image(name).renderingMode(.template) : Image(name)
   }
 }
 
