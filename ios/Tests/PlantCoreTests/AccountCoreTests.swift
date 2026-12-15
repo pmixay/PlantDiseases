@@ -243,8 +243,7 @@ final class AccountPolicyTests: XCTestCase {
     XCTAssertEqual(AccountMessage.of(.network), .retryOnline)
     XCTAssertEqual(AccountMessage.of(.server(409, "nickname_taken")), .nicknameTaken)
     XCTAssertEqual(AccountMessage.of(.server(400, "invalid_code")), .invalidCode)
-    XCTAssertEqual(AccountMessage.nicknameTaken.text(ru: true), "Этот псевдоним уже занят.")
-    // The project's text rules: no middle dot, bullet, em or en dash in UI text.
+    XCTAssertEqual(AccountMessage.nicknameTaken.resource, "account_error_nickname_taken")
     let all: [AccountMessage] = [
       .emailInvalid, .passwordInvalid, .passwordsDiffer, .codeInvalid, .nicknameRequired,
       .nicknameInvalid, .nicknameTaken, .nicknameCooldown, .credentials, .registration,
@@ -253,13 +252,24 @@ final class AccountPolicyTests: XCTestCase {
       .generic, .logoutNotDurable, .alreadyConfirmed, .unavailable, .signedOut, .cancelled,
       .resetDone,
     ]
+    // Every message Android has is read from Android's strings, in both languages.
+    let strings = try? GeneratedResources.strings()
     for message in all {
-      for ru in [false, true] {
-        let text = message.text(ru: ru)
-        XCTAssertFalse(text.isEmpty)
-        XCTAssertNil(text.rangeOfCharacter(from: CharacterSet(charactersIn: "\u{00B7}\u{2022}\u{2014}\u{2013}")), text)
+      guard let name = message.resource else {
+        // The project's text rules: no middle dot, bullet, em or en dash in UI text.
+        for ru in [false, true] {
+          let text = message.fallback(ru: ru)
+          XCTAssertFalse(text.isEmpty)
+          XCTAssertNil(text.rangeOfCharacter(from: CharacterSet(charactersIn: "\u{00B7}\u{2022}\u{2014}\u{2013}")), text)
+        }
+        continue
+      }
+      if let strings {
+        XCTAssertNotNil(strings.en.strings[name], name)
+        XCTAssertNotNil(strings.ru.strings[name], name)
       }
     }
+    XCTAssertNotNil(strings, "the Android resources could not be generated")
   }
 
   func testErrorClasses() {

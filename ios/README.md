@@ -120,7 +120,7 @@ Android app, its page says so in the sheet, and email sign-in is unaffected.
 so the redirect is read again from it.
 
 An account that signs in only with VK ID cannot be confirmed on iPhone, so it cannot be
-deleted from this app; the delete screen says so.
+deleted from this app; the account screen says so.
 
 ## Hosted testing
 
@@ -151,7 +151,7 @@ plant, the care calendar and the language switch. They use no network and no acc
 | Reminders | Local notifications for watering, feeding and the plant's own reminders at 9:00 | The next three occurrences are scheduled; there is no background rescheduling |
 | Lunar calendar | Per plant, on the plant page only. Today's phase is always visible; the month and the advice sit under a glass panel with "See plans" for the free tier | The hemisphere comes from the time zone |
 | Community | Feed with filters, spaces and search, threads with photos and answers, writing posts and answers with drafts, likes, accepted answers, editing and deleting your own, report and block for members, blocked authors, moderation notices and appeals, helper profiles, the map with the heat grid and pins, scans nearby | No push: new answers are asked for when the app opens or returns to the front, and the tab shows their count. No staff tools |
-| Account | Quick sign-in sheet in place of every guest action, profile, nickname, profile picture, sessions, sign out, account deletion with re-authentication, plans screen | Plans are shown, not sold (as on Android while payments are closed). No VK, no linking of a second sign-in method. The account service names every session "Android device", so other sessions appear as "Another device" |
+| Account | Profile tab in Android's order (avatar, account button, plans card, language and theme, my scans, my achievements, replay guidance, privacy policy, statistics or the first-scan prompt, version), quick sign-in sheet in place of every guest action, account disclosure with the community rules, email sign-in, registration and password reset, account screen (nickname, linked methods, devices, sign out, deletion with re-authentication), plans screen, the daily-limit dialog | Plans are shown, not sold (as on Android while payments are closed). No VK, no linking of a second sign-in method. The account service names every session "Android device", so other sessions keep that name. The Profile settings have no autosave, answer-notification, telemetry or community-photo switches and no moderation row; the Aqua download stays on the Profile tab |
 | Offline | Aqua download with digest check, blur gate, on-device inference, basic offline care | Model updates and revocation are not handled |
 
 ## Not checked on a device
