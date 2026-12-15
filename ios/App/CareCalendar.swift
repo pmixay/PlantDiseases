@@ -1,179 +1,194 @@
 import SwiftUI
 
-/// The jobs of one day: open work with a "done" button, finished work, treatment steps.
-/// `today` is true when the day is today or earlier, which is when work can be marked done.
-struct CareTasks: View {
-  @EnvironmentObject var s: Store
-  let day: CareDay
-  let today: Bool
-  var body: some View {
-    ForEach(day.jobs) { job in CareJobRow(job: job, canComplete: today) }
-    ForEach(day.checks.indices, id: \.self) { i in
-      let item = day.checks[i]
-      VStack(alignment: .leading, spacing: 4) {
-        Text(item.plant.name).font(.caption.bold())
-        TreatmentRow(plantID: item.plant.id, step: item.step)
-      }
-    }
-    ForEach(day.finished) { item in
-      Label {
-        VStack(alignment: .leading, spacing: 2) {
-          Text(item.title).strikethrough()
-          Text(item.plant.name).font(.caption.bold())
-        }
-      } icon: {
-        Image(systemName: "checkmark.circle.fill").foregroundStyle(leaf)
-      }
-    }
-  }
-}
-
-struct CareJobRow: View {
-  @EnvironmentObject var s: Store
-  let job: CareDay.Job
-  let canComplete: Bool
-
-  var body: some View {
-    HStack(spacing: 12) {
-      Image(systemName: ReminderPresets.symbol(iconKey: job.type, type: job.type))
-        .foregroundStyle(job.overdue ? danger : leaf).frame(width: 28)
-      VStack(alignment: .leading, spacing: 2) {
-        Text(job.plant.name).bold()
-        Text(job.title)
-        if job.overdue {
-          Chip(text: s.t("Overdue", "Просрочено"), tint: danger)
-        }
-      }
-      Spacer()
-      if canComplete {
-        Button(label) { complete() }.glassButton()
-      }
-    }.accessibilityElement(children: .combine)
-  }
-
-  var label: String {
-    switch job.item {
-    case ReminderPresets.watering: return s.t("Watered", "Полито")
-    case ReminderPresets.fertilize: return s.t("Fed", "Подкормлено")
-    default: return s.t("Done", "Готово")
-    }
-  }
-
-  func complete() {
-    if s.update({ $0.complete(job: job.item, of: job.plant.id) }) { s.scheduleCare(job.plant.id) }
-  }
-}
-
+/// The care calendar (Android CareCalendarActivity, activity_care_calendar.xml): the month
+/// grid with its chevrons, the legend, and the "Today, N tasks" card. A day opens the day
+/// screen. Reached from the Garden tab's "Care calendar" button.
 struct CalendarView: View {
   @EnvironmentObject var s: Store
-  @Environment(\.locale) var locale
-  @State private var date = Date()
-  var calendar: Calendar {
-    var c = Calendar(identifier: .gregorian)
-    c.locale = locale
-    c.firstWeekday = 2
-    return c
-  }
-  var first: Date { calendar.dateInterval(of: .month, for: date)?.start ?? date }
-  var dates: [Date] {
-    let offset = (calendar.component(.weekday, from: first) + 5) % 7
-    let count = calendar.range(of: .day, in: .month, for: first)?.count ?? 31
-    return (-offset..<count).compactMap { calendar.date(byAdding: .day, value: $0, to: first) }
+  /// Any moment in the month on show.
+  @State private var month = Date()
+  @State private var openDay: Date?
+
+  var body: some View {
+    ScrollView {
+      VStack(spacing: 0) {
+        CareMonthGrid(month: $month) { day in openDay = day }
+        legend.padding(.top, Space.md)
+        todayCard.padding(.top, Space.lg)
+      }
+      .padding(.horizontal, Space.gutter)
+      .padding(.top, Space.lg).padding(.bottom, Space.xl3)
+    }
+    .pageTitle(s.r("garden_care_calendar"))
+    .navigationDestination(item: $openDay) { day in CareDayView(day: day) }
   }
 
-  func care(_ d: Date) -> CareDay {
-    CareDay(s.garden, date: d, calendar: calendar, russian: s.russian)
+  /// done / pending / overdue in the lunar legend's soft fills, worst first as on Android.
+  private var legend: some View {
+    HStack(spacing: 0) {
+      legendItem(.bad, s.r("calendar_legend_overdue"))
+      legendItem(.neutral, s.r("calendar_legend_pending"))
+      legendItem(.good, s.r("calendar_legend_done"))
+    }
+    .frame(maxWidth: .infinity)
   }
 
-  func monthButton(_ n: Int) -> some View {
-    Button {
-      if let next = calendar.date(byAdding: .month, value: n, to: date) { date = next }
+  private func legendItem(_ rating: LunarCalendar.Rating, _ text: String) -> some View {
+    HStack(spacing: Space.xs) {
+      Circle().fill(lunarDayFill(rating)).frame(width: 12, height: 12)
+      Text(text).appFont(.caption).foregroundStyle(ink)
+    }
+    .padding(.horizontal, 10)
+  }
+
+  /// The "Today, 8 May" card with the count of open tasks, or "All caught up".
+  private var todayCard: some View {
+    let now = Date()
+    let open = CareDay(s.garden, date: now, today: now, russian: s.russian).entryCount
+    let subtitle = open == 0 ? s.r("calendar_all_caught_up") : s.rq("care_tasks_count", open)
+    return Button {
+      openDay = Calendar.current.startOfDay(for: now)
     } label: {
-      Image(systemName: n < 0 ? "chevron.left" : "chevron.right").frame(width: 40, height: 44)
-    }.accessibilityLabel(
-      n < 0 ? s.t("Previous month", "Предыдущий месяц") : s.t("Next month", "Следующий месяц"))
-  }
-
-  func color(_ state: CareDay.State) -> Color {
-    switch state {
-    case .empty: return .clear
-    case .overdue: return danger
-    case .pending: return .orange
-    case .done: return leaf
-    }
-  }
-
-  func title(_ state: CareDay.State) -> String {
-    switch state {
-    case .empty: return s.t("No tasks", "Нет задач")
-    case .overdue: return s.t("Overdue", "Просрочено")
-    case .pending: return s.t("Has tasks", "Есть задачи")
-    case .done: return s.t("Done", "Готово")
-    }
-  }
-
-  @ViewBuilder func cell(_ d: Date) -> some View {
-    if d < first {
-      Color.clear.frame(height: 38)
-    } else {
-      let state = care(d).state
-      let selected = calendar.isDate(d, inSameDayAs: date)
-      Button {
-        date = d
-      } label: {
-        Text(String(calendar.component(.day, from: d))).font(.body.monospacedDigit())
-          .frame(maxWidth: .infinity, minHeight: 38)
-          .background(color(state).opacity(0.26), in: Circle())
-          .overlay(Circle().strokeBorder(selected ? leaf : .clear, lineWidth: 2))
-      }.accessibilityLabel(Text(d, style: .date)).accessibilityValue(title(state))
-        .accessibilityAddTraits(selected ? .isSelected : [])
-    }
-  }
-
-  var grid: some View {
-    VStack(spacing: 10) {
-      HStack {
-        monthButton(-1)
-        Spacer()
-        Text(date, format: .dateTime.month(.wide).year()).font(.headline)
-        Spacer()
-        monthButton(1)
-      }
-      LazyVGrid(
-        columns: Array(repeating: GridItem(.flexible(), spacing: 2), count: 7), spacing: 6
-      ) {
-        ForEach(0..<7, id: \.self) { i in
-          Text(calendar.shortStandaloneWeekdaySymbols[(i + 1) % 7]).font(.caption.bold())
+      HStack(spacing: Space.md) {
+        VStack(alignment: .leading, spacing: Space.xxs) {
+          Text(s.r("calendar_today_prefix", s.careDayMonth(now)))
+            .appFont(size: TextSize.titleSmall, weight: .medium).foregroundStyle(ink)
+          Text(subtitle).appFont(.bodySmall).foregroundStyle(ink)
         }
-        ForEach(dates, id: \.self) { d in cell(d) }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        Icon("ic_chevron_right", size: 20).foregroundStyle(mutedInk)
       }
-      HStack {
-        ForEach([CareDay.State.overdue, .pending, .done], id: \.self) { state in
-          Circle().fill(color(state)).frame(width: 8, height: 8)
-          Text(title(state)).font(.caption.bold())
-        }
-      }
-    }.buttonStyle(.plain).padding(.vertical, 6)
+      .padding(Space.lg)
+      .background(tone("surface"), in: RoundedRectangle(cornerRadius: Radius.lg, style: .continuous))
+      .shadow(color: Color.black.opacity(0.08), radius: 2, x: 0, y: 1)
+      .contentShape(RoundedRectangle(cornerRadius: Radius.lg, style: .continuous))
+    }
+    .buttonStyle(.plain)
+    .accessibilityIdentifier("careToday")
+  }
+}
+
+/// The month grid (Android CareCalendarView): chevrons and the month name, the weekday
+/// initials, then 42 day cells (six weeks) filled by the day's worst state: overdue, then
+/// pending, then done. Days outside the month stay blank. A dot marks today.
+struct CareMonthGrid: View {
+  @EnvironmentObject var s: Store
+  @Binding var month: Date
+  let open: (Date) -> Void
+
+  private var calendar: Calendar {
+    var c = Calendar(identifier: .gregorian)
+    c.locale = Locale(identifier: s.locale)
+    return c
   }
 
   var body: some View {
-    let day = care(date)
-    let canComplete = calendar.startOfDay(for: date) <= calendar.startOfDay(for: Date())
-    List {
-      grid
-      Section {
-        if day.state == .empty && day.finished.isEmpty {
-          Text(s.t("Nothing planned for this day.", "На этот день ничего не запланировано."))
+    let cal = calendar
+    let first = cal.dateInterval(of: .month, for: month)?.start ?? month
+    let lead = (cal.component(.weekday, from: first) - cal.firstWeekday + 7) % 7
+    let start = cal.date(byAdding: .day, value: -lead, to: first) ?? first
+    let days: [Date] = (0..<42).compactMap { cal.date(byAdding: .day, value: $0, to: start) }
+    return VStack(spacing: 0) {
+      header(first)
+      weekdays(cal).padding(.top, Space.xs)
+      VStack(spacing: 4) {
+        ForEach(0..<6, id: \.self) { row in
+          HStack(spacing: 4) {
+            ForEach(0..<7, id: \.self) { column in
+              cell(days[row * 7 + column], month: first, calendar: cal)
+            }
+          }
         }
-        CareTasks(day: day, today: canComplete)
-      } header: {
-        Text(date, style: .date)
       }
-    }.navigationTitle(s.t("Care calendar", "Календарь ухода")).navigationBarTitleDisplayMode(
-      .inline
-    )
-    .toolbar {
-      Button(s.t("Today", "Сегодня")) { date = Date() }
+      .padding(.top, Space.xs)
+    }
+  }
+
+  private func header(_ first: Date) -> some View {
+    HStack(spacing: 0) {
+      chevron(-1)
+      Text(s.careMonthTitle(first))
+        .appFont(size: TextSize.titleSmall, weight: .medium).foregroundStyle(ink)
+        .frame(maxWidth: .infinity)
+        .accessibilityAddTraits(.isHeader)
+      chevron(1)
+    }
+  }
+
+  private func chevron(_ step: Int) -> some View {
+    Button {
+      if let next = calendar.date(byAdding: .month, value: step, to: month) { month = next }
+    } label: {
+      Icon("ic_chevron_down", size: 24)
+        .rotationEffect(.degrees(step < 0 ? 90 : -90))
+        .foregroundStyle(mutedInk)
+        .frame(width: 40, height: 40)
+        .contentShape(Rectangle())
+    }
+    .buttonStyle(.plain)
+    .accessibilityLabel(Text(step < 0 ? s.r("lunar_prev_month") : s.r("lunar_next_month")))
+  }
+
+  /// Android takes the first two letters of each short weekday name, upper case, from the
+  /// locale's first day of the week.
+  private func weekdays(_ cal: Calendar) -> some View {
+    let symbols = cal.shortWeekdaySymbols
+    return HStack(spacing: 0) {
+      ForEach(0..<7, id: \.self) { i in
+        Text(String(symbols[(cal.firstWeekday - 1 + i) % 7].prefix(2)).uppercased())
+          .appFont(.caption).foregroundStyle(ink)
+          .frame(maxWidth: .infinity)
+      }
+    }
+    .accessibilityHidden(true)
+  }
+
+  @ViewBuilder
+  private func cell(_ date: Date, month first: Date, calendar cal: Calendar) -> some View {
+    if cal.isDate(date, equalTo: first, toGranularity: .month) {
+      let state = CareDay(s.garden, date: date, russian: s.russian).state
+      let rating = careRating(state)
+      let today = cal.isDateInToday(date)
+      Button {
+        open(cal.startOfDay(for: date))
+      } label: {
+        ZStack(alignment: .bottom) {
+          Ellipse().fill(rating.map(lunarDayFill) ?? Color.clear)
+          Text(String(cal.component(.day, from: date)))
+            .appFont(.body).monospacedDigit()
+            .foregroundStyle(rating.map(lunarDayInk) ?? ink)
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+          if today {
+            Circle().fill(tone("primary")).frame(width: 4, height: 4).padding(.bottom, 3)
+          }
+        }
+        .frame(maxWidth: .infinity).frame(height: 44)
+        .contentShape(Rectangle())
+      }
+      .buttonStyle(.plain)
+      .accessibilityLabel(Text(s.careDayMonth(date)))
+      .accessibilityValue(Text(careStateName(state)))
+    } else {
+      Color.clear.frame(maxWidth: .infinity).frame(height: 44).accessibilityHidden(true)
+    }
+  }
+
+  /// The fill a care state borrows from the lunar palette; nil for a day without tasks.
+  private func careRating(_ state: CareDay.State) -> LunarCalendar.Rating? {
+    switch state {
+    case .overdue: return .bad
+    case .pending: return .neutral
+    case .done: return .good
+    case .empty: return nil
+    }
+  }
+
+  private func careStateName(_ state: CareDay.State) -> String {
+    switch state {
+    case .overdue: return s.r("calendar_legend_overdue")
+    case .pending: return s.r("calendar_legend_pending")
+    case .done: return s.r("calendar_legend_done")
+    case .empty: return s.r("calendar_empty_day")
     }
   }
 }
