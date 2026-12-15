@@ -20,7 +20,7 @@ open); data and human-task items are as last recorded. Line counts are approxima
 | **App** | 1.9 / versionCode 19 on RuStore since 2026-11-22, and it stays the current version for now (no release planned). Later app work waits on the branch for the next release. Free, Plus and Pro are shown, payment stays off (`ProUi.PAYMENTS_OPEN = false`). |
 | **Server** | `main`'s app API and account service have the second-opinion system retired and scan likes, author profiles and scan report/block removed, and following spaces added. For 1.9, which still calls those routes, the reads answer empty (`routes_legacy_app.py`, outside the schema) so its opinion poll stops retrying; the retired writes and profiles answer 404, which 1.9 shows as a failed action. |
 | **Model** | 2.7.5 deployed (dataset v8). Weak spot: scorch read as healthy. A statistical tie with 2.7.2 on the shared holdout. |
-| **iPhone** | A SwiftUI app in `ios/` (iOS 18 and later, Liquid Glass on iOS 26 and later) with the Android app's core functions: scan and result, species page, plant doctor, garden and care, community with posting and the map, email sign-in and the account screens. CI builds an unsigned `.ipa` and runs demo-mode UI tests on a simulator. It has not run on a physical iPhone and is not on the App Store. Coverage and differences from Android: `../ios/README.md`. |
+| **iPhone** | A SwiftUI app in `ios/` (iOS 18 and later, Liquid Glass on iOS 26 and later) whose screens are rebuilt after the Android app's, with its texts, icons and colours read from the Android sources at build time: scanner, result, species page, plant doctor, garden and care, guide, community with posting and the map, Yandex ID and email sign-in, the account screens. CI builds an unsigned `.ipa` and runs demo-mode UI tests on a simulator. It has not run on a physical iPhone and is not on the App Store. Coverage and differences from Android: `../ios/README.md`. |
 | **Accounts backend** | Live on the production VDS under `/id/`; real Yandex flow and deletion verified; email sign-in live (owner, 2026-12-14); privacy policy served at `/privacy.html`; a Telegram alert watches for stuck deletions. No backup job (owner's decision). |
 | **Data** | Supplement v9 is published (Kaggle revision of the same handle, 2026-12-07): 3,910 rows after `filter_supplement`, 214 early-scorch and 118 houseplant `leaf_spot` families agreed by agent review, 77 v8 brown-tip negatives relabelled to scorch, leaf boxes on 419 rows. No model has trained on it yet. Locked test set T and OOD benchmark v3 are specified, not started. |
 | **Code / CI** | `main` is at #190. Work since 2026-11-24 is on `claude/likikikpa` (PR #191, open): OpenRouter replaced by an OpenAI-compatible backend (codex-lb), consented error reports enabled in production, the dataset round tool (`server/tools/dataset_round.py`), the in-app Community Rules accepted at sign-in, a prompt-cache check on the staff panel's Status page, the Plus plan and the panel's Subscriptions page, the YooKassa order ledger (merged 2026-12-14, switched off), push delivery through FCM (2026-12-14, off until the host has the key), shared-scan moderation in the staff panel, season defaults that follow the phone's hemisphere, Android UI polish. Deployment is one Docker stack for both services (`deploy/compose.yml`, the only production configuration; the systemd unit, start scripts and `config.example.json` are gone); the host has not moved to it yet (P0). Compatibility code for app and server versions before 1.8 was removed on 2026-12-14: the app's database migrations start at schema 5 and the community store upgrades from the 1.8-era server's shape. The server job gates on ruff, mypy (every server module) and pytest; every app response is checked against the app's own models (`tests/app_contract.py`). |
@@ -226,9 +226,13 @@ When 2.7.5's successor ships, refresh the README status section and
       (the App ID: team prefix and bundle id) and the sign-in has to follow Yandex's
       iOS library.
 - [ ] **iPhone gaps against Android** (each is listed in `ios/README.md`): push
-      (answers are asked for when the app opens), the plant journal, the light meter
-      and the water-calculator screen, the article guide, model update and
-      revocation for Aqua, VK ID and linking a second sign-in method, checkout.
+      (answers are asked for when the app opens), model update and revocation for
+      Aqua, VK ID and linking a second sign-in method, checkout, the Profile switches
+      (autosave to the gallery, answer notifications, telemetry, the community photo
+      of a scan), the light meter's peak on the plant, a scan started from a plant
+      page joining that plant by itself, Done and Snooze on a reminder notification.
+      RuStore's subscription restore and the in-app update and review prompts belong
+      to Android's stores and are not planned.
       The account service labels every session "Android device"
       (`services/accounts.py`), so an iPhone shows up under that name in the session
       list of both apps until the label follows the client.
