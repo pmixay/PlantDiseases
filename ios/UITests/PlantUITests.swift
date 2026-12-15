@@ -291,8 +291,13 @@ extension PlantUITests {
       app.descendants(matching: .any)
         .matching(NSPredicate(format: "label == %@", "Community map")).firstMatch)
     XCTAssertTrue(app.navigationBars["Community map"].waitForExistence(timeout: 8))
+    // The map is for members: a guest is asked to join first, and declining leaves the
+    // map, as on Android.
+    let join = app.alerts["Join the community"]
+    XCTAssertTrue(join.waitForExistence(timeout: 8))
     screenshot("Community-map")
-    back()
+    tap(join.buttons["Cancel"])
+    XCTAssertTrue(app.buttons["communityMore"].waitForExistence(timeout: 8))
 
     tap(app.tabBars.buttons["Scan"])
     tap(app.buttons["demoScan"])
