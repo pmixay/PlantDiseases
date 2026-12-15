@@ -8,6 +8,8 @@ struct Treatment: Codable {
     let text: String
     let date: Date
     var done = false
+    /// When the step was ticked; optional so a file written before it was kept still decodes.
+    var doneAt: Date?
   }
   let source: UUID
   var steps: [Step]
@@ -34,11 +36,13 @@ struct Treatment: Codable {
 }
 
 extension Garden {
-  mutating func toggle(_ step: Treatment.Step, for plantID: UUID) {
+  mutating func toggle(_ step: Treatment.Step, for plantID: UUID, now: Date = Date()) {
     guard let index = plants.firstIndex(where: { $0.id == plantID }),
       let row = plants[index].treatment?.steps.firstIndex(where: { $0.id == step.id })
     else { return }
     plants[index].treatment?.steps[row].done.toggle()
+    let done = plants[index].treatment?.steps[row].done == true
+    plants[index].treatment?.steps[row].doneAt = done ? now : nil
   }
 }
 

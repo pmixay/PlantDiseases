@@ -33,8 +33,11 @@ final class PlantUITests: XCTestCase {
     tap(name)
     name.typeText("Florence\n")
     tap(app.buttons["savePlant"])
+    // Plants live in rooms: a plant without one is in the unassigned bucket.
+    tap(app.descendants(matching: .any)["room.unassigned"].firstMatch)
     XCTAssertTrue(app.descendants(matching: .any)["plant.Florence"].waitForExistence(timeout: 8))
     screenshot("Garden")
+    tap(app.navigationBars.buttons.firstMatch)
     tap(app.buttons["calendar"])
     XCTAssertTrue(app.navigationBars["Care calendar"].waitForExistence(timeout: 5))
     screenshot("Calendar")
@@ -138,7 +141,8 @@ extension PlantUITests {
     screenshot("Scan")
 
     tap(app.tabBars.buttons["Garden"])
-    title("My Garden")
+    // The Garden tab has a plain page header, not a navigation bar title.
+    XCTAssertTrue(app.staticTexts["My Garden"].waitForExistence(timeout: 8))
     screenshot("Garden-empty")
     tap(app.buttons["addPlant"])
     let name = app.textFields["plantName"]
@@ -146,6 +150,7 @@ extension PlantUITests {
     name.typeText("Monstera\n")
     screenshot("Plant-editor")
     tap(app.buttons["savePlant"])
+    tap(app.descendants(matching: .any)["room.unassigned"].firstMatch)
     tap(app.descendants(matching: .any)["plant.Monstera"].firstMatch)
     title("Monstera")
     screenshot("Plant")
