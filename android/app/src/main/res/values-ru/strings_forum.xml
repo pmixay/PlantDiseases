@@ -6,8 +6,8 @@
 
     <!-- Профиль -->
     <string name="profile_my_scans">Мои сканы</string>
-    <string name="profile_my_scans_subtitle">Все ваши сканы, с фильтрами</string>
-    <string name="profile_achievements_subtitle">Ваш уровень, достижения и статистика помощи</string>
+    <string name="profile_my_scans_subtitle">Просмотр и фильтры</string>
+    <string name="profile_achievements_subtitle">Уровень и статистика помощи</string>
     <string name="profile_moderation_subtitle">Жалобы, апелляции и проверка меток</string>
 
     <!-- Лента -->
@@ -341,7 +341,7 @@
     <string name="community_photo_prompt_show">Показывать</string>
     <string name="community_photo_prompt_not_now">Не сейчас</string>
     <string name="community_photo_setting_title">Показывать моё фото в Сообществе</string>
-    <string name="community_photo_setting_subtitle">Фото профиля видно рядом с вашими вопросами и ответами. Если выключить, оно останется только на этом устройстве и будет удалено из Сообщества.</string>
+    <string name="community_photo_setting_subtitle">Фото видно рядом с вопросами и ответами. Если отключить, оно останется только на устройстве.</string>
     <string name="community_photo_rejected">Это фото нельзя показать в Сообществе. Выберите другое в профиле.</string>
     <string name="community_photo_failed">Не удалось обновить фото в Сообществе. Попробуем снова, когда вы откроете Сообщество.</string>
 </resources>

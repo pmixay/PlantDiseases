@@ -341,29 +341,13 @@
                     android:orientation="horizontal"
                     android:gravity="center_vertical">
 
-                    <LinearLayout
+                    <TextView
                         android:layout_width="0dp"
                         android:layout_height="wrap_content"
                         android:layout_weight="1"
-                        android:orientation="vertical">
-
-                        <TextView
-                            android:layout_width="wrap_content"
-                            android:layout_height="wrap_content"
-                            android:text="@string/autosave_title"
-                            android:textAppearance="@style/TextAppearance.App.Title"
-                            android:accessibilityHeading="true" />
-
-                        <TextView
-                            android:layout_width="match_parent"
-                            android:layout_height="wrap_content"
-                            android:layout_marginTop="@dimen/space_xxs"
-                            android:text="@string/autosave_subtitle"
-                            android:textSize="@dimen/text_body_sm"
-                            android:textColor="@color/on_surface"
-                            android:lineSpacingExtra="1dp" />
-
-                    </LinearLayout>
+                        android:text="@string/autosave_title"
+                        android:textAppearance="@style/TextAppearance.App.Title"
+                        android:accessibilityHeading="true" />
 
                     <com.google.android.material.materialswitch.MaterialSwitch
                         android:id="@+id/switch_autosave"
@@ -388,29 +372,13 @@
                     android:orientation="horizontal"
                     android:gravity="center_vertical">
 
-                    <LinearLayout
+                    <TextView
                         android:layout_width="0dp"
                         android:layout_height="wrap_content"
                         android:layout_weight="1"
-                        android:orientation="vertical">
-
-                        <TextView
-                            android:layout_width="wrap_content"
-                            android:layout_height="wrap_content"
-                            android:text="@string/forum_answer_notifs_title"
-                            android:textAppearance="@style/TextAppearance.App.Title"
-                            android:accessibilityHeading="true" />
-
-                        <TextView
-                            android:layout_width="match_parent"
-                            android:layout_height="wrap_content"
-                            android:layout_marginTop="@dimen/space_xxs"
-                            android:text="@string/forum_answer_notifs_subtitle"
-                            android:textSize="@dimen/text_body_sm"
-                            android:textColor="@color/on_surface"
-                            android:lineSpacingExtra="1dp" />
-
-                    </LinearLayout>
+                        android:text="@string/forum_answer_notifs_title"
+                        android:textAppearance="@style/TextAppearance.App.Title"
+                        android:accessibilityHeading="true" />
 
                     <com.google.android.material.materialswitch.MaterialSwitch
                         android:id="@+id/switch_forum_answer_notifs"
@@ -555,27 +523,13 @@
                     android:src="@drawable/ic_rotate"
                     app:tint="@color/primary" />
 
-                <LinearLayout
+                <TextView
                     android:layout_width="0dp"
                     android:layout_height="wrap_content"
                     android:layout_marginStart="@dimen/space_md"
                     android:layout_weight="1"
-                    android:orientation="vertical">
-
-                    <TextView
-                        android:layout_width="match_parent"
-                        android:layout_height="wrap_content"
-                        android:text="@string/replay_guidance_title"
-                        android:textAppearance="@style/TextAppearance.App.Title" />
-
-                    <TextView
-                        android:layout_width="match_parent"
-                        android:layout_height="wrap_content"
-                        android:layout_marginTop="@dimen/space_xxs"
-                        android:text="@string/replay_guidance_subtitle"
-                        android:textColor="@color/on_surface"
-                        android:textSize="@dimen/text_body_sm" />
-                </LinearLayout>
+                    android:text="@string/replay_guidance_title"
+                    android:textAppearance="@style/TextAppearance.App.Title" />
 
                 <ImageView
                     android:layout_width="24dp"
@@ -610,27 +564,13 @@
                     android:src="@drawable/ic_shield_check"
                     app:tint="@color/primary" />
 
-                <LinearLayout
+                <TextView
                     android:layout_width="0dp"
                     android:layout_height="wrap_content"
                     android:layout_marginStart="@dimen/space_md"
                     android:layout_weight="1"
-                    android:orientation="vertical">
-
-                    <TextView
-                        android:layout_width="match_parent"
-                        android:layout_height="wrap_content"
-                        android:text="@string/privacy_policy_title"
-                        android:textAppearance="@style/TextAppearance.App.Title" />
-
-                    <TextView
-                        android:layout_width="match_parent"
-                        android:layout_height="wrap_content"
-                        android:layout_marginTop="@dimen/space_xxs"
-                        android:text="@string/privacy_policy_subtitle"
-                        android:textColor="@color/on_surface"
-                        android:textSize="@dimen/text_body_sm" />
-                </LinearLayout>
+                    android:text="@string/privacy_policy_title"
+                    android:textAppearance="@style/TextAppearance.App.Title" />
 
                 <ImageView
                     android:layout_width="24dp"
@@ -856,7 +796,7 @@
                 android:layout_width="80dp"
                 android:layout_height="80dp"
                 android:src="@drawable/ic_scan"
-                android:contentDescription="@string/no_scans_yet"
+                android:contentDescription="@null"
                 app:tint="@color/primary_variant" />
 
             <TextView
@@ -868,15 +808,6 @@
                 android:textColor="@color/on_surface"
                 android:fontFamily="sans-serif-black"
                 android:letterSpacing="-0.02" />
-
-            <TextView
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:layout_marginTop="@dimen/space_sm"
-                android:text="@string/start_scanning_hint"
-                android:textSize="@dimen/text_body"
-                android:textColor="@color/on_surface"
-                android:gravity="center" />
 
             <com.google.android.material.button.MaterialButton
                 android:id="@+id/btn_start_scan"

@@ -22,9 +22,7 @@ import dagger.hilt.android.AndroidEntryPoint
 import javax.inject.Inject
 
 /**
- * First-launch product preview followed by the privacy disclosure: three icon rows (data secure, no
- * identifiers, photos improve the model) and a pinned "Start using the app"
- * button.
+ * First-launch preview followed by the photo use disclosure and a pinned consent button.
  *
  * The user cannot start without accepting model improvement (de-identified
  * images feed the training store); there is no switch for it, and the line

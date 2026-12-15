@@ -5,11 +5,11 @@
     <string name="account_manage">Управление аккаунтом</string>
     <string name="account_edit_profile">Изменить профиль</string>
     <string name="account_sign_in_or_create">Войти или создать аккаунт</string>
-    <string name="account_login_title">Войдите в аккаунт</string>
+    <string name="account_login_title">Войти</string>
     <string name="account_restoring">Восстанавливаем аккаунт…</string>
     <string name="account_temporarily_unavailable">Аккаунт временно недоступен. Проверьте подключение и повторите попытку позже.</string>
     <string name="account_retry">Повторить подключение аккаунта</string>
-    <string name="account_login_pitch">Больше функций и удобства в приложении.</string>
+    <string name="account_login_pitch">Больше сканов в день.</string>
     <string name="account_later">Продолжить как гость</string>
     <string name="account_disclosure_title">Перед входом</string>
     <string name="account_disclosure_body">При входе через Яндекс или VK PlantDiseases получает идентификатор, отображаемое имя и аватар вашей учётной записи у провайдера. При входе по почте адрес и пароль отправляются напрямую в сервис аккаунтов PlantDiseases; пароль хранится только в виде стойкого хеша. Приложение и сервис аккаунтов используют постоянный идентификатор установки и идентификаторы сессий для защиты и управления аккаунтом. Публикации сообщества, связанные способы входа, push-уведомления аккаунта и удаление связаны с вашим аккаунтом. Локальные сканирования и записи сада остаются на устройстве.</string>
@@ -69,7 +69,7 @@
     <string name="email_auth_error_reauth_cancelled">Подтверждение не получено. Нажмите кнопку ещё раз, когда будете готовы.</string>
     <string name="email_auth_error_reauth_expired">Подтверждение истекло. Начните добавление почты заново.</string>
     <string name="account_finish_profile">Выберите псевдоним</string>
-    <string name="account_finish_profile_body">Публичный псевдоним нужен до создания аккаунта. Можно отменить и остаться гостем.</string>
+    <string name="account_finish_profile_body">Ваш псевдоним увидят все.</string>
     <string name="account_nickname">Псевдоним</string>
     <string name="account_nickname_required">Введите псевдоним</string>
     <string name="account_create">Создать аккаунт</string>
@@ -225,7 +225,6 @@
     <string name="accuracy_rate">Процент здоровых</string>
     <string name="most_common_disease">Частая проблема</string>
     <string name="no_scans_yet">Пока нет сканов</string>
-    <string name="start_scanning_hint">Начните сканировать растения, чтобы увидеть статистику</string>
     <string name="clear_history">Очистить историю</string>
     <string name="clear_history_confirm">Это безвозвратно удалит всю историю сканов. Вы уверены?</string>
     <string name="clear_all">Очистить всё</string>
@@ -235,12 +234,11 @@
     <!-- Onboarding -->
 
     <!-- Независимые необязательные настройки конфиденциальности -->
-    <string name="telemetry_prompt_title">Отправлять минимальные отчёты об ошибках?</string>
-    <string name="telemetry_prompt_body">Только ошибки: версия приложения и Android, технические категории и безопасные этапы действий. Без фото, сообщений, путей к файлам, аккаунта, модели устройства и геолокации.</string>
+    <string name="telemetry_prompt_title">Отправлять отчёты об ошибках?</string>
     <string name="telemetry_prompt_yes">Да</string>
     <string name="telemetry_prompt_no">Нет</string>
-    <string name="telemetry_consent_title">Отправлять минимальные отчёты об ошибках</string>
-    <string name="telemetry_consent_subtitle">Отчёты только с допустимыми техническими категориями, версией приложения, укрупнённой версией Android и безопасными этапами действий. Без текста ошибок, изображений, путей, аккаунта, установки, модели телефона и геолокации.</string>
+    <string name="telemetry_consent_title">Отправлять отчёты об ошибках</string>
+    <string name="telemetry_consent_subtitle">Передаём тип ошибки, модель распознавания, версии приложения и Android, последние действия в приложении. Без фото, сообщений, идентификаторов и геолокации.</string>
     <string name="community_sign_in_required">Войдите, чтобы участвовать в сообществе.</string>
     <string name="quick_sign_in_title">Войдите, чтобы участвовать в сообществе</string>
     <string name="quick_sign_in_benefit_like">Ставить лайки постам и полезным ответам</string>
@@ -248,15 +246,15 @@
     <string name="quick_sign_in_benefit_ask">Задавать свои вопросы и делиться сканами</string>
     <string name="quick_sign_in_benefit_scan_answers">Получать ответы сообщества по своим сканам</string>
     <string name="quick_sign_in_done">Вы вошли как %1$s</string>
-    <string name="onboarding_title">Добро пожаловать в PlantDiseases</string>
-    <string name="onboarding_secure_title">Ваши данные защищены</string>
-    <string name="onboarding_secure_body">Перед отправкой фото перекодируются без EXIF и GPS.</string>
-    <string name="onboarding_anonymous_title">Не связано с вами</string>
-    <string name="onboarding_anonymous_body">Аккаунт, устройство и геолокация не прикрепляются.</string>
-    <string name="onboarding_improve_title">Фото улучшают диагностику</string>
-    <string name="onboarding_improve_body">Фото растений и результаты помогают обучать модель. Отозвать их потом нельзя: они ни с кем не связаны.</string>
-    <string name="onboarding_agree_note">Начиная, вы соглашаетесь на такое использование фото.</string>
-    <string name="onboarding_start">Начать пользоваться приложением</string>
+    <string name="onboarding_title">Как мы используем фото</string>
+    <string name="onboarding_secure_title">Перед отправкой</string>
+    <string name="onboarding_secure_body">Удаляем метаданные снимка, включая координаты GPS.</string>
+    <string name="onboarding_anonymous_title">Анонимные сканы</string>
+    <string name="onboarding_anonymous_body">К снимку не привязаны аккаунт, устройство и геолокация.</string>
+    <string name="onboarding_improve_title">Обучение модели</string>
+    <string name="onboarding_improve_body">Мы обучаем модель на фото растений и результатах. После обезличивания их нельзя отозвать.</string>
+    <string name="onboarding_agree_note">Начав работу, вы соглашаетесь на такое использование фото.</string>
+    <string name="onboarding_start">Принять и начать</string>
     <string name="consent_privacy_link">Политика конфиденциальности</string>
 
     <!-- Интерактивные контекстные подсказки -->
@@ -267,14 +265,14 @@
     <string name="guidance_title_profile">Профиль</string>
     <string name="guidance_title_species">О виде растения</string>
     <string name="guidance_title_community">Сообщество</string>
-    <string name="guidance_home_actions">«Сканировать» проверяет здоровье, «Определить» распознаёт вид.</string>
-    <string name="guidance_home_tools">Измеряйте свет, рассчитывайте полив, проверяйте симптомы и открывайте справочник.</string>
-    <string name="guidance_home_scan_nav">Откройте «Скан», чтобы проверить здоровье растения.</string>
-    <string name="guidance_home_notifications">Здесь собираются ответы, напоминания об уходе и подсказки по саду.</string>
-    <string name="guidance_camera_permission">Разрешите камеру для фото листа или выберите фото в галерее.</string>
+    <string name="guidance_home_actions">Проверьте здоровье растения или узнайте его вид.</string>
+    <string name="guidance_home_tools">Проверьте свет, полив и симптомы или откройте справочник.</string>
+    <string name="guidance_home_scan_nav">Нажмите «Сканер», чтобы начать.</string>
+    <string name="guidance_home_notifications">Здесь ответы, напоминания и оповещения о саде.</string>
+    <string name="guidance_camera_permission">Разрешите доступ к камере или выберите фото из галереи.</string>
     <string name="guidance_camera_preview">Снимайте один лист при ровном свете на простом фоне.</string>
     <string name="guidance_camera_gallery">Выберите чёткое фото одного растения.</string>
-    <string name="guidance_camera_shutter">Держите телефон ровно, наведите фокус на лист и сделайте снимок.</string>
+    <string name="guidance_camera_shutter">Держите телефон ровно и сфокусируйтесь на листе.</string>
     <string name="guidance_result">Здесь - диагноз, уверенность, уход и альтернативы.</string>
     <string name="guidance_garden_hero">Здесь хранятся растения, история здоровья, заметки и напоминания.</string>
     <string name="guidance_garden_plants">Откройте карточку растения, чтобы увидеть историю здоровья и ухода.</string>
@@ -289,27 +287,26 @@
     <string name="guidance_gallery_filters">Фильтруйте сканы: все, здоровые или с болезнями.</string>
     <string name="guidance_gallery_results">Здесь можно снова открыть готовые сканы.</string>
     <string name="guidance_profile_settings">Настройте язык, тему и автосохранение фото.</string>
-    <string name="guidance_profile_statistics">Здесь - здоровье, число сканов, активность и частые проблемы.</string>
-    <string name="guidance_profile_replay">Здесь можно запустить подсказки заново.</string>
+    <string name="guidance_profile_statistics">Здесь статистика сканов и частые проблемы.</string>
+    <string name="guidance_profile_replay">Повторите все подсказки.</string>
     <string name="guidance_species_summary">Здесь - вид, описание, фото и ссылка на Википедию.</string>
     <string name="guidance_species_care">Разверните план ухода: полив, свет и другие рекомендации.</string>
     <string name="guidance_species_flowering">Разверните раздел, чтобы увидеть цветение по месяцам и советы.</string>
     <string name="guidance_species_native_range">Разверните карту, чтобы увидеть ареал и рост по странам.</string>
     <string name="guidance_community_scope">Показывать сканы рядом, по стране или со всего мира.</string>
-    <string name="guidance_community_feed">Сначала в ленте идут рекомендованные публикации; через «Сортировать по» можно включить строгий порядок от новых к старым. Откройте публикацию, чтобы читать ответы и ответить самому. Сердце ставит лайк.</string>
+    <string name="guidance_community_feed">Откройте публикацию, чтобы ответить. Нажмите на сердце, чтобы поставить лайк. Выберите «Новые» для свежих публикаций.</string>
     <string name="guidance_previous">Предыдущий шаг</string>
     <string name="guidance_next">Следующий шаг</string>
     <string name="guidance_activate_target">Нажать выделенный элемент</string>
     <string name="guidance_step_counter">Шаг %1$d из %2$d</string>
     <string name="guidance_skip_section">Пропустить раздел</string>
     <string name="guidance_skip_all">Пропустить всё</string>
-    <string name="guidance_skip_all_title">Пропустить все инструкции?</string>
-    <string name="guidance_skip_all_body">Подсказки больше не появятся, пока вы не выберете «Повторить подсказки» в профиле.</string>
+    <string name="guidance_skip_all_title">Пропустить все подсказки?</string>
+    <string name="guidance_skip_all_body">Подсказки можно повторить в профиле.</string>
     <string name="guidance_back_title">Выйти из раздела?</string>
-    <string name="guidance_back_body">Это первый шаг на данном экране. Продолжите раздел или пропустите его навсегда.</string>
-    <string name="guidance_continue">Продолжить подсказки</string>
-    <string name="replay_guidance_title">Повторить подсказки</string>
-    <string name="replay_guidance_subtitle">Заново запустить все контекстные инструкции</string>
+    <string name="guidance_back_body">Пропущенные подсказки можно повторить в профиле.</string>
+    <string name="guidance_continue">Продолжить</string>
+    <string name="replay_guidance_title">Повторить все подсказки</string>
 
     <!-- Result -->
     <string name="new_scan">Новый скан</string>
@@ -405,7 +402,6 @@
     <string name="notifications_cd">Уведомления</string>
     <string name="notifications_title">Уведомления</string>
     <string name="privacy_policy_title">Политика конфиденциальности</string>
-    <string name="privacy_policy_subtitle">Как обрабатываются фото сканов и другие данные приложения.</string>
     <string name="notifications_empty">Пока пусто - здесь появятся ответы, напоминания об уходе и подсказки по саду.</string>
     <string name="notifications_section_new">Новые</string>
     <string name="notifications_section_earlier">Ранее</string>
@@ -432,8 +428,7 @@
     <string name="channel_plant_reminders_desc">Напоминания по графику ухода за вашими растениями</string>
     <string name="channel_forum_answers_name">Ответы в сообществе</string>
     <string name="channel_forum_answers_desc">Ответы на ваши посты, ответы на ваши ответы и принятые ответы</string>
-    <string name="forum_answer_notifs_title">Ответы на мои посты</string>
-    <string name="forum_answer_notifs_subtitle">Сообщать, когда кто-то отвечает на мой вопрос или на мой ответ.</string>
+    <string name="forum_answer_notifs_title">Уведомлять об ответах</string>
     <string name="forum_notif_more_title">Ещё ответы в сообществе</string>
     <plurals name="forum_notif_answers_count">
         <item quantity="one">%1$d новый ответ в «%2$s»</item>
@@ -458,7 +453,7 @@
     <string name="blurry_photo_message">Фото кажется размытым. Результаты могут быть менее точными. Продолжить?</string>
 
     <!-- Retry analysis -->
-    <string name="inline_confidence_retake">Фото может быть размытым.\nПереснимите его так, чтобы лист заполнял большую часть кадра.</string>
+    <string name="inline_confidence_retake">Переснимите лист так, чтобы он занял почти весь кадр.</string>
 
     <!-- Pipeline warnings -->
     <string name="warning_very_low_confidence_title">Очень низкая уверенность</string>
@@ -868,7 +863,6 @@
     <string name="community_join_needs_location">Чтобы вступить в сообщество, нужен доступ к местоположению</string>
     <string name="similar_scans_join_cta">Показать сканы рядом</string>
     <string name="autosave_title">Автосохранение фото в галерею</string>
-    <string name="autosave_subtitle">Сохранять сделанные снимки в галерею устройства.</string>
 
     <!-- Care Plan -->
     <string name="care_plan_title">План ухода</string>
@@ -1021,11 +1015,10 @@
     <string name="home_greeting_day">Добрый день</string>
     <string name="home_greeting_evening">Добрый вечер</string>
     <string name="home_greeting_night">Ночная забота о растениях</string>
-    <string name="home_subtitle">Чем займёмся с растениями сегодня?</string>
     <string name="home_scan_title">Проверить здоровье</string>
-    <string name="home_scan_sub">Диагноз болезни по фото</string>
+    <string name="home_scan_sub">Болезни по фото</string>
     <string name="home_identify_title">Определить растение</string>
-    <string name="home_identify_sub">Что это за вид?</string>
+    <string name="home_identify_sub">Узнать вид</string>
     <string name="home_tool_light">Люксметр</string>
     <string name="home_tool_water">Калькулятор полива</string>
     <string name="home_tool_symptom">Проверка симптомов</string>
