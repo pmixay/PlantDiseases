@@ -13,6 +13,11 @@ print(next((p["udid"] for p in reversed(phones) if p["name"]=="iPhone 17"), phon
 mkdir -p artifacts
 stamp=$(date +%s)
 bundles=()
+# Built once. Every pass below tests this build: a pass that built again would be a
+# different app from the one the first pass tested.
+xcodebuild build-for-testing -project PlantDiseases.xcodeproj -scheme PlantDiseases \
+  -destination "platform=iOS Simulator,id=$device" -derivedDataPath DerivedData \
+  CODE_SIGNING_ALLOWED=NO
 # One pass over the UI tests into its own result bundle and log: `run_tests <name>`, then
 # the tests to run when it is not all of them.
 # A failed test runs once more: on a loaded machine the simulator sometimes drops the
@@ -22,16 +27,16 @@ run_tests() {
   local pass=$1
   shift
   bundles+=("artifacts/Plant-$stamp-$pass.xcresult")
-  xcodebuild test -project PlantDiseases.xcodeproj -scheme PlantDiseases \
+  xcodebuild test-without-building -project PlantDiseases.xcodeproj -scheme PlantDiseases \
     -destination "platform=iOS Simulator,id=$device" -parallel-testing-enabled NO \
     -retry-tests-on-failure -test-iterations 2 "$@" \
     -derivedDataPath DerivedData -resultBundlePath "artifacts/Plant-$stamp-$pass.xcresult" \
-    CODE_SIGNING_ALLOWED=NO 2>&1 | tee "artifacts/xcodebuild-$stamp-$pass.log"
+    2>&1 | tee "artifacts/xcodebuild-$stamp-$pass.log"
 }
 # The whole simulator can go down under a test. Where several simulator systems are
-# installed, the unused ones are unmounted one by one in the minutes after the first
-# simulator call, and the simulator's host process (SimLaunchHost) has crashed doing that,
-# which shuts the booted phone down and kills the app and the test runner with it.
+# installed, the unused ones are unmounted about ten minutes after the first simulator
+# call, and the simulator's host process (SimLaunchHost) has crashed doing that, which
+# shuts the booted phone down and kills the app and the test runner with it.
 # xcodebuild then fails the test that was running and does not retry it. Only a pass with
 # that line in its log is followed by another, at most two more, over the tests it lists
 # as failed; a pass that failed on assertions alone ends the run.

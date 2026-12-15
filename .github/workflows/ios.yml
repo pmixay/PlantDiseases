@@ -104,6 +104,10 @@ jobs:
             -configuration Release -destination "generic/platform=iOS" \
             -derivedDataPath DerivedData PLANT_FLAGS=YANDEX_SIGN_IN \
             CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY=""
+          # This was a second build over the first. It must leave the embedded LiteRT stub
+          # complete (the post-build script in project.yml): an app without that Info.plist
+          # cannot be installed, which is what a second build in Xcode used to produce.
+          test -f DerivedData/Build/Products/Release-iphoneos/PlantDiseases.app/Frameworks/TensorFlowLiteC.framework/Info.plist
   simulator:
     needs: gate
     if: github.event_name == 'workflow_dispatch' || needs.gate.outputs.ios == 'true'

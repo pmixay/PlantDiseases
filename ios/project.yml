@@ -37,8 +37,13 @@ targets:
       # LiteRT 2.4.1 ships TensorFlowLiteC as a static framework without an Info.plist. The
       # runtime is linked into the app; Xcode still embeds a codeless stub of the framework,
       # and an embedded framework without an Info.plist fails validation and installation.
+      # The embedded stub is named as an input so that this runs after Xcode has copied it:
+      # a second build copies the stub again, and without that order the copy came last and
+      # left an app that could not be installed.
       - name: Complete the LiteRT stub framework
         basedOnDependencyAnalysis: false
+        inputFiles:
+          - $(TARGET_BUILD_DIR)/$(FRAMEWORKS_FOLDER_PATH)/TensorFlowLiteC.framework
         script: |
           stub="$TARGET_BUILD_DIR/$FRAMEWORKS_FOLDER_PATH/TensorFlowLiteC.framework"
           if [ -d "$stub" ] && [ ! -f "$stub/Info.plist" ]; then
