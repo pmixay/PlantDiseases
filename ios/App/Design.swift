@@ -75,6 +75,7 @@ import UIKit
 //  .glassButton(prominent:)  a glass button (floating controls only).
 //  FilterChip(text, selected:, icon:, check:) { }   Material filter chip (chip_bg_color).
 //  AssistChip(text, icon:) { }              Material assist / suggestion chip.
+//  ChipFlow { chips }                       Android's ChipGroup: rows that wrap.
 //  StatusPill(text, icon:, status:)         Forum.Pill / Forum.Badge status label.
 //  CountBadge(count:)     the red count on an icon (tv_notifications_badge).
 //  PhotoChip(text, icon:, prominent:)       Forum.PhotoLabel over a photo: glass.

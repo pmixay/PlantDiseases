@@ -185,7 +185,7 @@ struct FeedbackCorrectionSheet: View {
       }
       VStack(alignment: .leading, spacing: Space.sm) {
         Text(s.r("feedback_sheet_actual_label")).appFont(.title).foregroundStyle(ink)
-        ResultFlow(spacing: Space.sm) {
+        ChipFlow(spacing: Space.sm) {
           ForEach(FeedbackFlow.choices, id: \.self) { key in
             FilterChip(s.r(FeedbackFlow.classLabel(key)), selected: choice == key) {
               choice = key
@@ -196,7 +196,7 @@ struct FeedbackCorrectionSheet: View {
       }
       VStack(alignment: .leading, spacing: Space.sm) {
         Text(s.r("feedback_sheet_reason_label")).appFont(.title).foregroundStyle(ink)
-        ResultFlow(spacing: Space.sm) {
+        ChipFlow(spacing: Space.sm) {
           ForEach(FeedbackFlow.reasons, id: \.key) { item in
             FilterChip(s.r(FeedbackFlow.reasonLabel(item.key)), selected: reason == item.key) {
               reason = reason == item.key ? nil : item.key

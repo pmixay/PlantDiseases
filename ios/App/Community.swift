@@ -608,7 +608,7 @@ struct ForumFiltersSheet: View {
   ) -> some View {
     VStack(alignment: .leading, spacing: Space.sm) {
       Text(title).appFont(.title).foregroundStyle(ink).accessibilityAddTraits(.isHeader)
-      ForumFlow { chips() }
+      ChipFlow { chips() }
     }
   }
 }

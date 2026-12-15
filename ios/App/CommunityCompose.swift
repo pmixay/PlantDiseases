@@ -311,7 +311,7 @@ struct ForumComposer: View {
   /// an update; none when editing.
   @ViewBuilder private var kinds: some View {
     if !model.editing {
-      ForumFlow {
+      ChipFlow {
         switch model.mode {
         case .update:
           FilterChip(s.r("forum_kind_recovery"), selected: true, check: false) {}

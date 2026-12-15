@@ -100,7 +100,7 @@ struct WaterCalculatorView: View {
       .padding(.top, Space.xs)
 
       label(s.r("water_calc_plant_type")).padding(.top, Space.sm)
-      WaterCalculatorChipFlow {
+      ChipFlow {
         ForEach(WateringType.allCases, id: \.self) { (option: WateringType) in
           FilterChip(s.lightMeterTypeName(option), selected: type == option) { type = option }
         }
@@ -108,7 +108,7 @@ struct WaterCalculatorView: View {
       .padding(.top, Space.xs)
 
       label(s.r("water_calc_light")).padding(.top, Space.md)
-      WaterCalculatorChipFlow {
+      ChipFlow {
         ForEach(WateringLight.allCases, id: \.self) { (option: WateringLight) in
           FilterChip(lightName(option), selected: light == option) { light = option }
         }
@@ -116,7 +116,7 @@ struct WaterCalculatorView: View {
       .padding(.top, Space.xs)
 
       label(s.r("water_calc_season")).padding(.top, Space.md)
-      WaterCalculatorChipFlow {
+      ChipFlow {
         FilterChip(s.r("water_calc_season_growing"), selected: !dormant) { dormant = false }
         FilterChip(s.r("water_calc_season_dormant"), selected: dormant) { dormant = true }
       }
@@ -136,52 +136,6 @@ struct WaterCalculatorView: View {
     case .low: return s.r("water_calc_light_low")
     case .medium: return s.r("water_calc_light_medium")
     case .bright: return s.r("water_calc_light_bright")
-    }
-  }
-}
-
-/// Android's ChipGroup: chips in a row, wrapping to the next line, 8 apart both ways.
-struct WaterCalculatorChipFlow: Layout {
-  var spacing: CGFloat = Space.sm
-
-  func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
-    let width = proposal.width ?? .infinity
-    var x: CGFloat = 0
-    var y: CGFloat = 0
-    var row: CGFloat = 0
-    var widest: CGFloat = 0
-    for view in subviews {
-      let size = view.sizeThatFits(.unspecified)
-      if x > 0 && x + size.width > width {
-        y += row + spacing
-        x = 0
-        row = 0
-      }
-      x += size.width + spacing
-      row = max(row, size.height)
-      widest = max(widest, x - spacing)
-    }
-    return CGSize(width: proposal.width ?? widest, height: y + row)
-  }
-
-  func placeSubviews(
-    in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()
-  ) {
-    var x: CGFloat = 0
-    var y: CGFloat = 0
-    var row: CGFloat = 0
-    for view in subviews {
-      let size = view.sizeThatFits(.unspecified)
-      if x > 0 && x + size.width > bounds.width {
-        y += row + spacing
-        x = 0
-        row = 0
-      }
-      view.place(
-        at: CGPoint(x: bounds.minX + x, y: bounds.minY + y), anchor: .topLeading,
-        proposal: ProposedViewSize(size))
-      x += size.width + spacing
-      row = max(row, size.height)
     }
   }
 }
