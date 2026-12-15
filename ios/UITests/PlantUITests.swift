@@ -105,6 +105,39 @@ extension PlantUITests {
 }
 
 extension PlantUITests {
+  /// The first-launch pages, which demo mode shows only when asked: the product preview,
+  /// the privacy page with its policy, then the tabs.
+  func testFirstLaunch() {
+    continueAfterFailure = false
+    let app = XCUIApplication()
+    app.launchArguments = [
+      "-UITest", "-FirstLaunch", "-introPreviewSeen", "NO",
+      "-AppleLanguages", "(en)", "-AppleLocale", "en_US",
+    ]
+    app.launch()
+    func screenshot(_ name: String) {
+      let attachment = XCTAttachment(screenshot: app.screenshot())
+      attachment.name = "First-" + name
+      attachment.lifetime = .keepAlways
+      add(attachment)
+    }
+    func tap(_ element: XCUIElement) {
+      XCTAssertTrue(element.waitForExistence(timeout: 10), element.description)
+      element.tap()
+    }
+    XCTAssertTrue(app.buttons["introContinue"].waitForExistence(timeout: 10))
+    screenshot("Preview")
+    tap(app.buttons["introContinue"])
+    XCTAssertTrue(app.buttons["start"].waitForExistence(timeout: 8))
+    screenshot("Privacy")
+    tap(app.buttons["privacyPolicy"])
+    XCTAssertTrue(app.navigationBars.buttons.firstMatch.waitForExistence(timeout: 8))
+    screenshot("Policy")
+    tap(app.navigationBars.buttons.firstMatch)
+    tap(app.buttons["start"])
+    XCTAssertTrue(app.descendants(matching: .any)["homeGreeting"].waitForExistence(timeout: 8))
+  }
+
   /// Opens every tab and the main screens behind them and keeps a picture of each. Demo
   /// mode has no network and no account, so this proves only that the screens build, lay
   /// out and survive being opened: what they do with real data needs a phone.

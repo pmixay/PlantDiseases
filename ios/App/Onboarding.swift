@@ -3,7 +3,8 @@ import UIKit
 
 /// First launch, as Android's `OnboardingActivity`: the nine-second product preview
 /// (`activity_onboarding_intro.xml`, shown until it has been seen once), then the privacy
-/// page (`activity_onboarding.xml`) with "Start using the app". Demo mode skips it.
+/// page (`activity_onboarding.xml`) with "Start using the app". Demo mode skips it unless
+/// a UI test asks for it (`-FirstLaunch`), and then keeps nothing.
 struct Onboarding: View {
   @EnvironmentObject var s: Store
   @AppStorage("introPreviewSeen") private var previewSeen = false
@@ -20,8 +21,8 @@ struct Onboarding: View {
       if disclosure {
         OnboardingDisclosure(finish: finish)
       } else {
-        OnboardingIntroPage(seen: { previewSeen = true }) {
-          previewSeen = true
+        OnboardingIntroPage(seen: { if !s.demo { previewSeen = true } }) {
+          if !s.demo { previewSeen = true }
           withAnimation(.easeOut(duration: 0.25)) { disclosure = true }
         }
       }

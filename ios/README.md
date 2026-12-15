@@ -138,10 +138,11 @@ generated from (decided per branch, like the main CI):
 
 The UI tests run the app in demo mode (`-UITest`, debug builds only): they check the
 two-answer symptom threshold, a canned diagnosis in each result state, saving it to a new
-plant, the care calendar and the language switch, and two tours open the main screens and
-the ones behind them (tools, notifications, community filters, search and map, the plant
-doctor, my scans, the plant page's tabs and reminders) and keep a picture of each. They
-use no network and no account.
+plant, the care calendar and the language switch, the first-launch pages (`-FirstLaunch`:
+the product preview, the privacy page and its policy), and two tours open the main screens
+and the ones behind them (tools, notifications, community filters, search and map, the
+plant doctor, my scans, the plant page's tabs and reminders) and keep a picture of each.
+They use no network and no account.
 
 ## What is implemented
 

@@ -22,6 +22,8 @@ final class Store: ObservableObject {
   }
   let root: URL
   let demo: Bool
+  /// A UI test asked for the first-launch pages, which demo mode otherwise skips.
+  let demoIntro: Bool
   private var readable = true
   var locale: String { russian ? "ru" : "en" }
   func t(_ en: String, _ ru: String) -> String { russian ? ru : en }
@@ -30,8 +32,10 @@ final class Store: ObservableObject {
   init() {
     #if DEBUG
       demo = ProcessInfo.processInfo.arguments.contains("-UITest")
+      demoIntro = demo && ProcessInfo.processInfo.arguments.contains("-FirstLaunch")
     #else
       demo = false
+      demoIntro = false
     #endif
     root = URL.applicationSupportDirectory.appendingPathComponent(demo ? "simulation" : "garden")
     do {
@@ -121,11 +125,17 @@ struct PlantApp: App {
   @StateObject private var session = Session()
   /// The first-launch pages were finished (Android's `onboarding_done`).
   @AppStorage("introSeen") private var introSeen = false
+  /// Demo mode keeps nothing between launches: its first-launch pages end here.
+  @State private var demoIntroDone = false
   var body: some Scene {
     WindowGroup {
       Group {
-        if !introSeen && !s.demo {
+        if s.demo ? s.demoIntro && !demoIntroDone : !introSeen {
           Onboarding {
+            if s.demo {
+              demoIntroDone = true
+              return
+            }
             // A new install is offered an account next, as Android opens its account
             // screen after onboarding.
             UserDefaults.standard.set(true, forKey: RootTabs.offerAccountKey)

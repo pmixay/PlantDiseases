@@ -150,6 +150,11 @@ swiftc -frontend -parse ios/App/*.swift  # syntax only: SwiftUI cannot be type-c
   files do not import it and a type name must be unique across both folders).
 - Screens never call a Liquid Glass API directly: `ios/App/Design.swift` wraps each one
   with its fallback for systems before iOS 26.
+- Screens follow the Android layouts, block for block (`ios/README.md` lists every
+  difference). Content (cards, rows, text, buttons and chips in the flow) is opaque in
+  Android's colours; only what floats over it is glass: the tab bar, bars, floating
+  buttons, bottom action rows, chips over a photo or the camera, sheets. A pushed screen
+  hides the tab bar, as Android does (`pageTitle` or `pushedPage`).
 - `ios/android_content.py` generates `App/AndroidContent.json` from Android, account and
   server sources (questionnaire, offline care cards, plan prices and limits): change the
   source, not a copy in Swift. A new input also goes into the workflow's path list.
@@ -159,7 +164,8 @@ swiftc -frontend -parse ios/App/*.swift  # syntax only: SwiftUI cannot be type-c
 - The typography rules below apply to the Swift sources too
   (`ios/Tests/PlantCoreTests/TextStyleTests.swift`).
 - UI tests run in demo mode (`-UITest`, debug builds): no network, no Keychain, a separate
-  garden. Keep `guard !s.demo` on network paths.
+  garden, no first-launch pages unless `-FirstLaunch` asks for them. Keep `guard !s.demo`
+  on network paths.
 
 ### CI (`.github/workflows/ci.yml`)
 - Push-only on `main`, `claude/**`, `work/**`, `codex/**`, `model-*`, `ccr-*`;
