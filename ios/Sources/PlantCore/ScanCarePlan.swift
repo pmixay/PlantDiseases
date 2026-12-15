@@ -25,11 +25,37 @@ struct ScanCarePlan: Decodable, Equatable {
   var isolation: Bool?
   var checkpoints: [Checkpoint]?
   var season_note: String?
+  // The fuller plan (Android CarePlanResponse v2) and the pet toxicity the species page shows.
+  var placement: String?
+  var acclimation: String?
+  var watering_method: String?
+  var soil_mix: String?
+  var fertiliser_npk: String?
+  var light_lux_target: Band?
+  var humidity_band: Band?
+  var temperature: Temperature?
+  var toxic_to_pets: Bool?
+  var toxic_species_list: [String]?
+  var toxicity_source: String?
+
+  /// A lux or humidity range. Both ends zero means the server knew nothing.
+  struct Band: Decodable, Equatable {
+    var min: Int?
+    var max: Int?
+    var known: Bool { (min ?? 0) > 0 || (max ?? 0) > 0 }
+  }
+  /// Day and night temperature ranges in degrees Celsius, each two numbers.
+  struct Temperature: Decodable, Equatable {
+    var day: [Int]?
+    var night: [Int]?
+  }
 
   private enum Keys: String, CodingKey {
     case available, species, key_action, summary_md, watering_days, fertilise_weeks
     case humidity_target, light_tier, temperature_c, follow_up_days, treatment, sanitation
     case red_flags, isolation, checkpoints, season_note
+    case placement, acclimation, watering_method, soil_mix, fertiliser_npk, light_lux_target
+    case humidity_band, toxic_to_pets, toxic_species_list, toxicity_source
   }
 
   init(from decoder: Decoder) throws {
@@ -55,6 +81,29 @@ struct ScanCarePlan: Decodable, Equatable {
     isolation = try? c.decode(Bool.self, forKey: .isolation)
     checkpoints = try? c.decode([Checkpoint].self, forKey: .checkpoints)
     season_note = try? c.decode(String.self, forKey: .season_note)
+    placement = try? c.decode(String.self, forKey: .placement)
+    acclimation = try? c.decode(String.self, forKey: .acclimation)
+    watering_method = try? c.decode(String.self, forKey: .watering_method)
+    soil_mix = try? c.decode(String.self, forKey: .soil_mix)
+    fertiliser_npk = try? c.decode(String.self, forKey: .fertiliser_npk)
+    light_lux_target = try? c.decode(Band.self, forKey: .light_lux_target)
+    humidity_band = try? c.decode(Band.self, forKey: .humidity_band)
+    temperature = try? c.decode(Temperature.self, forKey: .temperature_c)
+    toxic_to_pets = try? c.decode(Bool.self, forKey: .toxic_to_pets)
+    toxic_species_list = try? c.decode([String].self, forKey: .toxic_species_list)
+    toxicity_source = try? c.decode(String.self, forKey: .toxicity_source)
+  }
+
+  /// A plan built on the phone (Android OfflineScanContent.localCarePlan): the offline card
+  /// of a class, for a scan the server never saw.
+  init(offline card: AndroidContent.Card, key: String, russian: Bool) {
+    available = true
+    wateringDays = card.days > 0 ? card.days : nil
+    light_tier = card.light
+    humidity_target = card.humidity
+    key_action = russian ? card.actionRu : card.actionEn
+    follow_up_days = card.follow
+    fertilise_weeks = key == "nutrient_deficiency" ? 2 : 4
   }
 
   /// The pills of the card, as (icon, text) pairs in the language asked for.

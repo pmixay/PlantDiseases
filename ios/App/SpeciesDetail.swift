@@ -1,250 +1,711 @@
 import SwiftUI
 
-/// The only species page: photos, description, general care, pet safety, flowering, native
-/// range, common problems and community scans of the species.
+/// The only species page (Android `SpeciesDetailActivity`, `activity_species_detail.xml`):
+/// the Wikipedia photo and a strip of more photos, the name, then folding sections in
+/// Android's order: About the plant, the care plan card, Fertiliser and feeding, Tips, the
+/// pet toxicity card, Flowering by month, Native range, the lunar calendar, Diseases and
+/// pests, and the community's scans of this species.
 struct SpeciesDetail: View {
   @EnvironmentObject var s: Store
-  @EnvironmentObject var session: Session
   let name: String
+  var common: String? = nil
   @State private var info: SpeciesInfo?
+  @State private var infoDone = false
+  @State private var savedOnly = false
   @State private var profile: SpeciesProfile?
+  @State private var profileDone = false
   @State private var care: ScanCarePlan?
-  @State private var diseases: SpeciesDiseases?
-  @State private var community: [SpeciesCommunityScans.Item] = []
-  @State private var infoState = LoadState.loading
-  @State private var photo: SpeciesPhotoItem?
+  @State private var careFailed = false
+  @State private var diseases: [SpeciesDiseases.Item]?
+  @State private var community: [SpeciesCommunityScans.Item]?
+  @State private var viewer: ResultPhotoStart?
+  @State private var attribution = false
+  @State private var extractOpen = false
+  @State private var problemsOpen = false
+  @State private var aboutOpen = true
+  @State private var feedOpen = false
+  @State private var tipsOpen = false
+  @State private var floweringOpen = false
+  @State private var rangeOpen = false
+  @State private var lunarOpen = false
+  @State private var diseasesOpen = false
 
-  enum LoadState { case loading, done, failed }
+  init(name: String, common: String? = nil) {
+    self.name = name
+    self.common = common
+  }
 
-  init(name: String) { self.name = name }
+  private var scientific: String { name.trimmingCharacters(in: .whitespacesAndNewlines) }
+  private var title: String {
+    let clean = common?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+    return clean.isEmpty ? scientific : clean
+  }
+  private var category: PlantCategory {
+    PlantCategoryClassifier.classify(scientific: scientific, common: common)
+  }
 
   var body: some View {
     ScrollView {
-      VStack(alignment: .leading, spacing: Metrics.gap) {
-        header
-        gallery
-        about
-        careSection
-        floweringSection
-        rangeSection
-        problemsSection
-        communitySection
-      }.padding(.horizontal, Metrics.gap).padding(.top, 8).padding(.bottom, 24)
-    }
-    .navigationTitle(info?.title ?? name).navigationBarTitleDisplayMode(.inline)
-    .task(id: name + s.locale) { await load() }
-    .fullScreenCover(item: $photo) { item in
-      SpeciesPhotoViewer(url: item.url)
-    }
-  }
-
-  private var header: some View {
-    VStack(alignment: .leading, spacing: 4) {
-      Text(info?.title ?? name).font(.title.bold())
-      if info?.title != nil, info?.title != name { Text(name).italic() }
-    }.frame(maxWidth: .infinity, alignment: .leading)
-  }
-
-  @ViewBuilder private var gallery: some View {
-    let photos = info?.photos ?? []
-    if !photos.isEmpty {
-      ScrollView(.horizontal, showsIndicators: false) {
-        HStack(spacing: 10) {
-          ForEach(photos, id: \.self) { url in
-            Button {
-              photo = SpeciesPhotoItem(url: url)
-            } label: {
-              RemotePhoto(url: url).frame(width: 220, height: 160)
-            }.buttonStyle(.plain).accessibilityLabel(s.t("Open photo", "Открыть фото"))
-          }
+      VStack(alignment: .leading, spacing: 0) {
+        hero
+        VStack(alignment: .leading, spacing: Space.md) {
+          summary
+          aboutSection
+          careCard
+          if let care { feedingSection(care) }
+          if let care { tipsSection(care) }
+          if SpeciesFacts.showsToxicity(care), let care { toxicityCard(care) }
+          floweringSection
+          rangeSection
+          lunarSection
+          diseasesSection
+          communitySection
         }
+        .padding(.horizontal, Space.gutter).padding(.top, Space.lg).padding(.bottom, Space.xl3)
       }
     }
+    .pageTitle(title)
+    .wikipediaAttribution(info, isPresented: $attribution)
+    .fullScreenCover(item: $viewer) { start in
+      CommunityPhotoViewer(urls: start.urls, start: start.index)
+    }
+    .task(id: name + s.locale) { await load() }
   }
 
-  @ViewBuilder private var about: some View {
-    switch infoState {
-    case .loading:
-      ProgressView().frame(maxWidth: .infinity)
-    case .failed:
-      StateNote(
-        icon: "wifi.slash",
-        text: s.t("The species could not be loaded.", "Не удалось загрузить сведения о виде."),
-        action: s.t("Try again", "Повторить")
-      ) { Task { await load() } }
-    case .done:
-      if let extract = info?.extract, !extract.isEmpty {
-        ResultSection(title: s.t("About the species", "О виде"), icon: "text.book.closed") {
-          Text(extract)
-          if info?.translated == true {
-            Text(s.t("Machine translated.", "Машинный перевод.")).font(.caption.bold())
+  // MARK: header
+
+  @ViewBuilder private var hero: some View {
+    let photos = info?.photos ?? []
+    VStack(alignment: .leading, spacing: 0) {
+      Button {
+        if !photos.isEmpty { viewer = ResultPhotoStart(urls: photos, index: 0) }
+      } label: {
+        Group {
+          if let url = photos.first {
+            RemotePhoto(url: url, corner: 0)
+          } else {
+            PhotoPlaceholder()
           }
-          if let credit = info?.image_credit, !credit.isEmpty {
-            Text(s.t("Photo: ", "Фото: ") + credit + (info?.image_license.map { ", " + $0 } ?? ""))
-              .font(.caption.bold())
-          }
-          if let page = info?.page_url, let url = URL(string: page) {
-            Link(destination: url) {
-              Label(s.t("Read more", "Читать дальше"), systemImage: "arrow.up.right.square")
+        }
+        .frame(height: 220).frame(maxWidth: .infinity).clipped()
+      }
+      .buttonStyle(.plain)
+      .accessibilityHidden(photos.isEmpty)
+      if photos.count > 1 {
+        ScrollView(.horizontal, showsIndicators: false) {
+          HStack(spacing: Space.sm) {
+            ForEach(Array(photos.dropFirst().prefix(6).enumerated()), id: \.offset) { index, url in
+              Button {
+                viewer = ResultPhotoStart(urls: photos, index: index + 1)
+              } label: {
+                RemotePhoto(url: url, corner: Radius.small).frame(width: 120, height: 120)
+              }
+              .buttonStyle(.plain)
             }
           }
+          .padding(.horizontal, Space.gutter)
         }
-      } else if info == nil {
-        Text(s.t("No description for this species yet.", "Описания этого вида пока нет."))
-          .card()
+        .padding(.top, Space.md)
       }
     }
   }
 
-  @ViewBuilder private var careSection: some View {
-    if let care {
-      ResultSection(title: s.t("General care", "Общий уход"), icon: "heart") {
-        if let summary = care.summary { Text(summary) }
-        let facts = care.facts(s.russian)
-        ForEach(facts.indices, id: \.self) { Chip(text: facts[$0].text, icon: facts[$0].icon) }
+  private var summary: some View {
+    VStack(alignment: .leading, spacing: Space.xxs) {
+      Text(title).appFont(size: TextSize.headline, weight: .bold).foregroundStyle(ink)
+      if title.lowercased() != scientific.lowercased() {
+        Text(scientific).appFont(.bodySmall).italic().foregroundStyle(ink)
+      }
+      if savedOnly {
+        Text(s.r("offline_saved_data_note")).appFont(.caption).foregroundStyle(tone("warning_amber"))
+          .padding(.top, Space.xs)
+      }
+      if !infoDone {
+        ProgressView().tint(tone("primary")).padding(.top, Space.md)
       }
     }
   }
+
+  // MARK: about
+
+  private var aboutSection: some View {
+    ExpandableSection(
+      s.r("section_about_title"), icon: "ic_guide", subtitle: s.r("section_about_subtitle"),
+      expanded: $aboutOpen
+    ) {
+      VStack(alignment: .leading, spacing: 0) {
+        facts.sectionCard()
+        Text(extractText).appFont(.body).foregroundStyle(ink)
+          .lineLimit(extractOpen ? nil : 8)
+          .padding(.top, Space.md)
+        if extractText.count > 400 {
+          Button {
+            withAnimation(.easeOut(duration: 0.25)) { extractOpen.toggle() }
+          } label: {
+            HStack(spacing: Space.xs) {
+              Text(extractOpen ? s.r("species_info_collapse") : s.r("species_info_expand"))
+                .appFont(.bodyMedium)
+              Icon(extractOpen ? "ic_chevron_up" : "ic_chevron_down", size: 18)
+            }
+            .foregroundStyle(tone("primary"))
+            .frame(minHeight: 40)
+            .contentShape(Rectangle())
+          }
+          .buttonStyle(.plain)
+        }
+        if info != nil {
+          HStack(spacing: Space.xs) {
+            if let page = info?.page_url, let url = URL(string: page) {
+              Link(destination: url) {
+                Text(s.r("identify_wikipedia")).appFont(.bodyMedium)
+                  .foregroundStyle(tone("primary")).frame(minHeight: 40)
+              }
+            }
+            Spacer()
+            Button {
+              attribution = true
+            } label: {
+              Icon("ic_info_outline", size: 20).foregroundStyle(mutedInk)
+                .frame(width: 40, height: 40)
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel(Text(s.r("wikipedia_attribution_title")))
+          }
+          .padding(.top, Space.xs)
+        }
+      }
+    }
+  }
+
+  private var extractText: String {
+    if !infoDone { return s.r("identify_loading") }
+    guard let info, let value = SpeciesFacts.extract(info) else { return s.r("identify_no_info") }
+    switch value {
+    case .plain(let text): return text
+    case .genus(let text, let genus):
+      let note = genus.map { s.r("species_info_genus_note", $0) } ?? s.r("species_info_genus_note_plain")
+      return note + "\n\n" + text
+    }
+  }
+
+  private var facts: some View {
+    VStack(spacing: 0) {
+      FactRow(icon: "ic_garden", label: s.r("about_fact_scientific"), value: scientific)
+      Hairline()
+      FactRow(icon: "ic_guide", label: s.r("about_fact_group"), value: categoryLabel)
+      if let range = rangeSummary {
+        Hairline()
+        FactRow(icon: "ic_moon", label: s.r("about_fact_range"), value: range)
+      }
+      Hairline()
+      FactRow(icon: "ic_shield_check", label: s.r("about_fact_difficulty"), value: difficulty)
+    }
+  }
+
+  private var categoryLabel: String {
+    switch category {
+    case .fruiting: return s.r("lunar_cat_fruiting")
+    case .root: return s.r("lunar_cat_root")
+    case .leafy: return s.r("lunar_cat_leafy")
+    case .flowering: return s.r("lunar_cat_flowering")
+    case .succulent: return s.r("lunar_cat_succulent")
+    case .foliage: return s.r("lunar_cat_foliage")
+    case .herb: return s.r("lunar_cat_herb")
+    }
+  }
+
+  private var difficulty: String {
+    switch SpeciesFacts.difficulty(care, category: category) {
+    case 1: return s.r("about_difficulty_easy")
+    case 2: return s.r("about_difficulty_moderate")
+    default: return s.r("about_difficulty_demanding")
+    }
+  }
+
+  // MARK: care
+
+  private var careCard: some View {
+    CarePlanCard(
+      cure: false, phase: carePhase, species: common ?? scientific, details: false,
+      retry: { Task { await loadCare() } })
+  }
+
+  private var carePhase: CarePlanCard.Phase {
+    if let care { return .plan(care, offline: false) }
+    if careFailed || s.demo { return .failed(nil) }
+    return .loading
+  }
+
+  private func feedingSection(_ plan: ScanCarePlan) -> some View {
+    let guide = FeedingGuide.forCategory(category)
+    let weeks = (plan.fertilise_weeks ?? 0) > 0 ? (plan.fertilise_weeks ?? 0) : guide.intervalWeeks
+    let npk = plan.fertiliser_npk?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+    let soil = plan.soil_mix?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+    let season = plan.season_note?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+    return ExpandableSection(
+      s.r("section_fertiliser_title"), icon: "ic_fertilize",
+      subtitle: s.r("section_fertiliser_subtitle"), expanded: $feedOpen
+    ) {
+      VStack(alignment: .leading, spacing: Space.md) {
+        VStack(alignment: .leading, spacing: 0) {
+          heading(s.r("feed_heading_schedule"))
+          FactRow(
+            icon: "ic_fertilize", label: s.r("feed_row_interval"),
+            value: s.rq("feed_every_weeks", weeks, weeks))
+          FactRow(icon: "ic_shield_check", label: s.r("feed_row_npk"), value: npk.isEmpty ? guide.npk : npk)
+          FactRow(
+            icon: "ic_watering", label: s.r("feed_row_dose"),
+            value: s.r("feed_dose_percent", guide.dosePercent))
+          FactRow(icon: "ic_moon", label: s.r("feed_row_season"), value: seasonLabel(guide.seasonMonths))
+          FactRow(
+            icon: "ic_garden", label: s.r("feed_row_soil"), value: soil.isEmpty ? s.r(guide.soilKey) : soil)
+        }
+        .sectionCard()
+        VStack(alignment: .leading, spacing: Space.xs) {
+          heading(s.r("feed_heading_cautions"))
+          ForEach(guide.cautionKeys, id: \.self) { key in
+            BulletRow(text: s.r(key), dot: tone("warning_amber"))
+          }
+          ForEach(FeedingGuide.universalRuleKeys, id: \.self) { key in
+            BulletRow(text: s.r(key))
+          }
+          if !season.isEmpty { BulletRow(text: season) }
+        }
+        .sectionCard()
+      }
+    }
+  }
+
+  private func heading(_ text: String) -> some View {
+    Text(text).appFont(.title).foregroundStyle(ink).padding(.bottom, Space.xs)
+      .accessibilityAddTraits(.isHeader)
+  }
+
+  private func seasonLabel(_ months: ClosedRange<Int>) -> String {
+    if months.lowerBound == 1 && months.upperBound == 12 { return s.r("feed_season_year_round") }
+    let names = s.ra("flowering_month_names")
+    var start = months.lowerBound
+    var end = months.upperBound
+    if Hemisphere.isSouthern() {
+      let mirrored = Hemisphere.mirrorRange(months)
+      start = mirrored.start
+      end = mirrored.end
+    }
+    guard names.count == 12 else { return "\(start)-\(end)" }
+    return s.r("feed_season_range", names[start - 1], names[end - 1])
+  }
+
+  private func tipsSection(_ plan: ScanCarePlan) -> some View {
+    let general = s.ra(SpeciesFacts.tipsArray(category))
+    let own = SpeciesFacts.planTips(plan)
+    let flags = (plan.red_flags ?? []).filter {
+      !$0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+    }
+    return ExpandableSection(
+      s.r("section_tips_title"), icon: "ic_tips", subtitle: s.r("section_tips_subtitle"),
+      expanded: $tipsOpen
+    ) {
+      VStack(alignment: .leading, spacing: Space.md) {
+        VStack(alignment: .leading, spacing: Space.xs) {
+          heading(s.r("tips_heading_general"))
+          ForEach(general.indices, id: \.self) { BulletRow(text: general[$0]) }
+        }
+        .sectionCard()
+        if !own.isEmpty {
+          VStack(alignment: .leading, spacing: Space.xs) {
+            heading(s.r("tips_heading_this_plant"))
+            ForEach(own.indices, id: \.self) { BulletRow(text: own[$0]) }
+          }
+          .sectionCard()
+        }
+        if !flags.isEmpty {
+          VStack(alignment: .leading, spacing: Space.xs) {
+            heading(s.r("tips_heading_red_flags"))
+            ForEach(flags.indices, id: \.self) {
+              BulletRow(text: flags[$0], dot: tone("disease_red"))
+            }
+          }
+          .sectionCard()
+        }
+      }
+    }
+  }
+
+  private func toxicityCard(_ plan: ScanCarePlan) -> some View {
+    let toxic = plan.toxic_to_pets == true
+    let animals = SpeciesFacts.animals(plan.toxic_species_list).map { animal -> String in
+      switch animal {
+      case .cats: return s.r("toxicity_animal_cats")
+      case .dogs: return s.r("toxicity_animal_dogs")
+      case .horses: return s.r("toxicity_animal_horses")
+      case .other(let word): return word
+      }
+    }
+    let who = animals.isEmpty ? s.r("toxicity_animal_cats") : animals.joined(separator: ", ")
+    return HStack(alignment: .top, spacing: Space.md) {
+      if toxic {
+        Icon("ic_warning", size: 28, tinted: true).foregroundStyle(tone("disease_red"))
+      } else {
+        Icon("ic_healthy", size: 28)
+      }
+      VStack(alignment: .leading, spacing: Space.xs) {
+        Text(toxic ? s.r("toxicity_toxic_title") : s.r("toxicity_safe_title")).appFont(.title)
+          .foregroundStyle(ink)
+        Text(toxic ? s.r("toxicity_toxic_body", who) : s.r("toxicity_safe_body")).appFont(.body)
+          .foregroundStyle(ink)
+      }
+      .frame(maxWidth: .infinity, alignment: .leading)
+    }
+    .statusPanel(toxic ? .disease : .healthy)
+    .accessibilityElement(children: .combine)
+  }
+
+  // MARK: profile
 
   @ViewBuilder private var floweringSection: some View {
-    if let months = profile?.months, months.contains(where: { $0 > 0 }) {
-      ResultSection(title: s.t("Flowering", "Цветение"), icon: "camera.macro") {
-        HStack(spacing: 4) {
-          ForEach(0..<12, id: \.self) { i in
-            VStack(spacing: 4) {
-              RoundedRectangle(cornerRadius: 4)
-                .fill(months[i] == 0 ? soft : leaf.opacity(months[i] == 1 ? 0.45 : 1))
-                .frame(height: 28)
-              Text(SpeciesLabels.month(i, s.russian)).font(.caption.bold())
+    let months = floweringMonths
+    if !profileDone || months != nil {
+      ExpandableSection(
+        s.r("flowering_title"), icon: "ic_garden", subtitle: s.r("flowering_subtitle"),
+        expanded: $floweringOpen
+      ) {
+        if let months {
+          VStack(alignment: .leading, spacing: Space.md) {
+            SpeciesFloweringChart(months: months)
+            let note = profile?.flowering?.indoor_note?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+            if !note.isEmpty { Text(note).appFont(.body).foregroundStyle(ink) }
+            let conditions = profile?.flowering_conditions?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+            if !conditions.isEmpty {
+              VStack(alignment: .leading, spacing: Space.xs) {
+                HStack(spacing: Space.sm) {
+                  Icon("ic_light", size: 18).foregroundStyle(tone("primary"))
+                  Text(s.r("flowering_conditions_title")).appFont(.title).foregroundStyle(ink)
+                }
+                Text(conditions).appFont(.body).foregroundStyle(ink)
+              }
+              .sectionCard()
             }
           }
-        }.accessibilityElement(children: .ignore)
-          .accessibilityLabel(s.t("Flowering by month", "Цветение по месяцам"))
-        if let note = profile?.flowering?.indoor_note, !note.isEmpty { Text(note) }
-        if let conditions = profile?.flowering_conditions, !conditions.isEmpty { Text(conditions) }
+        } else {
+          loadingRow(s.r("flowering_loading"))
+        }
       }
     }
   }
 
+  private var floweringMonths: [Int]? {
+    guard let months = profile?.months, months.contains(where: { $0 > 0 }) else { return nil }
+    return Hemisphere.isSouthern() ? Hemisphere.rotateYear(months) : months
+  }
+
+  private var zones: [SpeciesProfile.Zone] {
+    (profile?.native_range?.zones ?? []).filter {
+      ($0.status == "grows_more" || $0.status == "grows_less")
+        && !(($0.country ?? $0.country_code ?? "").isEmpty)
+    }
+  }
+
+  private var rangeSummary: String? {
+    guard !zones.isEmpty else { return nil }
+    let text = profile?.native_range?.summary?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+    return text.isEmpty ? nil : text
+  }
+
+  /// Android draws the zones on a world map; here they are a list of countries with Android's
+  /// two status labels.
   @ViewBuilder private var rangeSection: some View {
-    if let range = profile?.native_range,
-      !(range.zones ?? []).isEmpty || !(range.summary ?? "").isEmpty
-    {
-      ResultSection(title: s.t("Where it grows", "Где растёт"), icon: "globe.europe.africa") {
-        if let summary = range.summary, !summary.isEmpty { Text(summary) }
-        ForEach(range.zones ?? []) { zone in
-          HStack {
-            Image(systemName: zone.growsMore ? "circle.fill" : "circle")
-              .font(.system(size: 8)).foregroundStyle(leaf)
-            Text(zone.country ?? zone.country_code ?? "")
-            Spacer()
-            Text(zone.growsMore ? s.t("common", "часто") : s.t("rare", "редко")).font(.caption.bold())
+    if !profileDone || !zones.isEmpty {
+      ExpandableSection(
+        s.r("native_range_title"), icon: "ic_map", subtitle: s.r("native_range_subtitle"),
+        expanded: $rangeOpen
+      ) {
+        if profileDone {
+          VStack(alignment: .leading, spacing: Space.md) {
+            if let summary = rangeSummary {
+              Text(summary).appFont(.body).foregroundStyle(ink)
+            }
+            VStack(spacing: 0) {
+              ForEach(Array(zones.enumerated()), id: \.offset) { index, zone in
+                if index > 0 { Hairline() }
+                HStack {
+                  Text(zone.country ?? zone.country_code ?? "").appFont(.bodyMedium)
+                    .foregroundStyle(ink)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                  StatusPill(
+                    zone.growsMore ? s.r("native_range_grows_more") : s.r("native_range_grows_less"),
+                    status: zone.growsMore ? .healthy : .warning)
+                }
+                .padding(.vertical, Space.sm)
+              }
+            }
+            .sectionCard()
           }
+        } else {
+          loadingRow(s.r("native_range_loading"))
         }
       }
     }
   }
 
-  @ViewBuilder private var problemsSection: some View {
-    let list = diseases?.diseases ?? []
-    ResultSection(title: s.t("Common problems", "Частые проблемы"), icon: "cross.case") {
-      if list.isEmpty {
-        ForEach(GuideTopics.all.filter { $0.id != "healthy" }) { topic in
-          NavigationLink {
-            GuideTopicView(topic: topic)
-          } label: {
-            rowLabel(topic.name(s.russian), note: nil)
-          }.buttonStyle(.plain)
+  private func loadingRow(_ text: String) -> some View {
+    HStack(spacing: Space.md) {
+      ProgressView().tint(tone("primary"))
+      Text(text).appFont(.body).foregroundStyle(ink)
+    }
+  }
+
+  private var lunarSection: some View {
+    var plant = Plant(name: title)
+    plant.species = common ?? ""
+    plant.scientificName = scientific
+    return ExpandableSection(
+      s.r("lunar_title"), icon: "ic_moon", subtitle: s.r("lunar_subtitle"), expanded: $lunarOpen
+    ) {
+      PlantLunar(plant: plant)
+    }
+  }
+
+  // MARK: problems and community
+
+  private struct ProblemRow {
+    let name: String
+    let note: String?
+    let guide: String?
+  }
+
+  private var problems: [ProblemRow] {
+    let list = (diseases ?? []).filter {
+      !($0.name ?? "").trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+    }
+    if !list.isEmpty {
+      return list.map { item in
+        let byName = GuideTopics.all.first {
+          $0.name(s.russian).lowercased() == (item.name ?? "").lowercased()
         }
-      } else {
-        ForEach(list) { item in
-          if let key = SpeciesLabels.guideKey(item.doc_key) {
-            NavigationLink {
-              GuideTopicView(topic: GuideTopic(id: key))
+        return ProblemRow(
+          name: item.name ?? "", note: item.note,
+          guide: byName?.id ?? SpeciesLabels.guideKey(item.doc_key))
+      }
+    }
+    let content = AndroidContent.bundled
+    return GuideTopics.all.filter { $0.category == .diseases || $0.category == .pests }.map { topic in
+      let card = content?.cards[topic.id]
+      return ProblemRow(
+        name: topic.name(s.russian),
+        note: card.map { s.russian ? $0.descriptionRu : $0.descriptionEn }, guide: topic.id)
+    }
+  }
+
+  private var diseasesSection: some View {
+    ExpandableSection(
+      s.r("section_diseases_title"), icon: "ic_pest", subtitle: s.r("section_diseases_subtitle"),
+      expanded: $diseasesOpen
+    ) {
+      VStack(alignment: .leading, spacing: 0) {
+        Text(s.r("species_common_problems")).appFont(.title).foregroundStyle(ink)
+        if diseases == nil && !s.demo {
+          ProgressView().tint(tone("primary")).padding(.top, Space.sm)
+        } else {
+          let rows = problems
+          let cap = SpeciesFacts.collapsedProblems
+          let shown = problemsOpen ? rows : Array(rows.prefix(cap))
+          ForEach(Array(shown.enumerated()), id: \.offset) { _, row in
+            problemRow(row).padding(.top, Space.sm)
+          }
+          if rows.count > cap {
+            Button {
+              withAnimation(.easeOut(duration: 0.25)) { problemsOpen.toggle() }
             } label: {
-              rowLabel(item.name ?? names[key]?[s.russian ? 1 : 0] ?? key, note: item.note)
-            }.buttonStyle(.plain)
-          } else {
-            rowLabel(item.name ?? "", note: item.note)
+              HStack(spacing: Space.xs) {
+                Text(problemsOpen ? s.r("list_show_fewer") : s.r("list_show_all", rows.count))
+                  .appFont(.bodyMedium)
+                Icon(problemsOpen ? "ic_chevron_up" : "ic_chevron_down", size: 18)
+              }
+              .foregroundStyle(tone("primary"))
+              .frame(minHeight: 44)
+              .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
           }
         }
       }
     }
   }
 
-  private func rowLabel(_ title: String, note: String?) -> some View {
-    HStack {
+  @ViewBuilder private func problemRow(_ row: ProblemRow) -> some View {
+    let label = HStack(alignment: .center, spacing: Space.md) {
+      Icon("ic_disease", size: 32, tinted: true).foregroundStyle(tone("disease_red"))
       VStack(alignment: .leading, spacing: 2) {
-        Text(title).font(.body.bold())
-        if let note, !note.isEmpty { Text(note) }
+        Text(row.name).appFont(.body).foregroundStyle(ink)
+        if let note = row.note, !note.isEmpty {
+          Text(note).appFont(.bodySmall).foregroundStyle(ink)
+        }
       }
-      Spacer()
-      Image(systemName: "chevron.right").foregroundStyle(leaf)
-    }.frame(minHeight: 44)
+      .frame(maxWidth: .infinity, alignment: .leading)
+      if row.guide != nil {
+        Icon("ic_chevron_right", size: 20).foregroundStyle(mutedInk)
+      }
+    }
+    .padding(Space.md)
+    .background(tone("surface"), in: RoundedRectangle(cornerRadius: Radius.md, style: .continuous))
+    .overlay(
+      RoundedRectangle(cornerRadius: Radius.md, style: .continuous)
+        .strokeBorder(tone("card_stroke"), lineWidth: Stroke.hairline)
+    )
+    .contentShape(Rectangle())
+    if let key = row.guide {
+      NavigationLink {
+        GuideTopicView(topic: GuideTopic(id: key))
+      } label: {
+        label
+      }
+      .buttonStyle(.plain)
+    } else {
+      label
+    }
   }
 
   @ViewBuilder private var communitySection: some View {
-    ResultSection(title: s.t("Community scans", "Сканы сообщества"), icon: "person.2") {
-      if !session.signedIn {
-        Text(
-          s.t(
-            "Sign in to see how other gardeners' plants of this species did.",
-            "Войдите, чтобы увидеть сканы других садоводов с этим растением."))
-        Button(s.t("Sign in", "Войти")) { Task { _ = await session.requireAccount(.general) } }
-          .glassButton()
-      } else if community.isEmpty {
-        Text(s.t("No shared scans of this species yet.", "Сканов этого вида пока нет."))
-      } else {
-        ScrollView(.horizontal, showsIndicators: false) {
-          HStack(spacing: 10) {
-            ForEach(community) { item in
-              VStack(alignment: .leading, spacing: 4) {
-                RemotePhoto(url: item.thumb).frame(width: 110, height: 110)
-                Text(ResultCopy.className(item.disease ?? "", s.russian)).font(.caption.bold())
-                  .frame(width: 110, alignment: .leading)
+    if let community {
+      VStack(alignment: .leading, spacing: Space.sm) {
+        Text(s.r("species_community_nearby")).appFont(.title).foregroundStyle(ink)
+        if community.isEmpty {
+          Text(s.r("species_community_empty")).appFont(.body).foregroundStyle(ink)
+        } else {
+          let urls = community.compactMap(\.thumb)
+          ScrollView(.horizontal, showsIndicators: false) {
+            HStack(alignment: .top, spacing: Space.sm) {
+              ForEach(community) { item in
+                Button {
+                  if let url = item.thumb, let index = urls.firstIndex(of: url) {
+                    viewer = ResultPhotoStart(urls: urls, index: index)
+                  }
+                } label: {
+                  VStack(alignment: .leading, spacing: Space.xs) {
+                    RemotePhoto(url: item.thumb, corner: Radius.small).frame(width: 120, height: 96)
+                    Text(ResultCopy.className(item.disease ?? "", s.russian)).appFont(.caption)
+                      .foregroundStyle(ink).lineLimit(1)
+                  }
+                  .frame(width: 120, alignment: .leading)
+                }
+                .buttonStyle(.plain)
               }
             }
           }
         }
       }
+      .padding(.top, Space.sm)
     }
   }
 
   // MARK: data
 
   private func load() async {
-    let key = SpeciesCache.key(name, s.locale)
-    care = nil
+    let key = SpeciesCache.key(scientific, s.locale)
+    if let cached = SpeciesCache.info[key] {
+      info = cached
+      infoDone = true
+    }
+    if let cached = SpeciesCache.profile[key] {
+      profile = cached
+      profileDone = true
+    }
     guard !s.demo else {
-      infoState = .done
+      infoDone = true
+      profileDone = true
+      diseases = []
       return
     }
-    if let cached = SpeciesCache.info[key] { info = cached; infoState = .done }
-    else { infoState = .loading }
     async let loadedInfo: SpeciesInfo? = try? await API.fetch(
-      ScanRequests.speciesInfo(name, locale: s.locale))
+      ScanRequests.speciesInfo(scientific, locale: s.locale))
     async let loadedProfile: SpeciesProfile? = try? await API.fetch(
-      ScanRequests.speciesProfile(name, common: nil, locale: s.locale))
+      ScanRequests.speciesProfile(scientific, common: common, locale: s.locale))
     async let loadedDiseases: SpeciesDiseases? = try? await API.fetch(
-      ScanRequests.speciesDiseases(name, common: nil, locale: s.locale))
-    async let loadedCare: ScanCarePlan? = try? await API.fetch(
-      ScanRequests.carePlan(disease: "healthy", species: name, locale: s.locale, purpose: "species"))
-    let (i, p, d, c) = await (loadedInfo, loadedProfile, loadedDiseases, loadedCare)
-    if let i, i.hasContent {
-      info = i
-      SpeciesCache.info[key] = i
-      infoState = .done
-    } else if info == nil {
-      infoState = i == nil ? .failed : .done
+      ScanRequests.speciesDiseases(scientific, common: common, locale: s.locale))
+    async let loadedCommunity: SpeciesCommunityScans? = try? await API.fetch(
+      ScanRequests.communityBySpecies(scientific))
+    async let careDone: Void = loadCare()
+    let (i, p, d, c) = await (loadedInfo, loadedProfile, loadedDiseases, loadedCommunity)
+    _ = await careDone
+    if let i {
+      if i.hasContent {
+        info = i
+        SpeciesCache.info[key] = i
+      }
+      savedOnly = false
+    } else if info != nil {
+      savedOnly = true
     }
-    if let p, p.hasContent { profile = p }
-    if let d, d.available != false { diseases = d }
-    if let c, c.available != false { care = c }
-    if session.signedIn,
-      let scans: SpeciesCommunityScans = try? await API.fetch(
-        ScanRequests.communityBySpecies(name))
-    {
-      community = scans.items ?? []
+    infoDone = true
+    if let p, p.hasContent {
+      profile = p
+      SpeciesCache.profile[key] = p
+    }
+    profileDone = true
+    diseases = d?.available == false ? [] : (d?.diseases ?? [])
+    community = c?.items
+  }
+
+  private func loadCare() async {
+    guard !s.demo else { return }
+    careFailed = false
+    do {
+      let reply: ScanCarePlan = try await API.fetch(
+        ScanRequests.carePlan(
+          disease: "healthy", species: scientific, locale: s.locale, purpose: "species",
+          season: Hemisphere.carePlanSeason()))
+      if reply.available == false { careFailed = true } else { care = reply }
+    } catch {
+      careFailed = true
+    }
+  }
+}
+
+/// Android's `FloweringChartView`: twelve month bars, none, occasional or peak, with the
+/// month initials under them.
+struct SpeciesFloweringChart: View {
+  @EnvironmentObject var s: Store
+  let months: [Int]
+
+  var body: some View {
+    let initials = s.ra("flowering_month_initials")
+    let names = s.ra("flowering_month_names")
+    HStack(alignment: .bottom, spacing: Space.xs) {
+      ForEach(0..<12, id: \.self) { i in
+        let level = months.indices.contains(i) ? months[i] : 0
+        VStack(spacing: Space.xs) {
+          RoundedRectangle(cornerRadius: 4, style: .continuous)
+            .fill(fill(level))
+            .frame(height: level == 2 ? 44 : level == 1 ? 28 : 12)
+          Text(initials.indices.contains(i) ? initials[i] : SpeciesLabels.month(i, s.russian))
+            .appFont(.caption).foregroundStyle(ink)
+        }
+        .frame(maxWidth: .infinity)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(
+          Text(
+            s.r(
+              "flowering_accessibility_month_intensity",
+              names.indices.contains(i) ? names[i] : SpeciesLabels.month(i, s.russian),
+              levelName(level))))
+      }
+    }
+    .frame(height: 70, alignment: .bottom)
+  }
+
+  private func fill(_ level: Int) -> Color {
+    switch level {
+    case 2: return tone("primary")
+    case 1: return tone("primary_light")
+    default: return tone("surface_variant")
+    }
+  }
+
+  private func levelName(_ level: Int) -> String {
+    switch level {
+    case 2: return s.r("flowering_level_peak")
+    case 1: return s.r("flowering_level_occasional")
+    default: return s.r("flowering_level_none")
     }
   }
 }
@@ -254,27 +715,9 @@ struct SpeciesPhotoItem: Identifiable {
   var id: String { url.absoluteString }
 }
 
-/// A species photo on black, with a glass close button.
-struct SpeciesPhotoViewer: View {
-  @Environment(\.dismiss) private var dismiss
-  @EnvironmentObject var s: Store
-  let url: URL
-  var body: some View {
-    ZStack(alignment: .topTrailing) {
-      Color.black.ignoresSafeArea()
-      AsyncImage(url: url) { phase in
-        if let image = phase.image {
-          image.resizable().scaledToFit()
-        } else {
-          ProgressView().tint(.white)
-        }
-      }
-      Button {
-        dismiss()
-      } label: {
-        Image(systemName: "xmark").font(.headline).frame(width: 44, height: 44)
-      }.glassCapsule(interactive: true).padding(Metrics.gap)
-        .accessibilityLabel(s.t("Close", "Закрыть"))
-    }
-  }
+/// The photos and the first one a full-screen viewer opens on.
+struct ResultPhotoStart: Identifiable {
+  let urls: [URL]
+  let index: Int
+  var id: Int { index }
 }

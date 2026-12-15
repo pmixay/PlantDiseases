@@ -10,60 +10,68 @@ struct ScanProblemCard: View {
   @State private var plans = false
 
   var body: some View {
-    VStack(alignment: .leading, spacing: 10) {
-      HStack(alignment: .firstTextBaseline, spacing: 8) {
-        Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(danger)
-        Text(problem.title(s)).font(.headline)
+    VStack(alignment: .leading, spacing: Space.sm) {
+      HStack(alignment: .top, spacing: Space.sm) {
+        Icon("ic_warning", size: 20, tinted: true).foregroundStyle(tone("disease_red"))
+        Text(problem.title(s)).appFont(.title).foregroundStyle(ink)
+          .frame(maxWidth: .infinity, alignment: .leading)
       }
-      Text(problem.detail(s))
-      HStack {
+      Text(problem.detail(s)).appFont(.body).foregroundStyle(ink)
+      HStack(spacing: Space.sm) {
         if problem.retryable, let retry {
-          Button(s.t("Try again", "Повторить"), action: retry).glassButton()
+          Button(s.r("retry"), action: retry).appButton(.outlined)
+            .accessibilityIdentifier("retry")
         }
         switch problem.refusal?.offer {
         case .signIn:
           Button(MeteredRefusal.signInButton(s)) {
             Task { _ = await session.requireAccount(.plans) }
-          }.glassButton()
+          }
+          .appButton(.filled)
         case .plans:
-          Button(MeteredRefusal.plansButton(s)) { plans = true }.glassButton()
+          Button(MeteredRefusal.plansButton(s)) { plans = true }.appButton(.filled)
         default:
           EmptyView()
         }
       }
+      .padding(.top, Space.xs)
     }
-    .card(danger.opacity(0.10))
+    .statusPanel(.disease)
     .navigationDestination(isPresented: $plans) { PlansView() }
     .accessibilityElement(children: .contain)
   }
 }
 
-/// A titled card of the result page.
+/// A titled card of the result page (`App.GlassCard` with a 16 semibold title).
 struct ResultSection<Content: View>: View {
   let title: String
   var icon: String? = nil
   @ViewBuilder var content: Content
   var body: some View {
     VStack(alignment: .leading, spacing: 10) {
-      HStack(spacing: 8) {
-        if let icon { Image(systemName: icon).foregroundStyle(leaf) }
-        Text(title).font(.headline)
+      HStack(spacing: Space.sm) {
+        if let icon {
+          if icon.hasPrefix("ic_") {
+            Icon(icon, size: 20).foregroundStyle(tone("primary"))
+          } else {
+            Image(systemName: icon).foregroundStyle(tone("primary")).accessibilityHidden(true)
+          }
+        }
+        Text(title).appFont(.title).foregroundStyle(ink)
       }
       content
-    }.card()
+    }
+    .surfaceCard()
   }
 }
 
-/// A bulleted list. The bullet is a symbol, not a text character.
+/// A bulleted list (`SectionUiKit.bulletRow`). The bullet is a drawn dot, not a character.
 struct BulletList: View {
   let items: [String]
   var body: some View {
-    VStack(alignment: .leading, spacing: 6) {
+    VStack(alignment: .leading, spacing: 0) {
       ForEach(items.indices, id: \.self) { i in
-        HStack(alignment: .firstTextBaseline, spacing: 8) {
-          Image(systemName: "circle.fill").font(.system(size: 5)).foregroundStyle(leaf)
-          Text(items[i])
-        }
+        BulletRow(text: items[i])
       }
     }
   }
@@ -81,8 +89,9 @@ struct MarkupView: View {
         NavigationLink {
           GuideTopicView(topic: GuideTopic(id: key))
         } label: {
-          Label(names[key]?[s.russian ? 1 : 0] ?? key, systemImage: "book")
-        }.glassButton()
+          ButtonLabel(names[key]?[s.russian ? 1 : 0] ?? key, icon: "ic_guide")
+        }
+        .appButton(.text)
       }
     }
   }

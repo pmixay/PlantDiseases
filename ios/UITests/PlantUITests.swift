@@ -28,11 +28,17 @@ final class PlantUITests: XCTestCase {
     XCTAssertTrue(app.descendants(matching: .any)["verdict"].waitForExistence(timeout: 5))
     screenshot("Diagnosis")
     tap(app.buttons["assign"])
-    tap(app.buttons["newPlant"])
+    // An empty garden goes straight to the create sheet, as on Android; the name comes
+    // suggested from the scan, so it is cleared first.
     let name = app.textFields["plantName"]
     tap(name)
+    let suggested = (name.value as? String) ?? ""
+    name.typeText(String(repeating: XCUIKeyboardKey.delete.rawValue, count: suggested.count))
     name.typeText("Florence\n")
     tap(app.buttons["savePlant"])
+    // Saving stays on the result, as on Android.
+    tap(app.buttons["done"])
+    tap(app.tabBars.buttons["Garden"])
     // Plants live in rooms: a plant without one is in the unassigned bucket.
     tap(app.descendants(matching: .any)["room.unassigned"].firstMatch)
     XCTAssertTrue(app.descendants(matching: .any)["plant.Florence"].waitForExistence(timeout: 8))
@@ -73,10 +79,11 @@ extension PlantUITests {
       XCTAssertEqual(app.buttons["frontier"].exists, frontier != nil)
       if let frontier {
         XCTAssertEqual(app.buttons["frontier"].isEnabled, frontier)
-        XCTAssertEqual(app.staticTexts["The larger model is unavailable."].exists, !frontier)
+        XCTAssertEqual(
+          app.descendants(matching: .any)["frontierUnavailable"].exists, !frontier)
       }
       if !garden && !upgrade {
-        XCTAssertFalse(app.staticTexts["Care plan"].exists)
+        XCTAssertFalse(app.descendants(matching: .any)["carePlan"].exists)
         XCTAssertFalse(app.staticTexts["Keep the foliage dry."].exists)
       }
       let attachment = XCTAttachment(screenshot: app.screenshot())
@@ -86,8 +93,8 @@ extension PlantUITests {
     }
     check("healthy", "Healthy", garden: true)
     check("nonplant", "Not a plant", garden: false)
-    check("blur", "Blurry photo", garden: false)
-    check("ood", "Inconclusive result", garden: false, frontier: false)
+    check("blur", "Inconclusive scan", garden: false)
+    check("ood", "Inconclusive scan", garden: false, frontier: false)
     check("offline", "Leaf spot", garden: false, upgrade: true)
     check("uncertain", "Leaf spot", garden: true, frontier: false)
     check("uncertain", "Leaf spot", garden: true, frontier: true)

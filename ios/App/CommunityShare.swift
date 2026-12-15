@@ -187,10 +187,11 @@ struct ShareScanButton: View {
       Button {
         Task { await ask() }
       } label: {
-        ButtonLabel(s.r("result_ask_community"), icon: "ic_community")
+        ButtonLabel(s.r("result_ask_community"), icon: "ic_community").lineLimit(2)
+          .multilineTextAlignment(.center)
       }
       .appButton(.tonal, fullWidth: true)
-      .disabled(!network.online)
+      .disabled(!network.online || s.demo)
       .accessibilityIdentifier("askCommunity")
       .task(id: scan.id) {
         await ShareUploader.shared.shareIfMember(
@@ -277,6 +278,8 @@ struct ShareSimilarScans: View {
       }
     }
     .surfaceCard()
+    .accessibilityElement(children: .contain)
+    .accessibilityIdentifier("similarScans")
   }
 
   private var strip: some View {
