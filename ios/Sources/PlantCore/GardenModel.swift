@@ -31,6 +31,11 @@ struct Plant: Identifiable, Codable {
   /// Finished care actions, newest last, capped at `Garden.logLimit`.
   var log: [CareEvent]?
   var created: Date?
+  // Added with the rebuilt garden (rooms, journal, gallery): optional for the same reason.
+  /// The owner's own notes over time (Android's plant journal), newest first.
+  var journal: [PlantJournalEntry]?
+  /// File name, in the garden folder, of the photo the owner chose as the plant's cover.
+  var cover: String?
 
   func reminderDate(now: Date = Date(), calendar: Calendar = .current) -> Date? {
     guard wateringReminder == true else { return nil }
@@ -142,6 +147,9 @@ struct Garden: Codable {
 
   var plants = [Plant]()
   var scans = [Scan]()
+  /// Rooms the owner created, kept even while they hold no plant. A plant belongs to a room
+  /// through its `room` text, compared without case (see GardenRooms.swift).
+  var rooms: [GardenRoom]?
   func health(_ id: UUID, now: Date = Date()) -> Health {
     let treatment = plants.first { $0.id == id }?.treatment
     let due = treatment?.steps.filter { $0.date <= now } ?? []
