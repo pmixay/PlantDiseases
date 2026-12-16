@@ -29,8 +29,8 @@ def _section(number):
 def setup():
     source = _section(1)
     ns = {"sys": sys}
-    exec(source[source.index("SERVE_VOTE = None"):source.index("# ── Training modes")], ns)
-    assert ns["SERVE_VOTE"] is None
+    exec(source[source.index("SERVE_VOTE = "):source.index("# ── Training modes")], ns)
+    assert ns["SERVE_VOTE"] == AREA
     exec(source[source.index("SERVED_PASS_WORKERS = "):source.index("IMG_EXTS = ")], ns)
     assert ns["SERVED_PASS_WORKERS"] == 1
     return ns
@@ -116,7 +116,7 @@ def test_calibrated_bundle_serves_declared_vote(setup, tmp_path, monkeypatch, vo
         return {"source": "plantdoc", "plant_id": "plantdoc_train_8"}
 
     ns = dict(np=np, PILImage=Image, Path=Path, DETECTOR_OUTPUT_LAYOUT="yolo_cxcywh_v1",
-              SERVE_VOTE=setup["_parse_serve_vote"](vote) if vote else setup["SERVE_VOTE"],
+              SERVE_VOTE=setup["_parse_serve_vote"](vote) if vote else None,
               TTA_MODE="hflip", QUANT_FIT_SOURCE="int8", CLASS_NAMES=names, SEED=0,
               IMG=224, EVAL_RESIZE_RATIO=1.05, CLASS_LOGIT_BIAS_APPLIED={},
               NORM_MEAN=contract["classifier"]["normalize_mean"],

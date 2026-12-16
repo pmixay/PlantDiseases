@@ -143,16 +143,16 @@ def test_every_committed_run_spec_still_matches_the_notebook(spec):
             ast.parse("".join(cell["source"]))
 
 
-def test_vote_area_composes_with_corpus_read(tmp_path):
-    from tools.remote_runs import corpus_read, vote_area
+def test_vote_equal_composes_with_corpus_read(tmp_path):
+    from tools.remote_runs import corpus_read, vote_equal
 
     combined = tmp_path / "read_vote.py"
-    combined.write_text(f"EDITS = {corpus_read.EDITS + vote_area.EDITS!r}\n")
+    combined.write_text(f"EDITS = {corpus_read.EDITS + vote_equal.EDITS!r}\n")
     text, edits = rt.build_run_notebook(rt.NOTEBOOK, combined)
     assert [cell for cell, _, _ in edits] == [2] * 4
     setup = "".join(json.loads(text)["cells"][2]["source"])
     assert "TRAIN_MODE = 'gamma'\nTRAIN_MODES = {" in setup
-    assert "SERVE_VOTE = {'rule': 'area_weighted_mean', 'frame_weight': 1.0}\n" in setup
+    assert "SERVE_VOTE = None\n" in setup
     assert "CORPUS_SNAPSHOT_MODE = 'read'" in setup
     assert "CORPUS_SNAPSHOT_DIR = '/plantvision/corpus/s0'" in setup
 

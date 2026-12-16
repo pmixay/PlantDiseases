@@ -424,6 +424,10 @@ def test_merged_defaults_match_integrated_base(cells, tmp_path, monkeypatch):
 
     setup, src = cells[2], cells[14]
     exec(_block(setup, "SERVE_VOTE = ", "# ── Training modes"), ns)
+    # 2.7.6 made the area vote the default. This test pins the equal-vote call
+    # site of the integrated base; test_notebook_vote covers the area rule.
+    assert ns["SERVE_VOTE"] == {"rule": "area_weighted_mean", "frame_weight": 1.0}
+    ns["SERVE_VOTE"] = None
     exec(_block(setup, "SERVED_PASS_WORKERS = ", "IMG_EXTS = "), ns)
     exec(_block(src, "_served_workers = ", "if _s6_fast:"), ns)
     ns.update(np=np, PILImage=Image, DETECTOR_OUTPUT_LAYOUT="yolo_cxcywh_v1")

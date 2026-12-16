@@ -45,7 +45,7 @@ def _between(src: str, start: str, end: str) -> str:
 
 def _machine_ns(files: dict[str, str], *, affinity: int = 64, host_cpus: int = 64,
                 shm_free_gb: float | None = 16.0, disk_free_gb: float = 80.0,
-                vram_gb: float = 24.0) -> dict:
+                vram_gb: float = 24.0, family: dict | None = None) -> dict:
     """Execute the preflight's definitions with a canned machine behind them."""
     fake_os = types.SimpleNamespace(
         sched_getaffinity=lambda _pid: set(range(affinity)),
@@ -62,11 +62,21 @@ def _machine_ns(files: dict[str, str], *, affinity: int = 64, host_cpus: int = 6
     fake_torch = types.SimpleNamespace(cuda=types.SimpleNamespace(
         get_device_properties=lambda _i: types.SimpleNamespace(total_memory=int(vram_gb * GIB))))
     ns = {"os": fake_os, "shutil": types.SimpleNamespace(disk_usage=disk_usage),
-          "Path": Path, "torch": fake_torch}
+          "Path": Path, "torch": fake_torch,
+          "FAMILY_CONFIG": family or {"img_size": 224, "distill": True}}
     block = _between(_setup_cell(), "# ── Machine preflight", "MACHINE = probe_machine(DATA_WORKERS)")
     exec(compile(block, "train_notebook §1 machine preflight", "exec"), ns)  # noqa: S102
     ns["_read_text"] = lambda path: files.get(str(path))
     return ns
+
+
+@pytest.mark.parametrize(("img", "distill", "per_worker"), [
+    (224, False, 0.32), (224, True, 0.32),   # the floor: 224 px runs keep their worker count
+    (336, False, 0.35), (336, True, 0.50),   # training batch; student + teacher pair
+])
+def test_shared_memory_per_worker_follows_the_input_size(img, distill, per_worker):
+    ns = _machine_ns({}, family={"img_size": img, "distill": distill})
+    assert ns["SHM_GB_PER_WORKER"] == per_worker
 
 
 def _meminfo(total_gb: float, available_gb: float) -> str:

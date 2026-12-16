@@ -12,9 +12,9 @@ no edits and needs no spec: `remote_train.py launch 2.7.6-default`.
 |---|---|---|
 | `aug_off.py` | default run | §4 `TRAIN_AUGMENTATION='off'` (ROADMAP P1, run 2) |
 | `crop_aug.py` | default run's gamma bundle | §4 `CROP_CONSISTENCY_WEIGHT=0.25`, soft agreement on tighter views (hypothesis) |
-| `gamma_336.py` | default run's gamma bundle | input 336 px (ROADMAP P3, lab-notes lever 1) |
+| `gamma_224.py` | default run's gamma bundle | input 224 px, the default before 2.7.6 (the default is 336) |
 | `registers.py` | default run's gamma bundle | `USE_REGISTERS=True` (ROADMAP P3) |
-| `vote_area.py` | default run's gamma bundle | §1 `SERVE_VOTE` weights each unpadded box by its fraction of frame area, frame weight 1.0. §6 refits temperature, RAPS and the served gate. |
+| `vote_equal.py` | default run's gamma bundle | §1 `SERVE_VOTE=None`: the equal vote and single-image calibration of the bundles before 2.7.6. The default weights each unpadded box by its fraction of frame area, frame weight 1.0, and §6 refits temperature, RAPS and the served gate on it. |
 | `s6speed.py` | default run | §1 `SERVED_PASS_WORKERS=0` enables §6 batch reuse and automatic photo concurrency. The default 1 keeps the original passes. |
 | `seed1.py`, `seed2.py` | default run's gamma bundle | `SEED` (run-to-run spread, not a lever) |
 | `int8_per_channel.py` | default run's gamma bundle | §6 `per_channel=True` (lab-notes lever 5) |

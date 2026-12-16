@@ -21,8 +21,9 @@ Constants below are orientation. **Read the live value before relying on one:**
 | 6 | 14 | ONNX export, INT8 + drift gate, temperature, conformal, OOD, served gate, ship gate, diagnostic, persist, manifests, served pass | `USE_TTA_HFLIP`, `PREFER_FP32`, `WARN_DRIFT`/`FAIL_DRIFT`, `TARGET_PLANT_FPR`, `MIN_DISEASE_F1`, `REQUIRE_OOD_BENCHMARK` |
 | 6b | 15 | pack `models/plantvision_<RUN_ID>.tar` (deploy files at the root, evidence under `analysis/`, `aqua/`) | none |
 
-`TRAIN_MODE`: `gamma` (ViT-S/14, server bundle only), `combined` (default: gamma
-bundle + distilled aqua TFLite), `frontier` (ViT-B/14 server bundle). The mode names
+`TRAIN_MODE`: `gamma` (ViT-S/14 at 336 px, server bundle only), `combined` (default:
+gamma bundle + distilled aqua TFLite, the student at 224 px), `frontier` (ViT-B/14 at
+224 px, server bundle). The mode names
 the run; `classes.json -> model_family` names the artefact (`gamma` for both gamma and
 combined). The server-only modes `siglip2_gamma` (B/32 at 256 px) and
 `siglip2_frontier` (B/16 at 224 px) export gamma and frontier respectively.
@@ -99,9 +100,10 @@ run aborts if the Aqua artefact fails.
 ships. Order: export → INT8 → drift gate → temperature → conformal → OOD → served gate
 → ship gate → diagnostic → persist → manifests → served pass.
 §1's `SERVED_PASS_WORKERS=1` keeps the original passes. Set 0 for automatic sizing
-or 2–4 for fixed photo concurrency with batch reuse. `SERVE_VOTE=None` keeps
-single-image calibration and equal voting. The optional `area_weighted_mean`
-rule weights crops by unpadded frame area and refits on the served views.
+or 2–4 for fixed photo concurrency with batch reuse. The default `SERVE_VOTE`,
+`area_weighted_mean` with frame weight 1.0, weights crops by unpadded frame area,
+seals the rule in `classes.json` and refits on the served views. `None` restores
+single-image calibration and the undeclared equal vote.
 See `evaluation.md` and `serving.md`.
 
 ## Making a change
@@ -124,8 +126,10 @@ See `evaluation.md` and `serving.md`.
   the supported modes needs a loader and a licence check (`lab-notes.md`).
 - **Change input resolution:** `TRAIN_MODES[mode]['img_size']` in §1, a multiple of
   the mode's patch size (14 for DINOv2, 32 or 16 for SigLIP 2). §4, §6 and the bundle read it as `IMG`, the server reads it
-  from `classes.json`, and the student keeps its own `STUDENT_IMG`. Training memory and
-  serving latency grow with the token count, about 2.25 times from 224 to 336.
+  from `classes.json`, and the student keeps its own `STUDENT_IMG` (§6 evaluates the
+  Aqua TFLite at its graph's own input size). Training memory and serving latency grow
+  with the token count, about 2.25 times from 224 to 336; §1 sizes the `/dev/shm`
+  share per data worker from the mode's size.
 - **Ablation:** one arm differs in one knob, same seed, same corpus, scored with
   `tools/paired_eval.py` then `tools/eval_bootstrap.py`. `TRAIN_AUGMENTATION = 'off'`
   is the wired example and seals its own profile name in `run_manifest.json`.
