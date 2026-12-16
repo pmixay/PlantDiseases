@@ -367,7 +367,6 @@ struct ErrorNotice: View {
 /// The loading placeholder (Android's `ShimmerFrameLayout`): a `shimmer_base` block with a
 /// `shimmer_highlight` sweep, in the shape of what it stands for.
 struct ShimmerBlock: View {
-  var height: CGFloat
   var corner: CGFloat = Radius.lg
   @State private var phase: CGFloat = 0
 
@@ -386,7 +385,6 @@ struct ShimmerBlock: View {
       )
       .clipShape(shape)
       .frame(maxWidth: .infinity)
-      .frame(height: height)
       .onAppear {
         withAnimation(.linear(duration: 1.2).repeatForever(autoreverses: false)) { phase = 1 }
       }
@@ -425,7 +423,7 @@ struct RemotePhoto: View {
   var body: some View {
     AsyncImage(url: url) { phase in
       if let image = phase.image {
-        image.resizable().scaledToFill()
+        image.filledPhoto()
       } else {
         PhotoPlaceholder()
       }
@@ -455,7 +453,7 @@ struct Avatar: View {
       }
       if let url {
         AsyncImage(url: url) { phase in
-          if let image = phase.image { image.resizable().scaledToFill() } else { Color.clear }
+          if let image = phase.image { image.filledPhoto() } else { Color.clear }
         }
         .clipShape(Circle())
       }

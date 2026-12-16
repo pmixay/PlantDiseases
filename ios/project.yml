@@ -102,7 +102,7 @@ targets:
   PlantUITests:
     type: bundle.ui-testing
     platform: iOS
-    sources: [UITests]
+    sources: [UITests, App/FilledPhoto.swift]
     dependencies:
       - target: PlantDiseases
     settings:

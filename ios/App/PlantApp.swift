@@ -14,6 +14,7 @@ final class Store: ObservableObject {
   @Published var newResult = false
   @Published var busy = false
   @Published var frontier = false
+  let aqua = AquaDownload(installed: Aqua.installed)
   @Published var russian =
     UserDefaults.standard.object(forKey: "ru") as? Bool
     ?? (Locale.preferredLanguages.first?.hasPrefix("ru") == true)
@@ -112,6 +113,18 @@ final class Store: ObservableObject {
     }
   }
 
+  func downloadAqua(automatic: Bool) {
+    guard !demo else { return }
+    // Keep the transfer alive when the user switches tabs or opens another screen.
+    Task {
+      do {
+        try await aqua.install(automatic: automatic, using: Aqua.install)
+      } catch {
+        if !automatic { report(error) }
+      }
+    }
+  }
+
   func refresh() async {
     if !demo, let caps: Capabilities = try? await API.fetch(API.request("capabilities")) {
       frontier = caps.frontier
@@ -170,6 +183,7 @@ struct RootTabs: View {
   @EnvironmentObject var s: Store
   @EnvironmentObject var session: Session
   @ObservedObject private var activity = CommunityActivity.shared
+  @ObservedObject private var network = ScannerConnectivity.shared
   @ObservedObject private var notifications = NotificationsCenter.shared
   @Environment(\.scenePhase) private var phase
   static let offerAccountKey = "offerAccountAfterIntro"
@@ -196,6 +210,9 @@ struct RootTabs: View {
     }
     .tabBarShrinksOnScroll()
     .task { await s.refresh() }
+    .onChange(of: phase == .active && network.online, initial: true) { _, ready in
+      if ready { s.downloadAqua(automatic: true) }
+    }
     .task { await offerAccount() }
     // New answers for the member: asked at launch, after sign-in or sign-out and each time
     // the app comes back to the front. There is no push on iPhone.

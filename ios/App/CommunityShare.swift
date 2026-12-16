@@ -390,11 +390,11 @@ struct ShareScanPhoto: View {
       if let url {
         AsyncImage(url: url) { phase in
           if let image = phase.image {
-            image.resizable().scaledToFill()
+            image.filledPhoto()
           } else if phase.error != nil {
             Color.clear
           } else {
-            ShimmerBlock(height: 400, corner: 0)
+            ShimmerBlock(corner: 0)
           }
         }
       }

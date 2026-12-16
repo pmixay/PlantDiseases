@@ -50,7 +50,7 @@ struct ScannerView: View {
         image: image,
         done: { (data: Data) in
           let onPhone = ScannerModelChoice.runsOnPhone(
-            online: network.online, aquaInstalled: Aqua.installed)
+            online: network.online, aquaInstalled: s.aqua.installed)
           stage = .analysis(data, onPhone: onPhone)
         },
         cancel: { stage = .camera }

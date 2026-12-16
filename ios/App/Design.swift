@@ -96,7 +96,7 @@ import UIKit
 //  EmptyState(illustration:/icon:, title:, text:, action:, run:)  Android empty states.
 //  OfflineNotice(text:)   OfflineNoticeView: the amber offline strip.
 //  ErrorNotice(text:retry:)                 failed load panel with Retry.
-//  ShimmerBlock(height:corner:)             ShimmerFrameLayout placeholder.
+//  ShimmerBlock(corner:)                    ShimmerFrameLayout placeholder.
 //
 // INPUTS (DesignControls.swift)
 //  OutlinedField(label:text:error:helper:limit:multiline:)  App.TextInputLayout.Outlined.

@@ -229,7 +229,7 @@ struct ForumAvatar: View {
           .lineLimit(1)
         if let url = CommunityAPI.avatarURL(author) {
           AsyncImage(url: url) { phase in
-            if let image = phase.image { image.resizable().scaledToFill() } else { Color.clear }
+            if let image = phase.image { image.filledPhoto() } else { Color.clear }
           }
           .clipShape(Circle())
         }

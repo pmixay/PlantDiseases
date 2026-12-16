@@ -81,7 +81,7 @@ struct ScannerCameraScreen: View {
 
   private var offlineText: String {
     if identify { return s.r("offline_notice_needs_connection") }
-    return Aqua.installed
+    return s.aqua.installed
       ? s.r("offline_notice_scan_on_device") : s.r("offline_notice_scan_unavailable")
   }
 
@@ -215,7 +215,7 @@ struct ScannerCameraScreen: View {
   /// True, with the toast Android shows, when this photo has nowhere to go offline.
   private func refusedOffline() -> Bool {
     let online = network.online
-    if online || (!identify && Aqua.installed) { return false }
+    if online || (!identify && s.aqua.installed) { return false }
     toast = identify ? s.r("offline_action_unavailable") : s.r("offline_scan_needs_model")
     return true
   }
