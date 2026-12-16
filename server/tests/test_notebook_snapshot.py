@@ -168,6 +168,7 @@ def _evidence(cells, ns):
     ns.update(sys=sys, torch=SimpleNamespace(cuda=SimpleNamespace(get_device_name=lambda _: "test")),
               RUN_STARTED_AT="", TRAIN_MODE="gamma", _EXPORT_FAMILY="gamma", PACKAGE_RESOLUTION_POLICY="",
               _recipe_environment_sha256="", _runtime_environment={}, DINOV2_REPO_REF="",
+              _s6_evidence={"effective": "cpu"},
               BACKBONE_LOADER="torch_hub", DETECTOR_ARCH="yolov8n",
               TRAINING_OBJECTIVE={"version": "logit_adjusted_ce_v1"},
               YOLO_BASE_WEIGHT_IDENTITY={}, TRAIN_AUGMENTATION_PROFILE="", DETERMINISM_AT_TRAINING={},
@@ -176,6 +177,8 @@ def _evidence(cells, ns):
     for name in ("run", "data"):
         manifest = json.loads(Path(f"models/{name}_manifest.json").read_text())
         assert manifest["corpus_snapshot"] == ns["CORPUS_SNAPSHOT"]
+        if name == "run":
+            assert manifest["s6_eval_provider"] == ns["_s6_evidence"]
     return ns["DATA_MANIFEST"]["classification_sha256"]
 
 

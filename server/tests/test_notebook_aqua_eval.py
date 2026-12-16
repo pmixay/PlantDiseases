@@ -65,7 +65,7 @@ def _run(block, tmp_path, monkeypatch, img, shape):
 
     loaders = {k: loader(k) for k in ("indomain", "realworld", "studio")}
     ns = dict(
-        Path=Path, np=np, torch=None, T=_Tx, evaluate=evaluate, IMG=img,
+        Path=Path, np=np, log_run=lambda _: None, torch=None, T=_Tx, evaluate=evaluate, IMG=img,
         DataLoader=lambda ds, batch_size, shuffle, **kw: SimpleNamespace(
             dataset=ds, batch_size=batch_size, shuffle=shuffle, kw=kw),
         _loader_kwargs=lambda workers: {"num_workers": workers}, EVAL_WORKERS=3,
@@ -103,3 +103,21 @@ def test_an_unexpected_input_shape_aborts_a_combined_run(block, tmp_path, monkey
     with pytest.raises(RuntimeError, match="combined run aborted") as err:
         _run(block, tmp_path, monkeypatch, img=336, shape=shape)
     assert "1 x S x S x 3" in str(err.value.__cause__)
+
+
+def test_exact_adapter_keeps_single_nhwc_inputs(block, tmp_path, monkeypatch):
+    ns, _, _ = _run(block, tmp_path, monkeypatch, img=336, shape=[1, 224, 224, 3])
+    x = np.arange(2 * 3 * 224**2, dtype=np.float32).reshape(2, 3, 224, 224)
+    batch = SimpleNamespace(detach=lambda: SimpleNamespace(cpu=lambda: SimpleNamespace(numpy=lambda: x)))
+    rows = []
+
+    def set_tensor(index, a):
+        assert index == 0 and a.flags.c_contiguous
+        rows.append(a.copy())
+
+    ns.update(torch=SimpleNamespace(from_numpy=np.asarray),
+              _aqi=SimpleNamespace(set_tensor=set_tensor, invoke=lambda: None,
+                                   get_tensor=lambda i: [[i, len(rows)]]))
+    np.testing.assert_array_equal(ns["_aq"](batch), [[1, 1], [1, 2]])
+    for i, row in enumerate(rows):
+        np.testing.assert_array_equal(row, x[i:i+1].transpose(0, 2, 3, 1))

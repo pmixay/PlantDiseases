@@ -109,6 +109,7 @@ def test_dinov2_modes_keep_torch_hub_and_imagenet_without_timm(mode, fake_timm):
     assert ns["BACKBONE_LOADER"] == "torch_hub"
     assert (ns["NORM_MEAN"], ns["NORM_STD"]) == IMAGENET
     assert ns["BACKBONE_PATCH"] == 14
+    assert ns["FAMILY_CONFIG"]["img_size"] == 336
     assert pip_calls == [], "a DINOv2 run must not install timm"
     assert fake_timm.calls == [], "a DINOv2 run must not load a timm model"
     # The DINOv2 entries carry no new field, so their behaviour is the old one.
@@ -179,7 +180,7 @@ def _run_backbone_block(mode: str, monkeypatch, *, use_lora=True, use_registers=
 
     def hub_load(ref, hub_id, skip_validation):
         hub_calls.append((ref, hub_id, skip_validation))
-        m = _FakeViT("dinov2_patch14", 224)
+        m = _FakeViT("dinov2_patch14", ns1["FAMILY_CONFIG"]["img_size"])
         m.embed_dim = 384 if "vits" in hub_id else 768
         return m
 

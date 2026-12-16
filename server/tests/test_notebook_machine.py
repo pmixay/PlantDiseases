@@ -111,6 +111,11 @@ def test_ram_is_the_cgroup_limit_when_one_is_set():
                       "/sys/fs/cgroup/memory.current": f"{5 * GIB}\n"})
     assert ns["machine_ram_gb"]() == pytest.approx(32)
     assert ns["machine_ram_gb"](available=True) == pytest.approx(27)
+    # A visible limit and unreadable usage cannot justify a shared RGB cache.
+    ns = _machine_ns({"/proc/meminfo": host,
+                      "/sys/fs/cgroup/memory.max": f"{12 * GIB}\n"})
+    assert ns["machine_ram_gb"]() == 12
+    assert ns["machine_ram_gb"](available=True) is None
     # No limit: the host's own figures.
     ns = _machine_ns({"/proc/meminfo": host, "/sys/fs/cgroup/memory.max": "max\n"})
     assert ns["machine_ram_gb"]() == pytest.approx(256, rel=1e-3)

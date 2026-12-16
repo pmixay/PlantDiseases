@@ -20,10 +20,10 @@ the one cross-check available.
 <!-- screen-table:start -->
 | Arm | Params | Supported macro-F1 | Accuracy | Δ macro-F1 vs baseline [95 % CI] | CPU ms per image (1 / 4 threads) | Licence |
 |---|---|---|---|---|---|---|
-| DINOv2 ViT-S/14 @224 (gamma today) | 21.6 M | 0.841 | 0.845 | baseline | 130 / 53 | Apache-2.0 |
+| DINOv2 ViT-S/14 @224 (gamma at screening) | 21.6 M | 0.841 | 0.845 | baseline | 130 / 53 | Apache-2.0 |
 | DINOv2 ViT-S/14 @224, registers | 21.6 M | 0.833 | 0.829 | -0.010 [-0.030, +0.008] | 123 / 46 | Apache-2.0 |
 | DINOv2 ViT-S/14 @336 | 21.8 M | 0.869 | 0.868 | +0.020 [+0.005, +0.035] | 297 / 95 | Apache-2.0 |
-| DINOv2 ViT-B/14 @224 (frontier today) | 85.7 M | 0.862 | 0.859 | +0.021 [+0.003, +0.040] | 412 / 123 | Apache-2.0 |
+| DINOv2 ViT-B/14 @224 (frontier at screening) | 85.7 M | 0.862 | 0.859 | +0.021 [+0.003, +0.040] | 412 / 123 | Apache-2.0 |
 | DINOv3 ViT-S/16 @224 | 21.6 M | 0.866 | 0.859 | +0.017 [-0.001, +0.035] | 104 / 45 | DINOv3 licence |
 | DINOv3 ViT-S/16 @256 | 21.6 M | 0.871 | 0.863 | +0.028 [+0.010, +0.046] | 135 / 50 | DINOv3 licence |
 | DINOv3 ViT-S+/16 @224 | 28.7 M | 0.869 | 0.863 | +0.025 [+0.009, +0.042] | 130 / 49 | DINOv3 licence |
@@ -54,7 +54,9 @@ How to read it:
 - **Training memory (2026-12-14, CPU fp32, one step, the §4 shape: LoRA r16 on the
   last 8 blocks).** ViT-S/14 @224: about 60 MB per image, 0.94 M trainable of 22.6 M
   parameters. ViT-B/14 @224: about 120 MB per image, 1.87 M trainable of 87.6 M.
-  Memory scales with the token count, so 336 px costs about 2.25 times 224 px.
+  At 336 px the patch count grows by 2.25×. GPU memory also depends on the
+  attention kernel, precision and microbatch. The current Frontier recipe uses
+  32 images per backward pass at 336 px and 128 per update.
 - **INT8 of the encoder (2026-12-14, ONNX Runtime 1.32 on this CPU, DINOv2 ViT-S/14,
   the §6 export path, 400 supplement photos).** FP32: 86.6 MB, 116 ms per image on
   one thread, 41 ms on four. Dynamic INT8 as §6 does it: 22.3 MB, 49 ms and 25 ms,
@@ -144,16 +146,15 @@ Each is one knob and one GPU run, judged by the paired comparison in `evaluation
 Read `docs/ROADMAP.md` "Settled" first.
 
 <!-- levers:start -->
-1. **Input 336 px on the current backbone.** +0.020 on frozen features with no new
-   weights, no licence question and one constant (`notebook.md`, "Change input
-   resolution"). Costs about 2.3 times the latency and training memory, so it fits
-   frontier more naturally than gamma.
-2. **SigLIP 2 ViT-B/32 at 256 px as gamma.** +0.042 at the latency of today's
-   ViT-S/14, Apache-2.0. Costs: four times the weights (about 95 MB INT8 instead of
+1. **Input 336 px on DINOv2.** The frozen ViT-S screen measured +0.020.
+   Gamma and Frontier now default to 336 px. The table above measured
+   ViT-B at 224 only. Use `frontier_224.py` for a matched comparison.
+2. **SigLIP 2 ViT-B/32 at 256 px as gamma.** +0.042 at the latency of the
+   224 px ViT-S/14, Apache-2.0. Costs: four times the weights (about 95 MB INT8 instead of
    22), a timm loader path beside the torch.hub one in §4, and the pooled embedding
    feeding the head and the OOD bank instead of CLS.
 3. **SigLIP 2 ViT-B/16 at 224 px as frontier.** The strongest arm (+0.063) and ahead
-   of today's frontier backbone (DINOv2 ViT-B/14, +0.021) at lower latency. Same
+   of the tested DINOv2 ViT-B/14 at 224 px (+0.021) at lower latency. Same
    loader and pooling work as item 2, so do them together.
 4. **DINOv3 ViT-S/16 at 256 px.** +0.028 at unchanged cost and size, but under the
    DINOv3 licence above, with an ONNX export that must pass parity (RoPE buffers are

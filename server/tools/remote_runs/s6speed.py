@@ -1,2 +1,2 @@
-"""Opt into §6 batch reuse and CPU-sized photo concurrency."""
+"""Opt into CPU-sized §6 photo concurrency."""
 EDITS = [(2, "SERVED_PASS_WORKERS = 1", "SERVED_PASS_WORKERS = 0")]

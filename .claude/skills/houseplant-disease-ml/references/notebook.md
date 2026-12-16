@@ -12,7 +12,7 @@ Constants below are orientation. **Read the live value before relying on one:**
 
 | § | Cell | What it does | Knobs that matter |
 |---|---|---|---|
-| 1 | 2 | deps (floors only), `MODEL_VERSION`, `SEED`, `TRAIN_MODE`, GPU and machine preflight (worker sizing), clears the files it owns in `models/`, determinism helper, sidecar schema, loaders, credential helpers, Aqua export env + preflight | `TRAIN_MODE`, `MODEL_VERSION`, `SEED`, `CLASS_LOGIT_BIAS`, `INCLUDE_PHYSIOLOGICAL_CLASSES`, `DINOV2_REPO_REF`, `DATA_WORKERS`, `CORPUS_SNAPSHOT_MODE`, `CORPUS_SNAPSHOT_DIR`, `SERVED_PASS_WORKERS`, `SERVE_VOTE` |
+| 1 | 2 | deps (floors only), `MODEL_VERSION`, `SEED`, `TRAIN_MODE`, GPU and machine preflight (worker sizing), clears the files it owns in `models/`, determinism helper, sidecar schema, loaders, credential helpers, Aqua export env + preflight | `TRAIN_MODE`, `HIRES_FINETUNE`, `MODEL_VERSION`, `SEED`, `CLASS_LOGIT_BIAS`, `INCLUDE_PHYSIOLOGICAL_CLASSES`, `DINOV2_REPO_REF`, `DATA_WORKERS`, `CORPUS_SNAPSHOT_MODE`, `CORPUS_SNAPSHOT_DIR`, `SERVED_PASS_WORKERS`, `S6_EVAL_PROVIDER`, `S6_GPU_PYTHON`, `S6_SERVED_BACKEND`, `AQUA_SKIP_DYNAMIC_RANGE`, `SERVE_VOTE` |
 | 1 | 4 | Kaggle / HF credentials from the environment, hidden prompt as fallback, skipped for snapshot reads | `PROMPT_FOR_MISSING_TOKENS` |
 | 2 | 6 | every fetcher, supplement routing, dedup, holdout + four ratio splits, hard gates, `source_inventory.json`, next manifest | `REQUIRE_SUPPLEMENT`, `SUPPLEMENT_MIN_ROWS`, `SUPPLEMENT_PREFLIGHT`, `HOLDOUT_PERMILLE`, `THRESH_TRAIN_*`, `STRICT_SOURCE_FLOORS`, `PURGE_KAGGLE_CACHE` |
 | 3 | 8 | leakage audit, `data_manifest.json`, Stage 1 detector, backbone probe | `DETECTOR_ARCH`, `TRAIN_DETECTOR_FROM_SCRATCH`, `DETECTOR_HELDOUT_ROOTS`, `DETECTOR_FITNESS_TOL` |
@@ -23,7 +23,7 @@ Constants below are orientation. **Read the live value before relying on one:**
 
 `TRAIN_MODE`: `gamma` (ViT-S/14 at 336 px, server bundle only), `combined` (default:
 gamma bundle + distilled aqua TFLite, the student at 224 px), `frontier` (ViT-B/14 at
-224 px, server bundle). The mode names
+336 px, server bundle). The mode names
 the run; `classes.json -> model_family` names the artefact (`gamma` for both gamma and
 combined). The server-only modes `siglip2_gamma` (B/32 at 256 px) and
 `siglip2_frontier` (B/16 at 224 px) export gamma and frontier respectively.
@@ -89,6 +89,23 @@ embedding. The separate `CROP_CONSISTENCY_WEIGHT=0.0` experiment adds a
 second crop view only at positive weight and cannot run with SupCon.
 The run manifest, model card and metrics record the objective.
 
+For the standard Frontier objective at 336 px, §4 splits each sampled batch
+of 128 into four consecutive microbatches of 32. Each contributes its share of
+the mean loss. Clipping, AdamW and the LR schedule advance once per valid batch.
+Dropout draws and floating-point reductions can differ from one physical batch.
+SupCon and crop consistency keep whole batches and may need more memory.
+Gamma, combined, SigLIP and the 224 control keep their usual updates.
+
+§1 `HIRES_FINETUNE = None` keeps one stage. To follow the 224 winner with three
+336 px epochs, use `tools/remote_runs/hires_frontier_336.py`. It sets the base
+size to 224 and requests `img_size=336`, `epochs=3`, `lr_scale=0.1` and
+`params='head+lora'`. Only server-only DINOv2 modes support this continuation.
+The optional `'head'` policy freezes the learned adapters. §4 rebuilds loaders
+with the same sampler, resets AdamW, warmup/cosine and patience, and compares
+the restored base at epoch zero with later epochs on 336 px `val_indomain`.
+Ties keep the earlier weights. Export and calibration use the final size even
+if epoch zero wins. See `training_objective.hires_finetune` for both winners.
+
 **§5.** Student trained with soft-target KL (T 3), hard CE and a cosine feature term
 to the teacher's CLS embedding, on a class-balanced sampler. Checkpoint chosen on
 all-class macro-F1 of `val_indomain` at the served view. Export is ONNX then onnx2tf:
@@ -99,8 +116,19 @@ run aborts if the Aqua artefact fails.
 **§6.** Everything is fitted on the graph that ships and through the TTA mode that
 ships. Order: export → INT8 → drift gate → temperature → conformal → OOD → served gate
 → ship gate → diagnostic → persist → manifests → served pass.
-§1's `SERVED_PASS_WORKERS=1` keeps the original passes. Set 0 for automatic sizing
-or 2–4 for fixed photo concurrency with batch reuse. The default `SERVE_VOTE`,
+§1 defaults to `S6_EVAL_PROVIDER='cpu'`. The optional `'cuda_fp32'` uses a
+separate GPU interpreter only after CPU precision selection and seeded
+bulk and served parity checks. See `server/tools/remote_runs/README.md`.
+Declared votes always reuse the selected CPU drift batches and keep
+served temperature outputs in RAM for the gate subset. The gate recomputes
+member probabilities at the fitted temperature and uses the same weighted
+vote. The single-frame embedding bank still has its own pass.
+`SERVED_PASS_WORKERS=1` runs serial inference with decode and letterbox
+ahead. Set 0 for automatic sizing or 2–4 for fixed photo concurrency. The
+Frontier run specs set 0. For the undeclared vote, 1 with CPU retains the
+original independent inference passes. `S6_SERVED_BACKEND` independently
+allows an opt-in parity trial of bounded CPU pools or static YOLO on CUDA.
+The default `SERVE_VOTE`,
 `area_weighted_mean` with frame weight 1.0, weights crops by unpadded frame area,
 seals the rule in `classes.json` and refits on the served views. `None` restores
 single-image calibration and the undeclared equal vote.
@@ -129,7 +157,7 @@ See `evaluation.md` and `serving.md`.
   from `classes.json`, and the student keeps its own `STUDENT_IMG` (§6 evaluates the
   Aqua TFLite at its graph's own input size). Training memory and serving latency grow
   with the token count, about 2.25 times from 224 to 336; §1 sizes the `/dev/shm`
-  share per data worker from the mode's size.
+  share per data worker from the largest stage's size.
 - **Ablation:** one arm differs in one knob, same seed, same corpus, scored with
   `tools/paired_eval.py` then `tools/eval_bootstrap.py`. `TRAIN_AUGMENTATION = 'off'`
   is the wired example and seals its own profile name in `run_manifest.json`.
@@ -185,13 +213,12 @@ executes the changed block; a string pin is the fallback.
   credentials cell asks with hidden input for a missing one and writes nothing to disk.
   An unattended run (nbconvert, papermill) exports them in the launching shell and sets
   `PROMPT_FOR_MISSING_TOKENS = False`.
-- **GPU fit.** One training step of the §4 shape costs about 60 MB per image for
-  ViT-S/14 and about 120 MB for ViT-B/14 in fp32 (measured on CPU, 2026-12; bf16
-  autocast roughly halves it), so `BATCH = 128` needs under 10 GB for gamma and under
-  16 GB for frontier. The detector at `batch=128, imgsz=640` is the larger consumer
-  (near 12 GB on the 40 GB A100 the recipe was first sized on); Ultralytics halves the
-  batch on an out-of-memory error in the first epoch. A 24 GB card runs every mode.
-  Batch sizes are the recipe: do not scale them to the card.
+- **GPU fit.** The December CPU memory measurements in the lab notes used
+  224 px. Frontier at 336 targets a 22.5 GB L4 or 24 GB RTX 4090 with bf16
+  and four microbatches. Check `frontier_epoch` in the run log for training
+  and validation time and peak allocated and reserved GiB. Validation keeps
+  batch 128 without gradients. The detector starts at batch 128 and 640 px.
+  Ultralytics may halve its batch on a first-epoch out-of-memory error.
 - **Machine preflight (§1).** In a container `os.cpu_count()` and `psutil` describe the
   host, so §1 reads the scheduler affinity, the cgroup CPU quota and memory limit,
   `/dev/shm` and the free disk, prints them, and sizes the worker pools:

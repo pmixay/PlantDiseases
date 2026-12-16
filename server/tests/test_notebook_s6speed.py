@@ -29,7 +29,7 @@ def cells(tmp_path_factory):
 @pytest.fixture
 def ns(cells):
     setup, src = cells
-    env = dict(os=os, np=np, PILImage=Image, TTA_MODE="hflip", USE_TTA_HFLIP=True,
+    env = dict(os=os, log_run=lambda _: None, MACHINE={"cpu": 32}, SERVE_VOTE=None, np=np, PILImage=Image, TTA_MODE="hflip", USE_TTA_HFLIP=True,
                DETECTOR_OUTPUT_LAYOUT="yolo_cxcywh_v1", _PLANT_LOGIT_COLS=[0, 2])
     exec(setup[setup.index("SERVED_PASS_WORKERS = "):setup.index("IMG_EXTS = ")], env)
     exec(src[src.index("SERVED_GATE_CROP = {"):src.index("# End served mirror")], env)
@@ -116,6 +116,10 @@ def test_default_and_auto(ns, monkeypatch, cells):
         assert count(0) == expected
         assert count(1) == 1 and count(3) == 3
     monkeypatch.delenv("OMP_NUM_THREADS")
+    ns["MACHINE"]["cpu"] = 12
+    assert count(0) == 3
+    ns["MACHINE"]["cpu"] = 6
+    assert count(0) == 1
     monkeypatch.setattr(os, "cpu_count", lambda: 2)
     assert count(0) == 1
     with pytest.raises(ValueError):
@@ -202,14 +206,16 @@ def test_replay_and_calibration_bits(ns, classifier, flip):
 
 
 def test_short_lived_loader_preserves_dataset_and_batch_sampler(ns):
-    original = SimpleNamespace(dataset=object(), batch_sampler=object(), collate_fn=object())
+    original = SimpleNamespace(dataset=object(), batch_sampler=object(), collate_fn=object(), num_workers=6)
     ns.update(DataLoader=lambda ds, **kw: SimpleNamespace(dataset=ds, **kw),
               _loader_kwargs=lambda n, **kw: dict(num_workers=n, **kw))
     dl = ns["_s6_loader"](original)
-    for attr in vars(original):
+    for attr in ("dataset", "batch_sampler", "collate_fn"):
         assert getattr(dl, attr) is getattr(original, attr)
     assert dl.num_workers == 2 and dl.prefetch_factor == 1
     assert not dl.persistent_workers and not dl.pin_memory
+    original.num_workers = 1
+    assert ns["_s6_loader"](original).num_workers == 1
 
 
 @pytest.mark.parametrize("ship_int8", [True, False])

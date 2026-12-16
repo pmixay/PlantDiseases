@@ -94,7 +94,7 @@ def test_calibrated_bundle_serves_declared_vote(setup, tmp_path, monkeypatch, vo
     # Simulate ImageFolder with a missing class, so labels require remapping.
     def loader(n):
         return SimpleNamespace(dataset=SimpleNamespace(
-            samples=[("plant", 0)] * (3 * n) + [("nap", 1)] * n,
+            samples=[(f"plant{i}", 0) for i in range(3 * n)] + [(f"nap{i}", 1) for i in range(n)],
             target_transform=[1, 2].__getitem__))
 
     torch = MagicMock()
@@ -124,7 +124,8 @@ def test_calibrated_bundle_serves_declared_vote(setup, tmp_path, monkeypatch, vo
               temp_cal_dl=loader(10), cal_dl=cal_dl, eval_sess=object(),
               DETECTOR_DATA_ROOT=det_root, yaml_path=det_root / "data.yaml", read_sidecar=sidecar,
               _ort_session=lambda path: object(), torch=torch, _collect_logits=collect)
-    ns.update(SERVED_PASS_WORKERS=workers, _served_worker_count=setup["_served_worker_count"],
+    ns.update(S6_SERVED_BACKEND="default", S6_EVAL_PROVIDER=setup["S6_EVAL_PROVIDER"], log_run=lambda _: None,
+              SERVED_PASS_WORKERS=workers, _served_worker_count=setup["_served_worker_count"],
               _s6_loader=MagicMock(side_effect=lambda dl: dl))
     exec(src[src.index("_served_workers = "):src.index("if _s6_fast:")], ns)
     exec(src[src.index("SERVED_GATE_CROP ="):src.index("_vote_fields = {}")], ns)
@@ -155,7 +156,7 @@ def test_calibrated_bundle_serves_declared_vote(setup, tmp_path, monkeypatch, vo
             assert all(c.kwargs == {"with_embeddings": True} for c in collect.call_args_list)
             exec(src[src.index("EMBEDDING_OOD, ood_bank_ship ="):src.index("if (_emb_bank is not None")], ns)
             assert ns["_y_bank"] is ns["y_cal_np"] and ns["_y_thr"] is ns["y_temp_np"]
-    assert ns["_s6_loader"].call_count == (0 if workers == 1 else 2)
+    assert ns["_s6_loader"].call_count == (0 if workers == 1 and vote is None else 2)
 
     ns.update(T=MagicMock(), NORM=None, ML_FLOOR_PERSISTED=1., EMBEDDING_OOD=None,
               ood_bank_ship=None, TARGET_PLANT_FPR=.05, NAP_CLASS_IDX=2,
@@ -208,3 +209,48 @@ def test_calibrated_bundle_serves_declared_vote(setup, tmp_path, monkeypatch, vo
     if vote:
         np.testing.assert_allclose(list(result["all_probs"].values()), ns["probs_cal"][0])
         assert ns["_hn_p"][0] == pytest.approx(result["all_probs"]["not_a_plant"])
+
+
+@pytest.mark.parametrize("mode", ["gamma", "combined", "frontier"])
+def test_gate_reuses_only_matched_temperature_outputs(mode):
+    from textwrap import dedent
+
+    src = _section(6)
+    samples = [("a", 0), ("b", 1), ("c", 1)]
+    dl = SimpleNamespace(dataset=SimpleNamespace(samples=samples, target_transform=[1, 2].__getitem__))
+    ns = dict(np=np, PILImage=Image, DETECTOR_OUTPUT_LAYOUT="yolo_cxcywh_v1",
+              SERVE_VOTE=AREA, _served_workers=1, _s6_fast=True, TTA_MODE="hflip",
+              TRAIN_MODE=mode, log_run=lambda _: None, _served_detector=object(), _served_cls=object(), IMG=336, temp_cal_dl=dl, Path=Path, _ort_session=MagicMock(),
+              eval_sess=object(), _srv_tx=None, _det_sess=object(),
+              _bn_srv=np.eye(2), OOD_KNN_K=1, NAP_CLASS_IDX=2, _PLANT_LOGIT_COLS=[0, 1])
+    exec(src[src.index("SERVED_GATE_CROP = {"):src.index("# End served mirror")], ns)
+    exec(src[src.index("def _l2n("):src.index("EMBEDDING_OOD, ood_bank_ship =")], ns)
+    ids = {p: i for i, (p, _) in enumerate(samples)}
+    ns["_served_load"] = lambda path: Image.new("RGB", (200, 200), (ids[path], 0, 0))
+    ns["_served_detect"] = lambda _, im, prepared=None: ([], .1) if im.getpixel((0, 0))[0] == 1 else (
+        [dict(x=0, y=0, width=50, height=50, confidence=.8)], .8)
+
+    def classify(_, members, tx):
+        assert tx is None
+        i = members[-1].getpixel((0, 0))[0]
+        logits = np.array([[6, 2, 0], [1, i, 3]], np.float32)
+        return logits[-len(members):], np.array([[1., 1.], [1., 2.]])[-len(members):]
+
+    ns["_served_classify"] = MagicMock(side_effect=classify)
+    exec(src[src.index("_gate_cache = None"):src.index("temperature_payload = {")], ns)
+    assert ns["_served_classify"].call_count == 3
+    cache = ns["_gate_cache"]
+    assert list(cache) == [("a", 1), ("b", 2), ("c", 2)]
+    ns["T_val"] = 1.7
+    exec(dedent(src[src.index("        def _served_stats("):src.index("        _sp = _served_stats(")]), ns)
+    subset = [("c", 2), ("b", 2)]
+    cached = ns["_served_stats"](subset, cache)
+    assert ns["_served_classify"].call_count == 3
+    assert cached == ns["_served_stats"](subset)
+    assert ns["_served_classify"].call_count == 5
+    assert [row[-1] for row in cached] == [2, 1]
+    # A sample the temperature pass did not cache (here a mismatched label) is
+    # served live: a miss costs time, never the gate.
+    calls = ns["_served_classify"].call_count
+    assert ns["_served_stats"]([("a", 2)], cache) == ns["_served_stats"]([("a", 2)])
+    assert ns["_served_classify"].call_count == calls + 2
