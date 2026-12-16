@@ -36,7 +36,11 @@ None of the fifteen pre-2.7.5 archives carries `bundle_manifest.json`,
 strict server**. They remain valid as `tools/paired_eval.py --argmax
 --allow-legacy-unbound` diagnostic inputs. **2.7.5 (row 16, added 2026-10-05)
 is the first manifest-bound archive**: it passes `tools/verify_bundle.py` and
-boots the current server unmodified.
+boots the current server unmodified. **Rows 17 to 29 (added 2026-12-16) are the
+2.7.6 experiment batch on dataset v9**: thirteen manifest-bound experiment arms
+(none deployed; 2.7.5 stays deployed). Row 21 (`default-r`) is the batch
+baseline; `aug-off-r` seals `serve_parity_v2_geometry_only` and is not the
+release recipe.
 
 ## Ledger
 
@@ -58,6 +62,19 @@ boots the current server unmodified.
 | 14 | 2026-08-14 11:01 | 2.7.1 | [models-140826.tar](https://drive.google.com/file/d/1Z3VkyGSsIgFOPxoKCrRBLO_glz9tqeGu/view?usp=sharing) | 14000 | 2184 | 0.870 | 0.877 (8) | — | INT8 | 0.76 | 1.52 | 0.791 |
 | 15 | 2026-08-17 11:14 | 2.7.2 | [models-170826.tar](https://drive.google.com/file/d/14YuB8HdVtAb6z2OgDmMvUscjRoXyURIt/view?usp=sharing) | 13660 | 2116 | 0.841 | 0.870 (19) | 0.863 | INT8 | 0.82 | 1.48 | 0.761 |
 | 16 | 2026-10-05 20:24 | 2.7.5 | [plantvision_2.7.5-combined-s0-20261005T191530Z-67a8a28b.tar](https://drive.google.com/file/d/1jU2uX7Yb-N-A8Enu2f5XytUJRR-f04nv/view?usp=sharing) | 13724 | 2098 | 0.865 | 0.886 (10) | 0.897 | INT8 | 0.83 | 1.51 | 0.801 |
+| 17 | 2026-12-15 17:50 | 2.7.6 aug-off-r (arm: `TRAIN_AUGMENTATION='off'`; `serve_parity_v2_geometry_only`) | exp. arm (not deployed) | 14154 | 2088 | 0.833 | 0.823 (4) | 0.850 | INT8 | 0.70 | 1.48 | — |
+| 18 | 2026-12-15 18:51 | 2.7.6 gamma-seed1 (seed replicate: `SEED=1`; `serve_parity_v2_unablated`) | exp. arm (not deployed) | 13988 | 2174 | 0.867 | 0.871 (10) | 0.875 | FP32 | 0.80 | 1.49 | — |
+| 19 | 2026-12-15 20:16 | 2.7.6 frontier-r (arm: `TRAIN_MODE='frontier'`; `serve_parity_v2_unablated`) | exp. arm (not deployed) | 14154 | 2088 | 0.878 | 0.871 (11) | 0.921 | FP32 | 0.74 | 1.42 | — |
+| 20 | 2026-12-15 20:42 | 2.7.6 siglip2-gamma-colab (arm: `train_mode='siglip2_gamma'`; `serve_parity_v2_unablated`) | exp. arm (not deployed) | 14154 | 2088 | 0.841 | 0.843 (10) | 0.878 | FP32 | 0.77 | 1.49 | — |
+| 21 | 2026-12-15 21:51 | 2.7.6 default-r (baseline: combined/gamma s0; `serve_parity_v2_unablated`) | exp. arm (not deployed) | 14154 | 2088 | 0.840 | 0.831 (3) | 0.852 | INT8 | 0.65 | 1.54 | 0.784 |
+| 22 | 2026-12-15 22:46 | 2.7.6 vote-area (arm: `SERVE_VOTE=area_weighted_mean`; `serve_parity_v2_unablated`) | exp. arm (not deployed) | 14154 | 2088 | 0.841 | 0.830 (3) | 0.849 | INT8 | 0.61 | 1.48 | — |
+| 23 | 2026-12-15 23:30 | 2.7.6 gamma-336-r (arm: gamma `img_size` 224->336; `serve_parity_v2_unablated`) | exp. arm (not deployed) | 14154 | 2088 | 0.864 | 0.857 (7) | 0.881 | INT8 | 0.67 | 1.51 | — |
+| 24 | 2026-12-16 00:41 | 2.7.6 siglip2-frontier (arm: `TRAIN_MODE='siglip2_frontier'`; `serve_parity_v2_unablated`) | exp. arm (not deployed) | 14154 | 2088 | 0.873 | 0.860 (14) | 0.906 | FP32 | 0.78 | 1.47 | — |
+| 25 | 2026-12-16 01:00 | 2.7.6 supcon-w01 (arm: `CROSS_SOURCE_SUPCON_WEIGHT=0.1`; `serve_parity_v2_unablated`) | exp. arm (not deployed) | 14154 | 2088 | 0.837 | 0.841 (3) | 0.849 | INT8 | 0.64 | 1.51 | — |
+| 26 | 2026-12-16 01:22 | 2.7.6 gamma-seed3 (seed replicate: `SEED=3`; `serve_parity_v2_unablated`) | exp. arm (not deployed) | 13968 | 2170 | 0.860 | 0.864 (9) | 0.873 | FP32 | 0.74 | 1.46 | — |
+| 27 | 2026-12-16 05:10 | 2.7.6 crop-aug (arm: `CROP_CONSISTENCY_WEIGHT=0.25`; `serve_parity_v2_unablated`) | exp. arm (not deployed) | 14154 | 2088 | 0.837 | 0.830 (5) | 0.884 | INT8 | 0.72 | 1.52 | — |
+| 28 | 2026-12-16 05:44 | 2.7.6 supcon-w03 (arm: `CROSS_SOURCE_SUPCON_WEIGHT=0.3`; `serve_parity_v2_unablated`) | exp. arm (not deployed) | 14154 | 2088 | 0.837 | 0.838 (3) | 0.854 | INT8 | 0.66 | 1.50 | — |
+| 29 | 2026-12-16 07:14 | 2.7.6 gamma-336-area (arm: gamma 336 + `SERVE_VOTE=area_weighted_mean`; `serve_parity_v2_unablated`) | exp. arm (not deployed) | 14154 | 2088 | 0.870 | 0.859 (11) | 0.909 | INT8 | 0.64 | 1.48 | — |
 
 ## Per-class recall on `val_realworld` (classifier-only argmax, hflip TTA)
 
@@ -79,6 +96,19 @@ boots the current server unmodified.
 | 2.7.1 (08-14) | 0.84 | 0.93 | 0.74 | 0.86 | 0.97 | 0.92 | 0.96 | 0.96 | 0.86 |
 | 2.7.2 (08-17) | 0.86 | 0.93 | 0.71 | 0.90 | 0.95 | 0.83 | 0.92 | 0.96 | 0.88 |
 | 2.7.5 (10-05) | 0.92 | 0.93 | 0.72 | 0.82 | 0.97 | 0.86 | 0.93 | 0.93 | 0.91 |
+| 2.7.6 aug-off-r [geometry_only] (12-15) | 0.84 | 0.90 | 0.80 | 0.92 | 0.97 | 0.86 | 0.89 | 0.96 | 0.73 |
+| 2.7.6 gamma-seed1 [unablated] (12-15) | 0.81 | 0.91 | 0.84 | 0.89 | 0.96 | 0.91 | 0.91 | 0.91 | 0.93 |
+| 2.7.6 frontier-r [unablated] (12-15) | 0.84 | 0.92 | 0.82 | 0.95 | 0.98 | 0.91 | 0.94 | 0.96 | 0.83 |
+| 2.7.6 siglip2-gamma-colab [unablated] (12-15) | 0.73 | 0.91 | 0.87 | 0.91 | 0.97 | 0.82 | 0.88 | 0.94 | 0.84 |
+| 2.7.6 default-r [baseline, unablated] (12-15) | 0.84 | 0.90 | 0.79 | 0.88 | 0.96 | 0.77 | 0.90 | 0.98 | 0.83 |
+| 2.7.6 vote-area [unablated] (12-15) | 0.81 | 0.90 | 0.80 | 0.89 | 0.96 | 0.77 | 0.91 | 0.98 | 0.83 |
+| 2.7.6 gamma-336-r [unablated] (12-15) | 0.84 | 0.92 | 0.86 | 0.91 | 0.97 | 0.80 | 0.92 | 0.97 | 0.82 |
+| 2.7.6 siglip2-frontier [unablated] (12-16) | 0.85 | 0.93 | 0.87 | 0.93 | 0.96 | 0.89 | 0.92 | 0.96 | 0.82 |
+| 2.7.6 supcon-w01 [unablated] (12-16) | 0.80 | 0.90 | 0.79 | 0.87 | 0.97 | 0.74 | 0.91 | 0.98 | 0.84 |
+| 2.7.6 gamma-seed3 [unablated] (12-16) | 0.83 | 0.93 | 0.79 | 0.90 | 0.97 | 0.82 | 0.91 | 0.92 | 0.85 |
+| 2.7.6 crop-aug [unablated] (12-16) | 0.80 | 0.87 | 0.90 | 0.94 | 0.96 | 0.80 | 0.86 | 0.99 | 0.79 |
+| 2.7.6 supcon-w03 [unablated] (12-16) | 0.81 | 0.91 | 0.79 | 0.88 | 0.97 | 0.77 | 0.89 | 0.95 | 0.83 |
+| 2.7.6 gamma-336-area [unablated] (12-16) | 0.81 | 0.91 | 0.88 | 0.93 | 0.97 | 0.80 | 0.93 | 0.98 | 0.86 |
 
 ## Per-class precision on `val_realworld`
 
@@ -100,6 +130,19 @@ boots the current server unmodified.
 | 2.7.1 (08-14) | 0.89 | 0.92 | 0.74 | 0.85 | 0.99 | 0.75 | 0.96 | 0.95 | 0.92 |
 | 2.7.2 (08-17) | 0.84 | 0.93 | 0.70 | 0.88 | 0.99 | 0.62 | 0.98 | 0.87 | 0.88 |
 | 2.7.5 (10-05) | 0.84 | 0.90 | 0.73 | 0.89 | 0.98 | 0.77 | 0.95 | 0.93 | 0.91 |
+| 2.7.6 aug-off-r [geometry_only] (12-15) | 0.78 | 0.93 | 0.71 | 0.84 | 0.99 | 0.58 | 0.95 | 0.95 | 0.94 |
+| 2.7.6 gamma-seed1 [unablated] (12-15) | 0.82 | 0.95 | 0.71 | 0.87 | 0.98 | 0.76 | 0.93 | 0.95 | 0.92 |
+| 2.7.6 frontier-r [unablated] (12-15) | 0.91 | 0.96 | 0.81 | 0.86 | 0.98 | 0.71 | 0.97 | 0.96 | 0.87 |
+| 2.7.6 siglip2-gamma-colab [unablated] (12-15) | 0.91 | 0.94 | 0.63 | 0.88 | 0.97 | 0.71 | 0.94 | 0.88 | 0.91 |
+| 2.7.6 default-r [baseline, unablated] (12-15) | 0.74 | 0.91 | 0.66 | 0.86 | 0.98 | 0.74 | 0.95 | 0.96 | 0.89 |
+| 2.7.6 vote-area [unablated] (12-15) | 0.74 | 0.92 | 0.67 | 0.86 | 0.98 | 0.74 | 0.94 | 0.96 | 0.90 |
+| 2.7.6 gamma-336-r [unablated] (12-15) | 0.80 | 0.92 | 0.77 | 0.88 | 0.99 | 0.69 | 0.95 | 0.97 | 0.92 |
+| 2.7.6 siglip2-frontier [unablated] (12-16) | 0.87 | 0.95 | 0.79 | 0.87 | 0.99 | 0.72 | 0.95 | 0.89 | 0.91 |
+| 2.7.6 supcon-w01 [unablated] (12-16) | 0.74 | 0.91 | 0.72 | 0.87 | 0.98 | 0.71 | 0.94 | 0.95 | 0.89 |
+| 2.7.6 gamma-seed3 [unablated] (12-16) | 0.87 | 0.90 | 0.74 | 0.87 | 0.98 | 0.69 | 0.96 | 0.97 | 0.95 |
+| 2.7.6 crop-aug [unablated] (12-16) | 0.84 | 0.95 | 0.62 | 0.82 | 0.98 | 0.65 | 0.95 | 0.96 | 0.88 |
+| 2.7.6 supcon-w03 [unablated] (12-16) | 0.70 | 0.91 | 0.74 | 0.85 | 0.97 | 0.72 | 0.96 | 0.96 | 0.89 |
+| 2.7.6 gamma-336-area [unablated] (12-16) | 0.86 | 0.95 | 0.74 | 0.88 | 0.99 | 0.74 | 0.95 | 0.95 | 0.88 |
 
 ## Eval-slice support on `val_realworld` (rows per class)
 
@@ -121,6 +164,19 @@ boots the current server unmodified.
 | 2.7.1 (08-14) | 89 | 620 | 107 | 229 | 519 | 77 | 266 | 102 | 175 |
 | 2.7.2 (08-17) | 69 | 615 | 90 | 232 | 495 | 65 | 265 | 93 | 192 |
 | 2.7.5 (10-05) | 88 | 581 | 90 | 233 | 489 | 65 | 265 | 91 | 196 |
+| 2.7.6 aug-off-r [geometry_only] (12-15) | 86 | 573 | 117 | 245 | 479 | 65 | 265 | 100 | 158 |
+| 2.7.6 gamma-seed1 [unablated] (12-15) | 86 | 587 | 117 | 248 | 486 | 65 | 265 | 87 | 233 |
+| 2.7.6 frontier-r [unablated] (12-15) | 86 | 573 | 117 | 245 | 479 | 65 | 265 | 100 | 158 |
+| 2.7.6 siglip2-gamma-colab [unablated] (12-15) | 86 | 573 | 117 | 245 | 479 | 65 | 265 | 100 | 158 |
+| 2.7.6 default-r [baseline, unablated] (12-15) | 86 | 573 | 117 | 245 | 479 | 65 | 265 | 100 | 158 |
+| 2.7.6 vote-area [unablated] (12-15) | 86 | 573 | 117 | 245 | 479 | 65 | 265 | 100 | 158 |
+| 2.7.6 gamma-336-r [unablated] (12-15) | 86 | 573 | 117 | 245 | 479 | 65 | 265 | 100 | 158 |
+| 2.7.6 siglip2-frontier [unablated] (12-16) | 86 | 573 | 117 | 245 | 479 | 65 | 265 | 100 | 158 |
+| 2.7.6 supcon-w01 [unablated] (12-16) | 86 | 573 | 117 | 245 | 479 | 65 | 265 | 100 | 158 |
+| 2.7.6 gamma-seed3 [unablated] (12-16) | 86 | 604 | 117 | 265 | 491 | 65 | 265 | 100 | 177 |
+| 2.7.6 crop-aug [unablated] (12-16) | 86 | 573 | 117 | 245 | 479 | 65 | 265 | 100 | 158 |
+| 2.7.6 supcon-w03 [unablated] (12-16) | 86 | 573 | 117 | 245 | 479 | 65 | 265 | 100 | 158 |
+| 2.7.6 gamma-336-area [unablated] (12-16) | 86 | 573 | 117 | 245 | 479 | 65 | 265 | 100 | 158 |
 
 ## Training rows per class
 
@@ -142,6 +198,19 @@ boots the current server unmodified.
 | 2.7.1 (08-14) | 399 | 3732 | 1254 | 2177 | 1945 | 768 | 1032 | 1420 | 1273 |
 | 2.7.2 (08-17) | 371 | 3663 | 1187 | 2133 | 1888 | 723 | 1030 | 1378 | 1287 |
 | 2.7.5 (10-05) | 388 | 3721 | 1196 | 2145 | 1853 | 725 | 1030 | 1396 | 1270 |
+| 2.7.6 aug-off-r [geometry_only] (12-15) | 386 | 3741 | 1507 | 2218 | 1840 | 739 | 1032 | 1375 | 1316 |
+| 2.7.6 gamma-seed1 [unablated] (12-15) | 386 | 3702 | 1507 | 2193 | 1819 | 740 | 1032 | 1388 | 1221 |
+| 2.7.6 frontier-r [unablated] (12-15) | 386 | 3741 | 1507 | 2218 | 1840 | 739 | 1032 | 1375 | 1316 |
+| 2.7.6 siglip2-gamma-colab [unablated] (12-15) | 386 | 3741 | 1507 | 2218 | 1840 | 739 | 1032 | 1375 | 1316 |
+| 2.7.6 default-r [baseline, unablated] (12-15) | 386 | 3741 | 1507 | 2218 | 1840 | 739 | 1032 | 1375 | 1316 |
+| 2.7.6 vote-area [unablated] (12-15) | 386 | 3741 | 1507 | 2218 | 1840 | 739 | 1032 | 1375 | 1316 |
+| 2.7.6 gamma-336-r [unablated] (12-15) | 386 | 3741 | 1507 | 2218 | 1840 | 739 | 1032 | 1375 | 1316 |
+| 2.7.6 siglip2-frontier [unablated] (12-16) | 386 | 3741 | 1507 | 2218 | 1840 | 739 | 1032 | 1375 | 1316 |
+| 2.7.6 supcon-w01 [unablated] (12-16) | 386 | 3741 | 1507 | 2218 | 1840 | 739 | 1032 | 1375 | 1316 |
+| 2.7.6 gamma-seed3 [unablated] (12-16) | 386 | 3624 | 1507 | 2220 | 1821 | 739 | 1032 | 1389 | 1250 |
+| 2.7.6 crop-aug [unablated] (12-16) | 386 | 3741 | 1507 | 2218 | 1840 | 739 | 1032 | 1375 | 1316 |
+| 2.7.6 supcon-w03 [unablated] (12-16) | 386 | 3741 | 1507 | 2218 | 1840 | 739 | 1032 | 1375 | 1316 |
+| 2.7.6 gamma-336-area [unablated] (12-16) | 386 | 3741 | 1507 | 2218 | 1840 | 739 | 1032 | 1375 | 1316 |
 
 ## Calibration / quantisation / OOD sidecars
 
@@ -163,6 +232,19 @@ boots the current server unmodified.
 | 2.7.1 (08-14) | -0.004 | False | 0.76 | 0.6 | 0.976 | 1.52 | 0.607 | 1.894 | — |
 | 2.7.2 (08-17) | 0.001 | False | 0.82 | 0.6 | 0.987 | 1.48 | 0.630 | 1.750 | 0.05 |
 | 2.7.5 (10-05) | 0.007 | False | 0.83 | 0.6 | 0.945 (out-of-sample, n=236) | 1.51 | 0.608 | 2.080 | 0.05 |
+| 2.7.6 aug-off-r [geometry_only] (12-15) | -0.009 | False | 0.70 | 0.6 | 0.948 (out-of-sample, n=233) | 1.48 | 0.596 | 2.206 | 0.05 |
+| 2.7.6 gamma-seed1 [unablated] (12-15) | -0.021 | True | 0.80 | 0.6 | 0.976 (out-of-sample, n=247) | 1.49 | 0.604 | 2.192 | 0.05 |
+| 2.7.6 frontier-r [unablated] (12-15) | -0.801 | True | 0.74 | 0.6 | 0.961 (out-of-sample, n=233) | 1.42 | 0.674 | 2.052 | 0.05 |
+| 2.7.6 siglip2-gamma-colab [unablated] (12-15) | -0.435 | True | 0.77 | 0.6 | 0.953 (out-of-sample, n=233) | 1.49 | 0.430 | 2.198 | 0.05 |
+| 2.7.6 default-r [baseline, unablated] (12-15) | -0.005 | False | 0.65 | 0.6 | 0.953 (out-of-sample, n=233) | 1.54 | 0.572 | 2.140 | 0.05 |
+| 2.7.6 vote-area [unablated] (12-15) | -0.004 | False | 0.61 | 0.6 | 0.949 (out-of-sample, n=217) | 1.48 | 0.576 | 2.156 | 0.05 |
+| 2.7.6 gamma-336-r [unablated] (12-15) | -0.006 | False | 0.67 | 0.6 | 0.957 (out-of-sample, n=233) | 1.51 | 0.615 | 2.291 | 0.05 |
+| 2.7.6 siglip2-frontier [unablated] (12-16) | -0.430 | True | 0.78 | 0.6 | 0.957 (out-of-sample, n=233) | 1.47 | 0.419 | 2.461 | 0.05 |
+| 2.7.6 supcon-w01 [unablated] (12-16) | -0.002 | False | 0.64 | 0.6 | 0.944 (out-of-sample, n=233) | 1.51 | 0.574 | 2.126 | 0.05 |
+| 2.7.6 gamma-seed3 [unablated] (12-16) | -0.015 | True | 0.74 | 0.6 | 0.969 (out-of-sample, n=256) | 1.46 | 0.613 | 2.376 | 0.05 |
+| 2.7.6 crop-aug [unablated] (12-16) | -0.006 | False | 0.72 | 0.6 | 0.940 (out-of-sample, n=233) | 1.52 | 0.599 | 2.194 | 0.05 |
+| 2.7.6 supcon-w03 [unablated] (12-16) | 0.002 | False | 0.66 | 0.6 | 0.940 (out-of-sample, n=233) | 1.50 | 0.574 | 2.180 | 0.05 |
+| 2.7.6 gamma-336-area [unablated] (12-16) | 0.000 | False | 0.64 | 0.6 | 0.954 (out-of-sample, n=217) | 1.48 | 0.603 | 2.213 | 0.05 |
 
 ## Release notes — what changed, and why the numbers moved
 
@@ -413,6 +495,75 @@ the diff of `train_counts` / `source_inventory`.
   0.655 / 46) differ from this run's (0.841, 0.629 / 49) by a few rows; the
   two evals did not use the same files.
 
+### 2.7.6 (12-15 to 12-16) - v9 experiment batch (13 arms, none deployed)
+
+- **Setup and recipe:** All four 2.7.6 recipe changes (PlantDoc detector
+  holdout, sorted ratio splits, LBFGS temperature fit, served-view Aqua KD)
+  apply here, so `val_realworld` and served numbers are not comparable with
+  2.7.5. Eleven `SEED=0` arms share corpus snapshot `72ace984...`
+  (14,154 train rows, 2,088 `val_realworld` rows); `gamma-seed1` and
+  `gamma-seed3` ran with `CORPUS_SNAPSHOT_MODE='off'` (re-drawn ratio splits).
+  Only `default-r` (row 21) ran `TRAIN_MODE='combined'` (Aqua rw mF1 0.784).
+  `aug-off-r` (row 17) seals `serve_parity_v2_geometry_only` and is compared
+  only against same-seed `default-r`. Dynamic INT8 collapsed on ViT-B
+  backbones (`frontier-r` -0.801, `siglip2-gamma-colab` -0.435,
+  `siglip2-frontier` -0.430) and failed the paired-bootstrap gate on
+  `gamma-seed1` (-0.021) and `gamma-seed3` (-0.015), so those five arms fell
+  back to FP32. In `vote-area` (row 22) and `gamma-336-area` (row 29),
+  temperature and RAPS were fitted on served per-photo probabilities
+  (`audit_n=217`, 81 detector-train rows excluded).
+- **Served holdout comparison (653 photos, paired capture-family bootstrap,
+  5,000 draws, seed 0):** All 13 arms were evaluated through the served
+  pipeline on the identical 653-photo v9 holdout (support: `gray_mold` 54,
+  `healthy` 99, `scorch` 201, `leaf_spot` 49, `not_a_plant` 112, `nutrient`
+  80, `pests` 3, `powdery` 55, `viral` 0). Disease F1 averages the 6 present
+  disease classes; Core F1 averages the 5 well-supplied disease classes
+  (excluding `pests` and `viral`). Gated rows score wrong; healthy false fire
+  is the share of healthy photos called diseased.
+
+  | arm | accuracy (%) | core F1 (%) | disease F1 (%) | scorch recall (%) | healthy precision (%) | healthy false fire (%) | delta disease F1 vs base (pp, 95% CI) |
+  |---|---|---|---|---|---|---|---|
+  | gamma (`default-r`, #21) | 78.41 | 81.41 | 76.17 | 63.18 | 48.96 | 4.04 | base |
+  | aug-off (`aug-off-r`, #17) | 84.84 | 85.77 | 81.00 | 72.14 | 64.08 | 8.08 | +4.83 [1.53, 9.09] (inconclusive) |
+  | gamma-336 (`gamma-336-r`, #23) | 81.32 | 83.87 | 84.17 | 64.18 | 53.14 | 5.05 | +8.00 [1.11, 18.03] (inconclusive) |
+  | vote-area (#22) | 87.90 | 88.34 | 83.62 | 85.07 | 74.80 | 6.06 | +7.44 [1.48, 15.31] (inconclusive) |
+  | supcon-w01 (#25) | 80.55 | 83.65 | 78.04 | 67.16 | 50.27 | 4.04 | +1.87 [0.36, 3.61] (inconclusive) |
+  | siglip2-gamma (`siglip2-gamma-colab`, #20) | 85.60 | 86.93 | 78.00 | 74.63 | 63.33 | 4.04 | +1.83 [-3.88, 7.31] (inconclusive) |
+  | gamma-seed1 (#18) | 85.45 | 87.60 | 85.50 | 76.62 | 62.34 | 3.03 | +9.32 [1.69, 18.17] (noise ref) |
+  | gamma-seed3 (#26) | 82.24 | 85.95 | 82.73 | 64.68 | 52.81 | 5.05 | +6.56 [-1.00, 15.26] (noise ref) |
+  | frontier (`frontier-r`, #19) | 87.75 | 89.74 | 87.28 | 79.60 | 66.43 | 4.04 | base (frontier) |
+  | siglip2-frontier (#24) | 86.68 | 89.14 | 85.39 | 76.62 | 63.83 | 9.09 | -1.89 [-9.70, 5.25] (inconclusive) |
+  | crop-aug (#27) | 84.07 | 86.10 | 86.04 | 77.11 | 64.18 | 11.11 | +9.86 [1.54, 19.45] (gain) |
+  | supcon-w03 (#28) | 80.70 | 83.29 | 77.74 | 69.15 | 50.27 | 4.04 | +1.56 [0.31, 3.09] (inconclusive) |
+  | **gamma-336-area (#29)** | **92.19** | **91.43** | **88.70** | **90.05** | **84.55** | **5.05** | **+12.52 [5.09, 21.82] (gain)** |
+
+  `gamma-336-area` is the best gamma arm: core F1 +10.03 pp [6.50, 13.68],
+  accuracy +13.78 pp [10.72, 16.85], scorch recall +26.87 pp [20.44, 33.51],
+  and healthy precision +35.59 pp [29.10, 42.69] over `gamma`, with healthy
+  false fire flat (+1.01 pp [-3.41, 5.66]). `crop-aug` also cleared the
+  9.32 pp noise bar on disease F1 but pushed healthy false fires from 4.04% to
+  11.11% (+7.07 pp [2.35, 12.37]).
+- **Same-bundle vote test (equal mean -> area-weighted mean, 653-photo
+  holdout):** Changing only the serving vote rule on the same trained weights
+  lifted `gamma` from 0.784 to 0.887 accuracy, 0.762 to 0.852 disease F1
+  (+9.0 pp, CI 4.3 to 16.7), and +7.5 pp core F1 (CI 4.6 to 10.5); `frontier`
+  went from 0.877 to 0.931 accuracy, 0.873 to 0.924 disease F1 (+5.1 pp, CI
+  1.8 to 10.0), and 0.897 to 0.937 core F1 (+4.0 pp, CI 1.8 to 6.3).
+- **Caveats:** The v9 holdout has **0 `viral_disease`** and **3 `pests`**
+  photos, so those two classes are unreadable here (and 534 legacy rows use
+  singleton family proxies, so CIs cannot account for unidentified bursts).
+  Every experiment arm is a **single-seed (`SEED=0`) result**; the 224 px
+  gamma seed replicates (`gamma`, `gamma-seed1`, `gamma-seed3`, which also
+  re-drew ratio splits) span 9.32 pp in served disease F1, and seed replicates
+  of gamma 336 have not run yet.
+- **Recipe code changes (`73f129d5`, `80fd72e7`):** The notebook can now seal
+  the serving vote rule into `classes.json` (`server/bundle.py` and
+  `server/pipeline.py` read it and keep equal mean for bundles without it).
+  The default notebook recipe is now gamma at 336 px with the area vote
+  (frontier gets the area vote at 224 px), and section 6 checks Aqua at its
+  own TFLite input size so a 336 px combined run evaluates the 224 px student
+  correctly.
+
 ## Where the dataset rounds show up
 
 | round | first run | what it changed in the mix | what moved |
@@ -423,6 +574,7 @@ the diff of `train_counts` / `source_inventory`.
 | v7 boundary → train-only @0.9 (07-03) | 2.6.9 | 697 boundary rows pinned to train at 5.8 % of draws | scorch R −0.18, nutrient P −0.18, healthy R −0.05 (real) |
 | **v8** (08-08) | 2.7.0 | `split_hint` routing (1,900 / 695 / 787), boundary weight 0.35, field-crop purge, ornamental source swap | in-domain back to the 2.6.8 level; viral/powdery train −556/−325; sentinel scorch arm collapsed (exploratory) |
 | holdout carve (08-17) | 2.7.2 | 535 `eval_ok` rows never trained, drawn before every ratio split | first forward-comparable number: holdout mF1 0.863 |
+| **v9** (12-15) | 2.7.6 (exp. batch) | early-scorch and houseplant `leaf_spot` families, 77 brown-tip relabels, 419 boxes; train scorch 1196->1507, holdout 535->653 (scorch 116->201, leaf_spot 16->49) | best arm `gamma-336-area` reached 92.19% acc / 91.43% core F1 served on holdout (single seed; none deployed) |
 | user-scan fold-in (08-06 export) | none yet | 2,727 exported files, 80 feedback-positive head-class rows | see `DATASET_LABELING_PLAN.md` — the locked test set T must be carved from these *before* any of them enter a supplement |
 
 The honest summary of v8: it fixed the integrity of the in-domain gate (sub-floor
@@ -444,13 +596,19 @@ why the collection target moved to first-party v9.
   carries `target_coverage: 0.9`. **Fixed 2026-09-21:** `conformal.py` now
   advertises `target_coverage` when the sidecar carries the out-of-sample
   audit that backs it (`coverage_basis = audit_target`), else `1 − alpha`.
-- **INT8 has never been significantly worse except once** (2.6.0 on 06-19,
+- **INT8 drift gate.** Through 2.7.5, INT8 was significantly worse only once
+  (2.6.0 on 06-19,
   drift 0.014, CI excluded 0 → FP32 shipped) and was significantly *better*
   once (2.6.9). Every other run: |drift| ≤ 0.011, CI straddles 0. The drift
-  gate is doing its job and is not a bottleneck.
+  gate is doing its job: in the 2.7.6 batch, dynamic INT8 collapsed on ViT-B
+  backbones (`frontier-r` -0.801, `siglip2-gamma-colab` -0.435,
+  `siglip2-frontier` -0.430) and also tripped the paired-bootstrap gate on
+  `gamma-seed1` (-0.021) and `gamma-seed3` (-0.015), so all five fell back to
+  FP32 while every other gamma arm shipped INT8.
 - **Temperature sits at 0.71–0.85 on every run** (the head is under-confident
   after label smoothing 0.05 + logit adjustment τ 0.5); it never approaches the
-  [0.05, 10] validity clamp.
+  [0.05, 10] validity clamp. Under the converged LBFGS fit in 2.7.6 (and
+  served-probability fitting on area-vote arms), T sits at 0.61 to 0.80.
 - **The k-NN OOD threshold is stable (0.58–0.66)**; the MaxLogit floor
   auto-disabled on every export from 06-04 to 2.6.9 and only returned with the
   `plant_only` scope in 2.7.0 (2.01) → 2.7.2 (1.75).

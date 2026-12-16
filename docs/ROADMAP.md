@@ -19,10 +19,10 @@ open); data and human-task items are as last recorded. Line counts are approxima
 |---|---|
 | **App** | 1.9 / versionCode 19 on RuStore since 2026-11-22, and it stays the current version for now (no release planned). Later app work waits on the branch for the next release. Free, Plus and Pro are shown, payment stays off (`ProUi.PAYMENTS_OPEN = false`). |
 | **Server** | `main`'s app API and account service have the second-opinion system retired and scan likes, author profiles and scan report/block removed, and following spaces added. For 1.9, which still calls those routes, the reads answer empty (`routes_legacy_app.py`, outside the schema) so its opinion poll stops retrying; the retired writes and profiles answer 404, which 1.9 shows as a failed action. |
-| **Model** | 2.7.5 deployed (dataset v8). Weak spot: scorch read as healthy. A statistical tie with 2.7.2 on the shared holdout. |
+| **Model** | 2.7.5 remains deployed (dataset v8). A 13-arm 2.7.6 experiment batch ran on dataset v9 (none deployed yet; ledger and served holdout table in `MODEL_HISTORY.md`). Best arm: `gamma-336-area` (92.19% accuracy, 91.43% core F1, 90.05% scorch recall, 84.55% healthy precision on the 653-photo v9 holdout, single seed 0). The default notebook recipe is now gamma at 336 px with the area-weighted vote sealed in `classes.json` (frontier gets the area vote at 224 px; section 6 checks Aqua at its own TFLite input size). |
 | **iPhone** | A SwiftUI app in `ios/` (iOS 18 and later, Liquid Glass on iOS 26 and later) whose screens are rebuilt after the Android app's, with its texts, icons and colours read from the Android sources at build time: scanner, result, species page, plant doctor, garden and care, guide, community with posting and the map, Yandex ID and email sign-in, the account screens. CI builds an unsigned `.ipa` and runs demo-mode UI tests on a simulator. It has not run on a physical iPhone and is not on the App Store. Coverage and differences from Android: `../ios/README.md`. |
 | **Accounts backend** | Live on the production VDS under `/id/`; real Yandex flow and deletion verified; email sign-in live (owner, 2026-12-14); privacy policy served at `/privacy.html`; a Telegram alert watches for stuck deletions. No backup job (owner's decision). |
-| **Data** | Supplement v9 is published (Kaggle revision of the same handle, 2026-12-07): 3,910 rows after `filter_supplement`, 214 early-scorch and 118 houseplant `leaf_spot` families agreed by agent review, 77 v8 brown-tip negatives relabelled to scorch, leaf boxes on 419 rows. No model has trained on it yet. Locked test set T and OOD benchmark v3 are specified, not started. |
+| **Data** | Supplement v9 is published (Kaggle revision of the same handle, 2026-12-07): 3,910 rows after `filter_supplement`, 214 early-scorch and 118 houseplant `leaf_spot` families agreed by agent review, 77 v8 brown-tip negatives relabelled to scorch, leaf boxes on 419 rows. The 2.7.6 experiment batch (13 arms, none deployed) trained on v9 (14,154 train rows on the s0 snapshot; 653-photo holdout with 0 viral and 3 pests photos). Locked test set T and OOD benchmark v3 are specified, not started. |
 | **Code / CI** | `main` is at #190. Work since 2026-11-24 is on `claude/likikikpa` (PR #191, open): OpenRouter replaced by an OpenAI-compatible backend (codex-lb), consented error reports enabled in production, the dataset round tool (`server/tools/dataset_round.py`), the in-app Community Rules accepted at sign-in, a prompt-cache check on the staff panel's Status page, the Plus plan and the panel's Subscriptions page, the YooKassa order ledger (merged 2026-12-14, switched off), push delivery through FCM (2026-12-14, off until the host has the key), shared-scan moderation in the staff panel, season defaults that follow the phone's hemisphere, Android UI polish. Deployment is one Docker stack for both services (`deploy/compose.yml`, the only production configuration; the systemd unit, start scripts and `config.example.json` are gone); the host has not moved to it yet (P0). Compatibility code for app and server versions before 1.8 was removed on 2026-12-14: the app's database migrations start at schema 5 and the community store upgrades from the 1.8-era server's shape. The server job gates on ruff, mypy (every server module) and pytest; every app response is checked against the app's own models (`tests/app_contract.py`). |
 
 ---
@@ -78,6 +78,13 @@ open); data and human-task items are as last recorded. Line counts are approxima
       (Integrations): it totals every completion's cached prompt tokens per feature
       over 7 days and turns degraded after 5 cacheable requests (prompt of 1024+
       tokens) with no hit.
+- [ ] ★ **Deploy the 2.7.6 `gamma-336-area` bundle.** Server code with area-vote
+      support (`server/bundle.py` and `server/pipeline.py` reading the vote rule
+      from `classes.json`, commit `73f129d5`) must be deployed first so the bundle
+      serves with the area-weighted vote instead of falling back to equal mean.
+      Note `gamma-336-area` is `gamma`-only (no Aqua TFLite); when 2.7.5's
+      successor ships, refresh the README status section and
+      `docs/assets/per-class.svg`.
 
 ---
 
@@ -97,25 +104,6 @@ without data. Specified in `DATASET_LABELING_PLAN.md`.
       §2's `KAGGLE_BENCHMARK_SLUGS`, not `KAGGLE_DENY_SLUGS` (§6 downloads it).
       `REQUIRE_OOD_BENCHMARK` stays `False` until it exists. Synthetic smoke
       cases in `server/tests/fixtures/synthetic_ood` are excluded from v3.
-- [ ] ★ **2.7.6 on v9, with the augmentation ablation, on a rented GPU machine at `SEED=0`** (v9 is
-      published; §1 is already at `MODEL_VERSION='2.7.6'`). Run 1 is the default
-      notebook (`TRAIN_AUGMENTATION='on'`, `TRAIN_MODE='combined'`): the 2.7.6 ship
-      candidate. Run 2 is the ablation arm, identical except §4
-      `TRAIN_AUGMENTATION='off'` (geometry only, profile
-      `serve_parity_v2_geometry_only`). Score both on the v9 holdout with
-      `tools/paired_eval.py` + `tools/eval_bootstrap.py`; the default stays unless the
-      off arm wins outside the CI. 2.7.5 cannot be the control: §1/§4 now enforce
-      determinism before head training and the live sources drift. Both runs go on the
-      same machine type with the same worker count (§1 prints it; `DATA_WORKERS` pins
-      it): the notebook no longer targets Colab and has not run on the new machine
-      yet. Run 2 is optional
-      if only a better model is wanted, not the answer to whether augmentation helps.
-      Four recipe changes made on 2026-12-14 ride with this run (detector no longer
-      trains on graded PlantDoc photos, sorted ratio splits, converged temperature fit,
-      student validated on the served view): `MODEL_HISTORY.md`, "How to compare two
-      releases", says which numbers they move. The v9 holdout has about 4 `pests` rows
-      and no `viral_disease`: score it on accuracy, per-class CIs and macro-F1 over the
-      five supplied classes, not on the all-class macro-F1.
 - [ ] **Watch feedback correcting "healthy" to scorch** (ongoing,
       `server/tools/analyse_training_data.py`). 15 of 2.7.5's 25 wrong "healthy" calls
       on the holdout are scorch; production feedback is the only real-distribution
@@ -133,24 +121,25 @@ without data. Specified in `DATASET_LABELING_PLAN.md`.
 
 ---
 
-## P3 — Model experiments (GPU machine, after the 2.7.6 run)
+## P3 — Model experiments (GPU machine, 2.7.6 follow-ups)
 
-None is expected to fix scorch alone. `MODEL_VERSION = '2.7.6'` (notebook §1; 2.7.5 is
-deployed); default mode `combined`: gamma ViT-S/14 plus the distilled Aqua
-MobileNetV3-Small. Read "Settled — do not retry" before proposing a lever.
+`MODEL_VERSION = '2.7.6'` (notebook §1; 2.7.5 remains deployed); default mode
+`combined` now trains gamma ViT-S/14 at 336 px with the area-weighted vote sealed in
+`classes.json` (plus distilled Aqua MobileNetV3-Small), and frontier gets the area
+vote at 224 px. Read "Completed in the 2.7.6 batch" and "Settled — do not retry"
+before proposing a lever.
 
-- [ ] **Crop-vs-whole gap.** `served_vote` 0.824 vs 0.865 whole-image; nutrient loses
-      most (0.86 → 0.69). Diagnose before treating segmentation as the fix.
-- [ ] **Backbone and resolution.** A CPU screen of frozen features on the v9 supplement
-      (2026-12-14; table, instrument and lever order in the ML skill's
-      `references/lab-notes.md`) ranks the candidates for one-knob GPU runs: 336 px on
-      the current ViT-S/14, SigLIP 2 ViT-B/32 at 256 px for gamma and ViT-B/16 for
-      frontier (both Apache-2.0, both ahead of DINOv2 ViT-B/14), then DINOv3 ViT-S/16
-      (**its own licence**, not DINOv2's Apache-2.0). A screen is a hint, never
-      release evidence: each needs a run with LoRA and the paired bootstrap.
-- [ ] **`USE_REGISTERS`** (§4, default `False`): the same screen shows no gain on frozen
-      features. Lowest priority; one flag, one run if dense features start to matter.
-- [ ] **Domain-robust training objective** stronger than a sampling nudge.
+- [ ] **Frontier at 336 px** (in progress on Colab). Check whether ViT-B/14 at 336 px
+      with the area vote improves on the 224 px frontier arm (0.931 accuracy, 0.937
+      core F1 with area vote on the 653-photo holdout).
+- [ ] **Seed replicates of gamma 336.** Every 2.7.6 arm on the v9 snapshot is a single
+      `SEED=0` run; run extra seeds of the gamma 336 + area-vote recipe to measure
+      variance on the 653-photo holdout.
+- [ ] **Aqua re-distilled from the 336 teacher.** Now that section 6 checks Aqua at
+      its own TFLite input size (`80fd72e7`), run `combined` at 336 px + area vote and
+      measure the distilled student on the holdout. Baseline, the 2.7.6 default run's
+      Aqua (teacher at 224 px) on the 653 photos, one whole-image pass: accuracy 0.793,
+      core F1 0.815, disease F1 0.729 (0.783 accuracy with the app's MaxLogit floor).
 
 When 2.7.5's successor ships, refresh the README status section and
 `docs/assets/per-class.svg` (its numbers are hand-copied into `generate_assets.py`).
@@ -303,6 +292,30 @@ lesion position, extent and colour randomised independently of species, a
 paired `SEED=0` run with real-only evaluation, stopping if healthy false alarms
 rise or scorch recall's CI straddles 0.
 
+### Completed in the 2.7.6 batch (2026-12-16)
+
+Closed from P1 and P3 after the 13-arm v9 experiment batch (full ledger and served
+holdout comparison in `MODEL_HISTORY.md`):
+
+- **2.7.6 on v9 with the augmentation ablation:** 13 arms run on v9 (`SEED=0` snapshot
+  plus gamma seeds 1 and 3); `aug-off` (`serve_parity_v2_geometry_only`) was
+  inconclusive on disease F1 (+4.83 pp, CI 1.53 to 9.09, inside the 9.32 pp gamma seed
+  range) and doubled healthy false fires (4.04% to 8.08%), so default augmentation stays.
+- **Crop-vs-whole gap:** fixed by the area-weighted vote (`SERVE_VOTE =
+  area_weighted_mean`, sealed in `classes.json`), lifting the same gamma bundle from
+  0.784 to 0.887 accuracy and 0.762 to 0.852 disease F1 (+9.0 pp, CI 4.3 to 16.7), and
+  frontier from 0.877 to 0.931 accuracy and 0.873 to 0.924 disease F1 (+5.1 pp, CI 1.8
+  to 10.0) on the 653-photo holdout.
+- **Backbone and resolution:** 336 px adopted for gamma (`gamma-336-area`: 92.19%
+  accuracy, 91.43% core F1 on the 653-photo holdout); SigLIP 2 (`siglip2-gamma`,
+  `siglip2-frontier`) did not beat DINOv2, and dynamic INT8 lost 0.435 / 0.430
+  disease F1 against the 0.05 fail limit, so both shipped FP32.
+- **`USE_REGISTERS`:** dropped by the owner (no gain on the frozen-feature screen, not
+  run on GPU).
+- **Domain-robust training objective:** cross-source SupCon at weights 0.1 and 0.3
+  (`supcon-w01`, `supcon-w03`) gave no clear gain over default gamma (+1.87 and +1.56
+  pp disease F1, both inconclusive inside the seed band).
+
 ### Settled — do not retry
 
 Each was run as a single knob and measured; re-proposing costs a run. The scorch
@@ -310,6 +323,8 @@ numbers come from the v2 hibiscus arm, a one-species regression alarm that the
 2026-08-23 audit withdrew as evidence. So read every row but the last as "do not
 retry on the same instrument": a lever may be reopened once T or the v9 holdout can
 judge it. Only the temperature row is arithmetic and stays closed.
+Rows marked "(2.7.6 v9)" were judged on the 653-photo v9 holdout or dropped by the
+owner.
 
 | lever | verdict | why |
 |---|---|---|
@@ -319,6 +334,9 @@ judge it. Only the temperature row is arithmetic and stays closed.
 | margin-preserving preprocessing | not supported | probe +0.013 vs a +0.03 bar; letterboxing made 2.7.2 worse |
 | sampler weights generally | falsified | `kaggle_ornamental` 1.0 → 0.35 left scorch flat, cost healthy recall (McNemar p=0.0074) |
 | temperature refitting | impossible | `argmax(z/T) == argmax(z)`; moves confidence only |
+| SigLIP 2 backbones (2.7.6 v9) | not supported | no better than DINOv2 on the 653-photo holdout (`siglip2-gamma` +1.83 pp, `siglip2-frontier` -1.89 pp, both inconclusive) and dynamic INT8 lost 0.435 / 0.430 disease F1 (fail limit 0.05) |
+| `USE_REGISTERS` (2.7.6) | dropped | dropped by the owner; no gain on frozen features |
+| cross-source SupCon 0.1 / 0.3 (2.7.6 v9) | not supported | +1.87 and +1.56 pp disease F1 vs gamma, both inconclusive inside the 9.32 pp seed range |
 
 Run-to-run noise is ~2 pp at `SEED=0`; read any single-knob delta inside it as noise.
 
