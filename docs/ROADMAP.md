@@ -125,11 +125,6 @@ without data. Specified in `DATASET_LABELING_PLAN.md`.
 
 ## P2 — Code that unblocks the data loop (no data needed)
 
-- [ ] **Per-row abstention reasons in `paired_eval`'s `preds.json`.** It already
-      records each model's abstentions counted by reason (`abstention_a` /
-      `abstention_b`), but every abstained row is still a bare `-1`, so
-      `build_ood_benchmark --report` cannot tell an OOD-gate rejection of a
-      non-plant from a blur-gate one and counts both as a rejection.
 - [ ] **OOD benchmark v3 follow-ups that block nothing yet** (details in
       `DATASET_LABELING_PLAN.md`): per-row rights for internet sources (a rights
       record is per source today; the non-plant arm doesn't need it), and per-arm

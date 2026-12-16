@@ -59,9 +59,11 @@ measurements with their instrument.
 
 ## Hard limits
 
-- **No training, distillation or export in an agent session.** There is no GPU here
-  and no project artefact is produced here. Edit the notebook and the pipeline, test
-  them, and hand the user the cells to run. CPU-only screening on public pretrained
+- **No training, distillation or export on the session's own machine.** There is no
+  GPU here and no project artefact is produced here. Edit the notebook and the
+  pipeline, test them, and hand the user the cells to run, or, when the user gives a
+  GPU box to use, run the notebook there with `server/tools/remote_train.py`
+  (`references/notebook.md`, "Running it"). CPU-only screening on public pretrained
   weights in a scratch directory is allowed when the user asks for experiments
   (`scripts/backbone_probe.py`); its results are hints, never release evidence.
 - **The notebook is the only recipe.** No side scripts that train, no hand-edited

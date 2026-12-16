@@ -546,6 +546,8 @@ def test_generated_detector_folder_is_not_a_user_dataset(tmp_path):
 
 def _restamp(ns: dict, tmp_path: Path) -> list[dict]:
     s2 = _cell("def fetch_kaggle_supplement(")
+    ns["CORPUS_SNAPSHOT_MODE"] = "off"
+    ns["SUPPLEMENT_NEXT_MANIFEST"] = tmp_path / "models" / "supplement_manifest_next.csv"
     block = s2[s2.index("# ── The next supplement manifest, re-stamped"):]
     cwd = os.getcwd()
     os.chdir(tmp_path)
@@ -579,3 +581,28 @@ def test_next_manifest_stamps_exactly_the_rows_this_run_trained(tmp_path):
     # Every original column survives, values unchanged apart from the stamp.
     assert out["leaf_spot/img_001.jpg"]["confidence"] == "0.95"
     assert out["leaf_spot/img_001.jpg"]["split_hint"] == "eval_ok"
+
+
+@pytest.mark.parametrize("arch", ["yolov8n", "dfine_n", "typo"])
+def test_detector_switch_runs_only_verified_architecture(tmp_path, monkeypatch, arch):
+    src = _cell("# §3 — Dedup + Stage 1 detector")
+    switch = _between(src, "DETECTOR_ARCH =", "import yaml")
+    calls = []
+    monkeypatch.setitem(sys.modules, "ultralytics", types.SimpleNamespace(YOLO=calls.append))
+    ns = {"patched": tmp_path / "plant_leaf.yaml", "DETECTOR_EXPORT_SUCCEEDED": True}
+    if arch != "yolov8n":
+        switch = switch.replace("DETECTOR_ARCH = 'yolov8n'", f"DETECTOR_ARCH = '{arch}'")
+    if arch == "typo":
+        with pytest.raises(ValueError, match="Unsupported DETECTOR_ARCH"):
+            exec(switch, ns)
+        return
+    exec(switch, ns)
+    assert ns["DETECTOR_EXPORT_SUCCEEDED"] is False
+    guard = _between(src, "    if DETECTOR_ARCH == 'dfine_n':", "    # ``yolov8n.pt``")
+    if arch == "dfine_n":
+        with pytest.raises(RuntimeError, match="unverified on the GPU box"):
+            exec("if True:\n" + guard, ns)
+        assert not calls and ns["DETECTOR_OUTPUT_LAYOUT"] == "detr_cxcywh_v1"
+    else:
+        exec("if True:\n" + guard, ns)
+        assert calls == ["yolov8n.pt"] and ns["DETECTOR_OUTPUT_LAYOUT"] == "yolo_cxcywh_v1"

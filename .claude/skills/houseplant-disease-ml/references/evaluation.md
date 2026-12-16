@@ -40,6 +40,9 @@ do not gate. The OOD sentinel (`REQUIRE_OOD_BENCHMARK = False`) is a regression 
    ```
    `--argmax` is a Stage-2 diagnostic and must not decide a swap. Predictions are
    matched by class name, so class order may differ.
+   In served mode `preds.json` also carries one abstention reason per row
+   (`abstention_reasons_a` / `_b`: `ood`, `image_quality`, `not_a_plant` or null),
+   which `build_ood_benchmark --report` uses to split rejections by gate.
 3. `tools/eval_bootstrap.py preds.json` resamples capture families (the `group_ids`
    that `paired_eval` writes) and applies one resample to both models.
 4. Read the **difference** interval. An interval that includes 0 is no evidence,

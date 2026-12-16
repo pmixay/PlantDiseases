@@ -4,6 +4,8 @@
 # The account service's tests live in tests/account and run in this same suite.
 -r ../account-server/requirements.txt
 PyYAML>=6.0.3,<7
+# Construct tiny constant detector graphs for ONNX Runtime contract tests.
+onnx>=1.20
 pytest>=9.2.0
 # Runs the suite across the runner's cores (`pytest tests -q -n auto`). Every
 # test is already hermetic per process — conftest redirects each DB and cache

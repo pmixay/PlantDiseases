@@ -466,7 +466,9 @@ def test_labels_come_from_the_classifier_taxonomy(tmp_path):
 
 @pytest.mark.parametrize("change, message", [
     ({"licence_id": "x"}, "unknown keys"),
-    ({"origin": "internet"}, "'origin' must be one of"),
+    ({"origin": "unknown"}, "'origin' must be one of"),
+    ({"origin": "internet"}, "needs 'rights_manifest'"),
+    ({"license_id": " "}, "missing rights"),
     ({"acquisition_batch_id": ""}, "needs 'acquisition_batch_id'"),
     ({"layout": "session/kind"}, "layout"),
     ({"layout": "session/condition", "session": "s9"}, "both a layout level and a constant"),
@@ -484,6 +486,66 @@ def test_a_bad_source_declaration_is_refused(tmp_path, change, message):
         sources, _ = b.load_config(_write_config(tmp_path, [spec]))
         b.build_benchmark(sources, tmp_path / "bench", 10, 1, robust_dedup=False)
     assert not (tmp_path / "bench").exists()
+
+
+def _internet_source(tmp_path):
+    root = tmp_path / "web"
+    records = []
+    for i, license_id in enumerate(("CC0-1.0", "CC-BY-4.0")):
+        rel = f"s{i}/pot/a.jpg"
+        _img(root / rel, seed=800 + i)
+        records.append([rel, license_id, f"https://example.org/{i}", f"creator-{i}",
+                        "verified" if i else "unverified", "true" if i else "false",
+                        "reviewer" if i else ""])
+    return {"id": "web", "root": "web", "origin": "internet",
+            "layout": "session/condition", "conditions": {"pot": {"class": "not_a_plant"}},
+            "rights_manifest": "rights.csv"}, records
+
+
+def _with_rights(tmp_path, spec, records):
+    with (tmp_path / "rights.csv").open("w", newline="") as fh:
+        writer = csv.writer(fh)
+        writer.writerow(["source_relative_path", *b.RIGHTS_FIELDS])
+        writer.writerows(reversed(records))
+    return b.load_config(_write_config(tmp_path, [spec]))[0]
+
+
+def test_internet_rights_join_by_full_path_and_do_not_inherit_eligibility(tmp_path):
+    spec, records = _internet_source(tmp_path)
+    spec.update(license_id="batch", release_eligible=True,
+                rights_status="checked", rights_verified_by="batch-reviewer")
+    sources = _with_rights(tmp_path, spec, records)
+    out = tmp_path / "bench"
+    b.build_benchmark(sources, out, 10, 1, robust_dedup=False, deny_lists=_DENY)
+    rows = _manifest(out)
+    assert {r["source_origin"] for r in rows} == {"internet"}
+    assert sorted([[r["source_relative_path"], *(r[k] for k in b.RIGHTS_FIELDS)]
+                   for r in rows]) == records
+    info = json.loads((out / "build_info.json").read_text())
+    assert info["sources"][0]["rights_scope"] == "row"
+    assert "internet photos" in info["deny_list_check"][0]
+
+
+@pytest.mark.parametrize("index, value, message", [
+    (0, "s0/pot/a.jpg", "duplicate rights"),
+    (0, "../a.jpg", "unsafe"),
+    (0, "/a.jpg", "unsafe"),
+    (0, "other.jpg", "missing rights"),
+    (1, " ", "license_id"),
+    (2, "", "source_url"),
+    (3, "", "creator"),
+    (4, "", "rights_status"),
+    (5, "yes", "true or false"),
+    (6, "", "rights_verified_by"),
+])
+def test_unresolved_rights_stop_before_cap_and_output(tmp_path, index, value, message):
+    spec, records = _internet_source(tmp_path)
+    records[1][index] = value
+    sources = _with_rights(tmp_path, spec, records)
+    out = tmp_path / "bench"
+    with pytest.raises(RuntimeError, match=message):
+        b.build_benchmark(sources, out, 1, 1, robust_dedup=False)
+    assert not out.exists()
 
 
 def test_two_sources_may_not_share_photographs(tmp_path):
@@ -747,7 +809,14 @@ def test_section6_scores_a_tool_built_v3_without_edits(v3, capsys):
     assert got["independent_family_count_verified"] is True
     assert got["nominal_n"] == len(rows) and got["unlisted_images"] == 0
     assert got["undenied_source_slugs"] == []
-    assert got["scorch_recall_by_arm"]["hibiscus"] == {"n": 4, "recall": 0.75}
+    assert got["scorch_recall_by_species"]["hibiscus"] == {"n": 4, "recall": 0.75}
+    assert got["scorch_recall_by_arm"] == {
+        "necrosis": {"n": 8, "recall": 0.875}, "unassigned": {"n": 4, "recall": 1.0}}
+    assert got["arm_metrics"]["non_plant"] == {
+        "n": 12, "accepted_as_plant": pytest.approx(1 / 12)}
+    assert got["arm_metrics"]["difficult_plant"] == {
+        "n": 12, "false_reject": pytest.approx(1 / 12), "false_fire": 0.0}
+    assert got["release_blocking"] and not got["diagnostic_only"]
     assert got["healthy_n"] == 24 and got["healthy_false_fire"] == 0.0
     assert got["non_plant_n"] == 12
     kinds = got["non_plant_accepted_as_plant_by_kind"]
@@ -762,6 +831,48 @@ def test_section6_scores_a_tool_built_v3_without_edits(v3, capsys):
     assert ns["_BENCHMARK_FETCH"] == {"slug": None}
     with pytest.raises(RuntimeError, match="BENCHMARK CONTAMINATION"):
         ns["_assert_source_allowed"]("maxayyt5/plantvision-ood-benchmark")
+
+
+@pytest.mark.parametrize("arm, prediction, count, metric", [
+    ("non_plant", "healthy", 2, "accepted_as_plant"),
+    ("difficult_plant", "not_a_plant", 2, "false_reject"),
+    ("difficult_plant", "leaf_spot", 2, "false_fire"),
+    ("necrosis", "healthy", 3, "recall"),
+])
+def test_section6_arm_limits_alert_and_only_block_when_required(
+        v3, arm, prediction, count, metric):
+    # 2/12 difficult false fires pass the old all-healthy check (2/24).
+    # 5/8 necrosis recall is below the floor even though 9/12 pooled passes.
+    paths = [r["filename"] for r in _manifest(v3) if r["arm"] == arm]
+    wrong = dict.fromkeys(paths[:count], prediction)
+    got = _run_section6(v3, wrong=wrong)["ood_benchmark"]
+    assert got["diagnostic_only"] and not got["release_blocking"]
+    assert got["eval_mode"] == "classifier_only"
+    assert len(got["alerts"]) == 1
+    assert f"{arm} {metric}=" in got["alerts"][0]
+    with pytest.raises(RuntimeError, match=f"OOD benchmark gate failed: {arm} {metric}="):
+        _run_section6(v3, require=True, wrong=wrong)
+
+
+def test_section6_legacy_sentinel_missing_negative_arms_is_advisory(built):
+    _, bench = built
+    got = _run_section6(bench)["ood_benchmark"]
+    assert set(got["arm_metrics"]) == {"necrosis"}
+    for arm in b.NEGATIVE_ARMS:
+        assert any(f"arm '{arm}' missing" in alert for alert in got["alerts"])
+    with pytest.raises(RuntimeError, match="missing from the benchmark"):
+        _run_section6(bench, require=True)
+
+
+def test_section6_all_healthy_ceiling_still_catches_plain_plant_fires(v3):
+    plain = [r["filename"] for r in _manifest(v3) if r["class"] == "healthy" and not r["arm"]]
+    wrong = dict.fromkeys(plain[:3], "leaf_spot")
+    got = _run_section6(v3, wrong=wrong)["ood_benchmark"]
+    assert got["healthy_false_fire"] == 0.125
+    assert got["arm_metrics"]["difficult_plant"]["false_fire"] == 0.0
+    assert got["alerts"] == ["healthy false-fire=0.125 > 0.12"]
+    with pytest.raises(RuntimeError, match="healthy false-fire"):
+        _run_section6(v3, require=True, wrong=wrong)
 
 
 def test_section6_scores_a_non_plant_only_benchmark(tmp_path):
@@ -956,3 +1067,50 @@ def test_report_on_a_tool_built_manifest_joins_every_row(v3, tmp_path, capsys):
     assert _stat(result, "healthy", "difficult_plant", "variegated", "false_reject")["b"] == 1.0
     assert _stat(result, "leaf_scorch_underwatering", "unassigned", "pothos", "recall")["n"] == 4
     assert "[unassigned]" in capsys.readouterr().out
+
+
+def test_report_splits_rejections_by_gate_when_preds_carry_reasons(tmp_path, capsys):
+    """An OOD-gate rejection of a non-plant is detection; a blur-gate one is a
+    soft photo. With per-row reasons the report says which gate turned a row away."""
+    preds, manifest = _report_fixture(tmp_path)
+    d = json.loads(preds.read_text())
+    n = len(d["items"])
+    reasons_a: list = [None] * n
+    reasons_b: list = [None] * n
+    pot = [i for i, name in enumerate(d["items"]) if "empty_pot" in name]
+    # Model b on the empty pots: [nap, -1, healthy, scorch].
+    reasons_b[pot[0]] = "not_a_plant"
+    reasons_b[pot[1]] = "image_quality"
+    nap_rows = [i for i, y in enumerate(d["y_true"]) if d["class_names"][y] == "not_a_plant"]
+    for i in nap_rows:
+        reasons_a[i] = "not_a_plant"
+    for i in nap_rows[4:]:
+        reasons_b[i] = "not_a_plant"
+    rose_abstain = next(i for i, name in enumerate(d["items"]) if name == "healthy/rose__3.jpg")
+    reasons_b[rose_abstain] = "ood"
+    d["abstention_reasons_a"], d["abstention_reasons_b"] = reasons_a, reasons_b
+    preds.write_text(json.dumps(d))
+
+    result = b.report(preds, manifest)
+    blur = _stat(result, "not_a_plant", "*", "*", "rejected_by:image_quality")
+    assert (blur["a"], blur["b"], blur["n"]) == (0.0, pytest.approx(1 / 6), 6)
+    head = _stat(result, "not_a_plant", "*", "*", "rejected_by:not_a_plant")
+    assert (head["a"], head["b"]) == (1.0, pytest.approx(3 / 6))
+    ood = _stat(result, "healthy", "*", "*", "rejected_by:ood")
+    assert (ood["a"], ood["b"], ood["n"]) == (0.0, pytest.approx(1 / 8), 8)
+    assert "rejected by image_quality" in capsys.readouterr().out
+
+
+def test_report_without_reasons_says_so_and_keeps_its_numbers(tmp_path, capsys):
+    result = b.report(*_report_fixture(tmp_path))
+    assert not [r for r in result["rows"] if r["stat"].startswith("rejected_by:")]
+    assert "no per-row reasons" in capsys.readouterr().out
+
+
+def test_report_refuses_reasons_misaligned_with_items(tmp_path):
+    preds, manifest = _report_fixture(tmp_path)
+    d = json.loads(preds.read_text())
+    d["abstention_reasons_a"] = [None]
+    preds.write_text(json.dumps(d))
+    with pytest.raises(SystemExit, match="abstention_reasons_a"):
+        b.report(preds, manifest)

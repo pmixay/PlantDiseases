@@ -2,7 +2,7 @@
 
 `server/train_notebook.ipynb` is the only recipe. It fetches the data, trains both
 stages, calibrates, runs the ship gate and writes the bundle. It runs on the user's GPU
-(a rented machine, vast.ai, or a local card), never in an agent session.
+(a rented machine such as vast.ai, Colab or a local card), never in an agent session.
 
 Constants below are orientation. **Read the live value before relying on one:**
 `scripts/nbtool.py grep "NAME"`. Edit with `nbtool.py edit` (exact replacements), then
@@ -12,11 +12,11 @@ Constants below are orientation. **Read the live value before relying on one:**
 
 | § | Cell | What it does | Knobs that matter |
 |---|---|---|---|
-| 1 | 2 | deps (floors only), `MODEL_VERSION`, `SEED`, `TRAIN_MODE`, GPU and machine preflight (worker sizing), clears the files it owns in `models/`, determinism helper, sidecar schema, loaders, credential helpers, Aqua export env + preflight | `TRAIN_MODE`, `MODEL_VERSION`, `SEED`, `CLASS_LOGIT_BIAS`, `INCLUDE_PHYSIOLOGICAL_CLASSES`, `DINOV2_REPO_REF`, `DATA_WORKERS` |
-| 1 | 4 | Kaggle / HF credentials from the environment, hidden prompt as fallback | `PROMPT_FOR_MISSING_TOKENS` |
+| 1 | 2 | deps (floors only), `MODEL_VERSION`, `SEED`, `TRAIN_MODE`, GPU and machine preflight (worker sizing), clears the files it owns in `models/`, determinism helper, sidecar schema, loaders, credential helpers, Aqua export env + preflight | `TRAIN_MODE`, `MODEL_VERSION`, `SEED`, `CLASS_LOGIT_BIAS`, `INCLUDE_PHYSIOLOGICAL_CLASSES`, `DINOV2_REPO_REF`, `DATA_WORKERS`, `CORPUS_SNAPSHOT_MODE`, `CORPUS_SNAPSHOT_DIR`, `SERVED_PASS_WORKERS`, `SERVE_VOTE` |
+| 1 | 4 | Kaggle / HF credentials from the environment, hidden prompt as fallback, skipped for snapshot reads | `PROMPT_FOR_MISSING_TOKENS` |
 | 2 | 6 | every fetcher, supplement routing, dedup, holdout + four ratio splits, hard gates, `source_inventory.json`, next manifest | `REQUIRE_SUPPLEMENT`, `SUPPLEMENT_MIN_ROWS`, `SUPPLEMENT_PREFLIGHT`, `HOLDOUT_PERMILLE`, `THRESH_TRAIN_*`, `STRICT_SOURCE_FLOORS`, `PURGE_KAGGLE_CACHE` |
-| 3 | 8 | leakage audit, `data_manifest.json`, Stage 1 YOLOv8n, DINOv2 linear probe | `TRAIN_DETECTOR_FROM_SCRATCH`, `DETECTOR_HELDOUT_ROOTS`, `DETECTOR_FITNESS_TOL` |
-| 4 | 10 | loss, sampler, augmentation, backbone + LoRA + head, training loop | `USE_REGISTERS`, `TRAIN_AUGMENTATION`, `USE_LORA`, `LORA_*`, `SOURCE_WEIGHTS`, `PRIOR_SOURCE_WEIGHTS`, `BATCH`, `HEAD_EPOCHS` |
+| 3 | 8 | leakage audit, `data_manifest.json`, Stage 1 detector, backbone probe | `DETECTOR_ARCH`, `TRAIN_DETECTOR_FROM_SCRATCH`, `DETECTOR_HELDOUT_ROOTS`, `DETECTOR_FITNESS_TOL` |
+| 4 | 10 | loss, sampler, augmentation, backbone + LoRA + head, training loop | `CROSS_SOURCE_SUPCON_WEIGHT`, `CROP_CONSISTENCY_WEIGHT`, `USE_REGISTERS`, `TRAIN_AUGMENTATION`, `USE_LORA`, `LORA_*`, `SOURCE_WEIGHTS`, `PRIOR_SOURCE_WEIGHTS`, `BATCH`, `HEAD_EPOCHS` |
 | 5 | 12 | combined mode only: distil the MobileNetV3-Small student, export FLOAT32 TFLite, fit its OOD floor | `KD_T`, `KD_ALPHA`, `KD_BETA`, `KD_EPOCHS`, `KD_PATIENCE` |
 | 6 | 14 | ONNX export, INT8 + drift gate, temperature, conformal, OOD, served gate, ship gate, diagnostic, persist, manifests, served pass | `USE_TTA_HFLIP`, `PREFER_FP32`, `WARN_DRIFT`/`FAIL_DRIFT`, `TARGET_PLANT_FPR`, `MIN_DISEASE_F1`, `REQUIRE_OOD_BENCHMARK` |
 | 6b | 15 | pack `models/plantvision_<RUN_ID>.tar` (deploy files at the root, evidence under `analysis/`, `aqua/`) | none |
@@ -24,7 +24,10 @@ Constants below are orientation. **Read the live value before relying on one:**
 `TRAIN_MODE`: `gamma` (ViT-S/14, server bundle only), `combined` (default: gamma
 bundle + distilled aqua TFLite), `frontier` (ViT-B/14 server bundle). The mode names
 the run; `classes.json -> model_family` names the artefact (`gamma` for both gamma and
-combined).
+combined). The server-only modes `siglip2_gamma` (B/32 at 256 px) and
+`siglip2_frontier` (B/16 at 224 px) export gamma and frontier respectively.
+They use pinned timm weights, attention pooling and mean and standard deviation
+of 0.5 per channel throughout training, calibration and serving.
 
 ## What each section guarantees
 
@@ -43,10 +46,33 @@ holdout (sha1 bucket of eval-eligible supplement groups), then `val_realworld` 0
 `(source, plant_id)` groups from a sorted listing. PlantVillage and train-only sources
 are in no split's `allowed_sources`. The supplement is required and fails loud; other
 Kaggle sources fail soft, then the per-source floors catch a silent loss.
+Immediately after applying the PlantDoc caps, §2 drops train images that match
+the test set by SHA-256. It records the count and leaves the test set intact.
+
+With a corpus snapshot, the writer freezes the **end of §2** after the gates.
+It publishes the classification tree (including studio and empty directories),
+detector box index, source inventory and next supplement CSV in one directory
+rename. The manifest binds the recipe, source list, revisions, counters and
+writer run ID. Its corpus digest is SHA-256 of a canonical JSON index keyed by
+relative path, with size and SHA-256 per file and null for directories. A reader
+checks the recipe and every staged file, replaces train and val, restores the
+fetch state and reruns the same class, group, supplement and source checks and
+rights report. Any mismatch stops the run. There is no top-up or fetch fallback.
+§3 still audits leakage and seals the **post-pruning** classification digest.
+Both `data_manifest.json` and `run_manifest.json` carry `corpus_snapshot` with
+`mode`, `digest` and `written_by_run`. The latter two are null in off mode.
+
+Keep `SEED` fixed. It drives Kaggle folder sampling, PlantDoc, PlantVillage,
+MPLD, Open Images and COCO hard-negative draws. Train dedup keeps the first
+sorted match, holdout uses a fixed hash bucket, and the ratio draws use
+seeds 2, 0, 3 and 1 in the order above. Those fixed choices cannot undo a
+change in the source caps.
 
 **§3.** Held-out near-duplicates of train rows are dropped from the held-out side;
 for the holdout the train side is pruned instead, so the holdout never changes. The
-detector trains every run: the bundle ships this run's detector. Photos that the
+default `DETECTOR_ARCH='yolov8n'` trains a fresh detector for every bundle.
+The experimental `dfine_n` stops after dataset preparation for the separate
+`tools/detector_lab/` trial. Photos that the
 classifier holds out in a split scored through the detector go to detector validation.
 
 **§4.** Backbone frozen; LoRA (rank 16, alpha 32, dropout 0.05) on `attn.qkv`,
@@ -56,6 +82,11 @@ classifier holds out in a split scored through the detector go to detector valid
 sampler is on, the class-balanced one is off, and they cannot be combined. Early stop
 on `val_indomain` disease macro-F1. Augmentation keeps serving geometry
 (`Resize(int(IMG * 1.05))` then `RandomCrop(IMG)`): no RandomResizedCrop, no erasing.
+`CROSS_SOURCE_SUPCON_WEIGHT=0.0` keeps the standard objective. A positive
+weight requires LoRA and adds a training-only projection of the head's input
+embedding. The separate `CROP_CONSISTENCY_WEIGHT=0.0` experiment adds a
+second crop view only at positive weight and cannot run with SupCon.
+The run manifest, model card and metrics record the objective.
 
 **§5.** Student trained with soft-target KL (T 3), hard CE and a cosine feature term
 to the teacher's CLS embedding, on a class-balanced sampler. Checkpoint chosen on
@@ -66,8 +97,12 @@ run aborts if the Aqua artefact fails.
 
 **§6.** Everything is fitted on the graph that ships and through the TTA mode that
 ships. Order: export → INT8 → drift gate → temperature → conformal → OOD → served gate
-→ ship gate → diagnostic → persist → manifests → served pass. Details in
-`evaluation.md` and `serving.md`.
+→ ship gate → diagnostic → persist → manifests → served pass.
+§1's `SERVED_PASS_WORKERS=1` keeps the original passes. Set 0 for automatic sizing
+or 2–4 for fixed photo concurrency with batch reuse. `SERVE_VOTE=None` keeps
+single-image calibration and equal voting. The optional `area_weighted_mean`
+rule weights crops by unpadded frame area and refits on the served views.
+See `evaluation.md` and `serving.md`.
 
 ## Making a change
 
@@ -85,10 +120,10 @@ ships. Order: export → INT8 → drift gate → temperature → conformal → O
   `make_*_split` `allowed_sources`) or train-only (add to none). Give it a
   `SOURCE_WEIGHTS` entry and a `REQUIRED_SOURCE_FLOORS` entry. Check it against the
   deny-lists first (`data.md`).
-- **Switch backbone family:** `TRAIN_MODE`, or `USE_REGISTERS`. A backbone outside
-  DINOv2 means a new `hub_id` path in §4 and a licence check (`lab-notes.md`).
-- **Change input resolution:** `FAMILY_CONFIG[mode]['img_size']` in §1, a multiple of
-  the patch size (14). §4, §6 and the bundle read it as `IMG`, the server reads it
+- **Switch backbone family:** `TRAIN_MODE`, or `USE_REGISTERS` for DINOv2. A backbone outside
+  the supported modes needs a loader and a licence check (`lab-notes.md`).
+- **Change input resolution:** `TRAIN_MODES[mode]['img_size']` in §1, a multiple of
+  the mode's patch size (14 for DINOv2, 32 or 16 for SigLIP 2). §4, §6 and the bundle read it as `IMG`, the server reads it
   from `classes.json`, and the student keeps its own `STUDENT_IMG`. Training memory and
   serving latency grow with the token count, about 2.25 times from 224 to 336.
 - **Ablation:** one arm differs in one knob, same seed, same corpus, scored with
@@ -109,8 +144,39 @@ executes the changed block; a string pin is the fallback.
 - **Target machine:** one rented GPU container (vast.ai, a PyTorch image with
   Jupyter): RTX 4090 (24 GB) or RTX 5090 (32 GB), about 32 GB RAM, 100 GB disk, 12 or
   more vCPUs. Nothing in the notebook imports a hosted-notebook SDK.
+- **On a rented GPU box:** `server/tools/remote_train.py` drives the box through its
+  Jupyter server: `setup`, `secrets`, `launch NAME [--edits SPEC]`, `tail`, `wait`,
+  `fetch`. A run is the notebook plus one spec from `server/tools/remote_runs/`
+  (the `nbtool.py edit` format), executed there by papermill in its own directory;
+  the spec and the commit are stored beside the bundle as `edits.json`. TLS is
+  always verified: against `JUPYTER_CA_BUNDLE`, or against the box's own
+  certificate (`JUPYTER_PINNED_CERT`) once its fingerprint was confirmed on the box.
+
+- **One corpus for several runs.** Leave §1's `CORPUS_SNAPSHOT_MODE = 'off'`
+  for the ordinary rebuild. To share, set `CORPUS_SNAPSHOT_DIR` to an unused
+  private absolute path outside run data, model and cache directories. Set
+  `CORPUS_SNAPSHOT_MODE = 'write'` on one production run. Wait for §2 to print
+  the digest, then use `'read'` with that directory in separate working
+  directories. Keep `MODEL_VERSION`, `SEED`, data constants and the whole §2
+  code cell identical. Run the entire cell in IPython or compile it from its
+  own source file so its SHA-256 can be checked. With papermill and ipykernel,
+  §2 can also recover the cell from the current execution request if the
+  compiler cache is empty. A writer refuses an existing
+  destination. Protect the snapshot like the private supplement.
+- Readers hardlink classification files when possible and copy across devices.
+  Treat linked files as immutable. The pruning passes unlink files and the
+  detector gets writable copies. §3 still loads the full PlantDoc photos at
+  the saved HF commit, and §6 runs its separate benchmark download. Check
+  both the shared digest and §3's `classification_sha256` before comparing arms.
+- **Optional download cache.** Set `PLANTVISION_SHARED_CACHE` to a shared
+  directory for COCO archives and extraction, Open Images CSVs and MPLD.
+  The default is each run's `data_v2/`. Concurrent misses may duplicate work.
+  Downloads and extraction publish by atomic rename. This setting alone
+  does not freeze live sources or change the Kaggle and HF library caches.
 - **Needs:** CUDA GPU, `KAGGLE_API_TOKEN` for an account that can read the private
-  supplement (§2 checks this in its first minute), network for iNat, HF, COCO, Zenodo,
+  supplement on fresh builds (§2 checks the manifest before fetching sources).
+  Snapshot reads skip the prompts and §2 needs no network or credentials.
+  A full run needs network for iNat, HF, COCO, Zenodo,
   GitHub and `dl.fbaipublicfiles.com`. Tokens come from the kernel's environment; the
   credentials cell asks with hidden input for a missing one and writes nothing to disk.
   An unattended run (nbconvert, papermill) exports them in the launching shell and sets
