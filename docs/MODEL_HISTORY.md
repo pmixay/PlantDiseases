@@ -571,9 +571,12 @@ the diff of `train_counts` / `source_inventory`.
 - **Frontier at 336 px (#30) against its matched 224 px control (#31), Colab L4,
   12-16:** Same corpus snapshot (`3b8e452b...`, 14,125 train and 2,079
   `val_realworld` rows), seed and code; only `img_size` differs. This fetch is not
-  the one the 13 arms used, so compare their `val_realworld` numbers with #30 and
-  #31 only loosely; the 653 holdout photos are identical. Served holdout, area vote
-  everywhere:
+  the one the 13 arms used, so **do not compare their `val_realworld` or
+  `end_to_end` numbers with #30 and #31**: iNaturalist returns different photos on
+  each fetch and the ratio splits then reshuffle. Measured between `72ace984...`
+  and a 12-17 fetch, 1,015 of about 2,100 `val_realworld` photos are shared and 624
+  had been training photos. The 653 holdout photos are identical. Served holdout,
+  area vote everywhere:
 
   | arm | accuracy (%) | core F1 (%) | disease F1 (%) | scorch recall (%) | healthy precision (%) | healthy false fire (%) |
   |---|---|---|---|---|---|---|
