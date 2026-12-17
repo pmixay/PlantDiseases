@@ -77,6 +77,7 @@ release recipe.
 | 29 | 2026-12-16 07:14 | 2.7.6 gamma-336-area (arm: gamma 336 + `SERVE_VOTE=area_weighted_mean`; `serve_parity_v2_unablated`) | exp. arm (not deployed) | 14154 | 2088 | 0.870 | 0.859 (11) | 0.909 | INT8 | 0.64 | 1.48 | — |
 | 30 | 2026-12-16 16:31 | 2.7.6 frontier-336 (arm: `TRAIN_MODE='frontier'` at 336 px + area vote; `serve_parity_v2_unablated`) | exp. arm (not deployed) | 14125 | 2079 | 0.901 | 0.903 (8) | 0.907 | FP32 | 0.60 | 1.52 | — |
 | 31 | 2026-12-16 17:51 | 2.7.6 frontier-224 (arm: matched 224 px control of #30; `serve_parity_v2_unablated`) | exp. arm (not deployed) | 14125 | 2079 | 0.889 | 0.901 (9) | 0.901 | FP32 | 0.66 | 1.51 | — |
+| 32 | 2026-12-17 16:59 | 2.7.6 combined-336 (default recipe: gamma 336 + area vote, Aqua distilled from it; `serve_parity_v2_unablated`) | release candidate (not deployed) | 14056 | 2132 | 0.867 | 0.892 (9) | 0.895 | INT8 | 0.64 | 1.53 | 0.777 |
 
 ## Per-class recall on `val_realworld` (classifier-only argmax, hflip TTA)
 
@@ -113,6 +114,7 @@ release recipe.
 | 2.7.6 gamma-336-area [unablated] (12-16) | 0.81 | 0.91 | 0.88 | 0.93 | 0.97 | 0.80 | 0.93 | 0.98 | 0.86 |
 | 2.7.6 frontier-336 [unablated] (12-16) | 0.86 | 0.91 | 0.85 | 0.94 | 0.99 | 0.98 | 0.95 | 0.96 | 0.93 |
 | 2.7.6 frontier-224 [unablated] (12-16) | 0.81 | 0.91 | 0.87 | 0.94 | 0.98 | 0.91 | 0.95 | 0.98 | 0.90 |
+| 2.7.6 combined-336 [unablated] (12-17) | 0.80 | 0.92 | 0.82 | 0.91 | 0.99 | 0.85 | 0.91 | 0.94 | 0.91 |
 
 ## Per-class precision on `val_realworld`
 
@@ -149,6 +151,7 @@ release recipe.
 | 2.7.6 gamma-336-area [unablated] (12-16) | 0.86 | 0.95 | 0.74 | 0.88 | 0.99 | 0.74 | 0.95 | 0.95 | 0.88 |
 | 2.7.6 frontier-336 [unablated] (12-16) | 0.91 | 0.97 | 0.84 | 0.92 | 0.99 | 0.72 | 0.97 | 0.96 | 0.86 |
 | 2.7.6 frontier-224 [unablated] (12-16) | 0.91 | 0.96 | 0.82 | 0.91 | 0.99 | 0.72 | 0.95 | 0.96 | 0.85 |
+| 2.7.6 combined-336 [unablated] (12-17) | 0.83 | 0.94 | 0.87 | 0.86 | 0.98 | 0.73 | 0.96 | 0.91 | 0.85 |
 
 ## Eval-slice support on `val_realworld` (rows per class)
 
@@ -185,6 +188,7 @@ release recipe.
 | 2.7.6 gamma-336-area [unablated] (12-16) | 86 | 573 | 117 | 245 | 479 | 65 | 265 | 100 | 158 |
 | 2.7.6 frontier-336 [unablated] (12-16) | 86 | 588 | 117 | 245 | 481 | 65 | 265 | 98 | 134 |
 | 2.7.6 frontier-224 [unablated] (12-16) | 86 | 588 | 117 | 245 | 481 | 65 | 265 | 98 | 134 |
+| 2.7.6 combined-336 [unablated] (12-17) | 86 | 621 | 117 | 245 | 479 | 65 | 265 | 102 | 152 |
 
 ## Training rows per class
 
@@ -221,6 +225,7 @@ release recipe.
 | 2.7.6 gamma-336-area [unablated] (12-16) | 386 | 3741 | 1507 | 2218 | 1840 | 739 | 1032 | 1375 | 1316 |
 | 2.7.6 frontier-336 [unablated] (12-16) | 386 | 3731 | 1508 | 2218 | 1838 | 739 | 1032 | 1390 | 1283 |
 | 2.7.6 frontier-224 [unablated] (12-16) | 386 | 3731 | 1508 | 2218 | 1838 | 739 | 1032 | 1390 | 1283 |
+| 2.7.6 combined-336 [unablated] (12-17) | 386 | 3705 | 1509 | 2218 | 1857 | 739 | 1032 | 1368 | 1242 |
 
 ## Calibration / quantisation / OOD sidecars
 
@@ -257,6 +262,7 @@ release recipe.
 | 2.7.6 gamma-336-area [unablated] (12-16) | 0.000 | False | 0.64 | 0.6 | 0.954 (out-of-sample, n=217) | 1.48 | 0.603 | 2.213 | 0.05 |
 | 2.7.6 frontier-336 [unablated] (12-16) | -0.794 | True | 0.60 | 0.6 | 0.991 (out-of-sample, n=216) | 1.52 | 0.647 | 2.287 | 0.05 |
 | 2.7.6 frontier-224 [unablated] (12-16) | -0.840 | True | 0.66 | 0.6 | 0.986 (out-of-sample, n=216) | 1.51 | 0.660 | 2.107 | 0.05 |
+| 2.7.6 combined-336 [unablated] (12-17) | -0.009 | False | 0.64 | 0.6 | 0.968 (out-of-sample, n=216) | 1.53 | 0.609 | 2.216 | 0.05 |
 
 ## Release notes — what changed, and why the numbers moved
 
@@ -507,7 +513,7 @@ the diff of `train_counts` / `source_inventory`.
   0.655 / 46) differ from this run's (0.841, 0.629 / 49) by a few rows; the
   two evals did not use the same files.
 
-### 2.7.6 (12-15 to 12-16) - v9 experiment batch (13 arms, none deployed)
+### 2.7.6 (12-15 to 12-17) - v9 experiment batch (none deployed)
 
 - **Setup and recipe:** All four 2.7.6 recipe changes (PlantDoc detector
   holdout, sorted ratio splits, LBFGS temperature fit, served-view Aqua KD)
@@ -567,7 +573,7 @@ the diff of `train_counts` / `source_inventory`.
   Every experiment arm is a **single-seed (`SEED=0`) result**; the 224 px
   gamma seed replicates (`gamma`, `gamma-seed1`, `gamma-seed3`, which also
   re-drew ratio splits) span 9.32 pp in served disease F1, and seed replicates
-  of gamma 336 have not run yet.
+  of gamma 336 have not run yet (a second `SEED=0` run is #32, below).
 - **Frontier at 336 px (#30) against its matched 224 px control (#31), Colab L4,
   12-16:** Same corpus snapshot (`3b8e452b...`, 14,125 train and 2,079
   `val_realworld` rows), seed and code; only `img_size` differs. This fetch is not
@@ -597,6 +603,46 @@ the diff of `train_counts` / `source_inventory`.
   Dynamic INT8 collapsed again (-0.794, -0.840) and both ship FP32. One
   single-thread forward takes 2.45 s at 336 px against 1.07 s at 224 px (p50, Colab
   Xeon). `S6_EVAL_PROVIDER='cuda_fp32'` was admitted on both runs.
+- **Release candidate `combined-336` (#32) against production (12-17):** the default
+  recipe, `SEED=0`, corpus `b8930734...`, gamma INT8 and Aqua from one run. Production
+  2.7.5 is scored with its own sealed settings (224 px, equal vote) on the same 653
+  photos; 2.7.2 and later held out 534 of them and the other 119 are marked
+  `first_seen_model_version: never`.
+
+  | served bundle | accuracy (%) | core F1 (%) | disease F1 (%) | scorch recall (%) |
+  |---|---|---|---|---|
+  | production 2.7.5 (#16) | 76.7 | 82.7 | 81.4 | 48.8 |
+  | combined-336 (#32) | 90.0 | 90.6 | 89.8 | 82.6 |
+  | gamma-336-area (#29) | 92.2 | 91.4 | 88.7 | 90.0 |
+
+  #32 minus production, paired photo bootstrap (2,000 draws): accuracy +13.3 pp
+  [+10.0, +16.5], core F1 +7.9 pp [+4.5, +11.4]. 201 of the 653 photos are scorch, so
+  these accuracies are not production rates. #32 minus #29, the same recipe and seed on
+  another corpus fetch: accuracy -2.1 pp [-4.3, -0.2], core F1 -0.8 pp [-3.6, +2.0].
+  Over 224 px (#22), #32 gains +2.1 pp accuracy [+0.0, +4.3] where #29 gained +4.3, so
+  read the 336 px gain as about 3 pp.
+- **Aqua from #32:** whole image, 653 photos, with the app's MaxLogit floor (production's
+  sidecar has none): accuracy 80.7% against 74.7% for production 2.7.5 (+6.0 pp [+2.9,
+  +9.2]), core F1 0.839 against 0.795 (+4.3 pp [+1.3, +7.6]); it abstains on 23 photos.
+  Against `default-r`'s Aqua (224 px teacher): +2.4 pp [-0.3, +5.1], inconclusive.
+- **INT8 for frontier (CPU sweep, 12-17):** plain dynamic INT8 fails because a few
+  channels reach far above the rest. SmoothQuant (alpha 0.5) with per-channel dynamic
+  INT8 on all 48 block projections (`smooth-trunk`) passes the gate rule on `frontier-r`
+  at 224 px (0.8725 against 0.8785, CI [-0.0139, +0.0017]), but fails it on #30 at
+  336 px. Five projections stay 16 to 57x above their median after smoothing
+  (0/fc1, 0/qkv, 0/proj, 8/fc2, 11/fc2, the same five at 224 px); `smooth-mixed` keeps
+  projections above 12x in FP32.
+
+  | #30 at 336 px | disease F1 (2,132 photos) | INT8 - FP32, 95% CI | rule | holdout accuracy | MB | 10 views, 4 threads |
+  |---|---|---|---|---|---|---|
+  | FP32 | 0.9118 | - | reference | 93.3% | 345 | 3.7 s |
+  | dynamic | 0.1372 | [-0.805, -0.744] | fail | - | 88 | - |
+  | `smooth-trunk` | 0.8979 | [-0.0240, -0.0045] | fail | 93.1% | 91 | - |
+  | `smooth-mixed` | 0.9080 | [-0.0105, +0.0019] | pass | 93.3% | 119 | 2.0 s |
+
+  This is a diagnostic, not a gate result: #30's own validation fetch is lost, some of
+  the 2,132 photos may have been its training photos, and `smooth-mixed` was designed
+  after `smooth-trunk` failed on them. A new frontier run must pass section 6 itself.
 - **Recipe code changes (`73f129d5`, `80fd72e7`):** The notebook can now seal
   the serving vote rule into `classes.json` (`server/bundle.py` and
   `server/pipeline.py` read it and keep equal mean for bundles without it).

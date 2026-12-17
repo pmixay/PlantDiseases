@@ -19,7 +19,7 @@ open); data and human-task items are as last recorded. Line counts are approxima
 |---|---|
 | **App** | 1.9 / versionCode 19 on RuStore since 2026-11-22, and it stays the current version for now (no release planned). Later app work waits on the branch for the next release. Free, Plus and Pro are shown, payment stays off (`ProUi.PAYMENTS_OPEN = false`). |
 | **Server** | `main`'s app API and account service have the second-opinion system retired and scan likes, author profiles and scan report/block removed, and following spaces added. For 1.9, which still calls those routes, the reads answer empty (`routes_legacy_app.py`, outside the schema) so its opinion poll stops retrying; the retired writes and profiles answer 404, which 1.9 shows as a failed action. |
-| **Model** | 2.7.5 remains deployed (dataset v8). A 13-arm 2.7.6 experiment batch ran on dataset v9 (none deployed yet; ledger and served holdout table in `MODEL_HISTORY.md`). Best arm: `gamma-336-area` (92.19% accuracy, 91.43% core F1, 90.05% scorch recall, 84.55% healthy precision on the 653-photo v9 holdout, single seed 0). The default notebook recipe is now gamma at 336 px with the area-weighted vote sealed in `classes.json` (frontier gets the area vote at 224 px; section 6 checks Aqua at its own TFLite input size). |
+| **Model** | 2.7.5 remains deployed (dataset v8). A 13-arm 2.7.6 experiment batch ran on dataset v9 (none deployed yet; ledger and served holdout table in `MODEL_HISTORY.md`). Release candidate: `combined-336` (ledger #32, gamma and Aqua in one bundle), 90.0% accuracy on the 653-photo v9 holdout against 76.7% for 2.7.5. The default notebook recipe is gamma at 336 px with the area-weighted vote sealed in `classes.json`; frontier also trains at 336 px with that vote. |
 | **iPhone** | A SwiftUI app in `ios/` (iOS 18 and later, Liquid Glass on iOS 26 and later) whose screens are rebuilt after the Android app's, with its texts, icons and colours read from the Android sources at build time: scanner, result, species page, plant doctor, garden and care, guide, community with posting and the map, Yandex ID and email sign-in, the account screens. CI builds an unsigned `.ipa` and runs demo-mode UI tests on a simulator. It has not run on a physical iPhone and is not on the App Store. Coverage and differences from Android: `../ios/README.md`. |
 | **Accounts backend** | Live on the production VDS under `/id/`; real Yandex flow and deletion verified; email sign-in live (owner, 2026-12-14); privacy policy served at `/privacy.html`; a Telegram alert watches for stuck deletions. No backup job (owner's decision). |
 | **Data** | Supplement v9 is published (Kaggle revision of the same handle, 2026-12-07): 3,910 rows after `filter_supplement`, 214 early-scorch and 118 houseplant `leaf_spot` families agreed by agent review, 77 v8 brown-tip negatives relabelled to scorch, leaf boxes on 419 rows. The 2.7.6 experiment batch (13 arms, none deployed) trained on v9 (14,154 train rows on the s0 snapshot; 653-photo holdout with 0 viral and 3 pests photos). Locked test set T and OOD benchmark v3 are specified, not started. |
@@ -78,12 +78,14 @@ open); data and human-task items are as last recorded. Line counts are approxima
       (Integrations): it totals every completion's cached prompt tokens per feature
       over 7 days and turns degraded after 5 cacheable requests (prompt of 1024+
       tokens) with no hit.
-- [ ] ★ **Deploy the 2.7.6 `gamma-336-area` bundle.** Server code with area-vote
-      support (`server/bundle.py` and `server/pipeline.py` reading the vote rule
-      from `classes.json`, commit `73f129d5`) must be deployed first so the bundle
-      serves with the area-weighted vote instead of falling back to equal mean.
-      Note `gamma-336-area` is `gamma`-only (no Aqua TFLite); when 2.7.5's
-      successor ships, refresh the README status section and
+- [ ] ★ **Deploy the 2.7.6 `combined-336` bundle (ledger #32).** Gamma 336 + area vote
+      and the new Aqua in one verified bundle. On the 653-photo holdout it scores 90.0%
+      against 76.7% for production 2.7.5, and its Aqua 80.7% against 74.7%. Server code
+      with area-vote support (`server/bundle.py` and `server/pipeline.py` reading the
+      vote rule from `classes.json`, commit `73f129d5`) must be deployed first so the
+      bundle serves with the area-weighted vote instead of falling back to equal mean.
+      `gamma-336-area` (#29) scored 92.2% but is `gamma`-only (no Aqua TFLite). When
+      2.7.5's successor ships, refresh the README status section and
       `docs/assets/per-class.svg`.
 
 ---
@@ -130,19 +132,13 @@ with the same vote. Read "Completed in the 2.7.6 batch" and "Settled — do not 
 before proposing a lever.
 
 - [ ] **INT8 that frontier survives.** Plain dynamic INT8 collapses every ViT-B run
-      (drift about 0.8 disease F1), so frontier ships a 345 MB FP32 graph. Screen
-      MLP-only, smoothed and weight-only variants on CPU; the winner must pass the
-      unchanged section 6 drift gate on the full `val_realworld`.
-- [ ] **Seed replicates of gamma 336.** Every 2.7.6 arm on the v9 snapshot is a single
-      `SEED=0` run; run extra seeds of the gamma 336 + area-vote recipe to measure
-      variance on the 653-photo holdout.
-- [ ] **Aqua re-distilled from the 336 teacher.** Now that section 6 checks Aqua at
-      its own TFLite input size (`80fd72e7`), run `combined` at 336 px + area vote and
-      measure the distilled student on the holdout. Baseline, the 2.7.6 default run's
-      Aqua (teacher at 224 px) on the 653 photos, one whole-image pass: accuracy 0.793,
-      core F1 0.815, disease F1 0.729 (0.783 accuracy with the app's MaxLogit floor).
-      A run cut off in section 6 on 12-16 gave a first student: 0.804 against 0.783
-      accuracy with the floor (+2.1 pp, CI -0.6 to 5.1, inconclusive).
+      (drift about 0.8 disease F1), so frontier ships a 345 MB FP32 graph. The CPU sweep
+      found a candidate, `INT8_RECIPE = 'smooth-mixed'` (119 MB, 1.8x faster, no
+      significant loss on 2,132 photos or the holdout). Run
+      `remote_runs/frontier_int8.py`; it must pass the unchanged section 6 drift gate.
+- [ ] **Seed replicates of gamma 336.** Two `SEED=0` runs on different corpus fetches
+      scored 92.2% and 90.0% on the 653-photo holdout (#29, #32). Seeds 1 and 3 measure
+      the rest of the variance.
 
 When 2.7.5's successor ships, refresh the README status section and
 `docs/assets/per-class.svg` (its numbers are hand-copied into `generate_assets.py`).
@@ -309,6 +305,9 @@ holdout comparison in `MODEL_HISTORY.md`):
   0.784 to 0.887 accuracy and 0.762 to 0.852 disease F1 (+9.0 pp, CI 4.3 to 16.7), and
   frontier from 0.877 to 0.931 accuracy and 0.873 to 0.924 disease F1 (+5.1 pp, CI 1.8
   to 10.0) on the 653-photo holdout.
+- **Aqua distilled from the 336 px teacher:** 80.7% on the 653-photo holdout against
+  74.7% for the Aqua in production (+6.0 pp, CI 2.9 to 9.2); it is in the `combined-336`
+  bundle (#32).
 - **Frontier resolution:** 336 px adopted so every server family shares one input
   size. On the holdout it ties the matched 224 px control (0.933 accuracy each).
 - **Backbone and resolution:** 336 px adopted for gamma (`gamma-336-area`: 92.19%

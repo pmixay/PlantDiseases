@@ -2,5 +2,5 @@
 EDITS = [
     (2, "TRAIN_MODE = 'combined'\nTRAIN_MODES = {", "TRAIN_MODE = 'frontier'\nTRAIN_MODES = {"),
     (2, "SERVED_PASS_WORKERS = 1", "SERVED_PASS_WORKERS = 0"),
-    (2, "INT8_RECIPE = 'dynamic'", "INT8_RECIPE = 'smooth-trunk'"),
+    (2, "INT8_RECIPE = 'dynamic'", "INT8_RECIPE = 'smooth-mixed'"),
 ]
