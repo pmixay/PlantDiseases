@@ -20,6 +20,7 @@ no edits and needs no spec: `remote_train.py launch 2.7.6-default`.
 | `int8_per_channel.py` | default run's gamma bundle | §6 `per_channel=True` (lab-notes lever 5) |
 | `frontier.py` | Frontier baseline | DINOv2 ViT-B/14 at 336 px throughout |
 | `frontier_s6gpu.py` | `frontier.py` | Request CUDA for §6 FP32 evaluation after CPU precision selection |
+| `frontier_int8.py` | `frontier.py` | Build the smoothed INT8 candidate (`INT8_RECIPE='smooth-trunk'`); the unchanged drift gate decides |
 | `frontier_224.py` | `frontier.py` | 224 px throughout |
 | `hires_frontier_336.py` | `frontier.py` | 224 px base, then up to three 336 px head + LoRA epochs at 0.1× LR |
 | `siglip2_gamma.py` | default run's gamma bundle | SigLIP 2 ViT-B/32 at 256 px |
