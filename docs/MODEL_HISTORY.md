@@ -78,6 +78,7 @@ release recipe.
 | 30 | 2026-12-16 16:31 | 2.7.6 frontier-336 (arm: `TRAIN_MODE='frontier'` at 336 px + area vote; `serve_parity_v2_unablated`) | exp. arm (not deployed) | 14125 | 2079 | 0.901 | 0.903 (8) | 0.907 | FP32 | 0.60 | 1.52 | — |
 | 31 | 2026-12-16 17:51 | 2.7.6 frontier-224 (arm: matched 224 px control of #30; `serve_parity_v2_unablated`) | exp. arm (not deployed) | 14125 | 2079 | 0.889 | 0.901 (9) | 0.901 | FP32 | 0.66 | 1.51 | — |
 | 32 | 2026-12-17 16:59 | 2.7.6 combined-336 (default recipe: gamma 336 + area vote, Aqua distilled from it; `serve_parity_v2_unablated`) | release candidate (not deployed) | 14056 | 2132 | 0.867 | 0.892 (9) | 0.895 | INT8 | 0.64 | 1.53 | 0.777 |
+| 33 | 2026-12-17 18:47 | 2.7.6 gamma-336-seed1 (arm: default gamma recipe, `SEED=1`; `serve_parity_v2_unablated`) | exp. arm (not deployed) | 14081 | 2142 | 0.833 | 0.892 (5) | 0.877 | INT8 | 0.71 | 1.45 | — |
 
 ## Per-class recall on `val_realworld` (classifier-only argmax, hflip TTA)
 
@@ -115,6 +116,7 @@ release recipe.
 | 2.7.6 frontier-336 [unablated] (12-16) | 0.86 | 0.91 | 0.85 | 0.94 | 0.99 | 0.98 | 0.95 | 0.96 | 0.93 |
 | 2.7.6 frontier-224 [unablated] (12-16) | 0.81 | 0.91 | 0.87 | 0.94 | 0.98 | 0.91 | 0.95 | 0.98 | 0.90 |
 | 2.7.6 combined-336 [unablated] (12-17) | 0.80 | 0.92 | 0.82 | 0.91 | 0.99 | 0.85 | 0.91 | 0.94 | 0.91 |
+| 2.7.6 gamma-336-seed1 [unablated] (12-17) | 0.80 | 0.88 | 0.74 | 0.85 | 0.98 | 0.91 | 0.92 | 0.94 | 0.90 |
 
 ## Per-class precision on `val_realworld`
 
@@ -152,6 +154,7 @@ release recipe.
 | 2.7.6 frontier-336 [unablated] (12-16) | 0.91 | 0.97 | 0.84 | 0.92 | 0.99 | 0.72 | 0.97 | 0.96 | 0.86 |
 | 2.7.6 frontier-224 [unablated] (12-16) | 0.91 | 0.96 | 0.82 | 0.91 | 0.99 | 0.72 | 0.95 | 0.96 | 0.85 |
 | 2.7.6 combined-336 [unablated] (12-17) | 0.83 | 0.94 | 0.87 | 0.86 | 0.98 | 0.73 | 0.96 | 0.91 | 0.85 |
+| 2.7.6 gamma-336-seed1 [unablated] (12-17) | 0.82 | 0.94 | 0.72 | 0.89 | 0.98 | 0.60 | 0.94 | 0.96 | 0.75 |
 
 ## Eval-slice support on `val_realworld` (rows per class)
 
@@ -189,6 +192,7 @@ release recipe.
 | 2.7.6 frontier-336 [unablated] (12-16) | 86 | 588 | 117 | 245 | 481 | 65 | 265 | 98 | 134 |
 | 2.7.6 frontier-224 [unablated] (12-16) | 86 | 588 | 117 | 245 | 481 | 65 | 265 | 98 | 134 |
 | 2.7.6 combined-336 [unablated] (12-17) | 86 | 621 | 117 | 245 | 479 | 65 | 265 | 102 | 152 |
+| 2.7.6 gamma-336-seed1 [unablated] (12-17) | 86 | 633 | 117 | 254 | 482 | 65 | 265 | 98 | 142 |
 
 ## Training rows per class
 
@@ -226,6 +230,7 @@ release recipe.
 | 2.7.6 frontier-336 [unablated] (12-16) | 386 | 3731 | 1508 | 2218 | 1838 | 739 | 1032 | 1390 | 1283 |
 | 2.7.6 frontier-224 [unablated] (12-16) | 386 | 3731 | 1508 | 2218 | 1838 | 739 | 1032 | 1390 | 1283 |
 | 2.7.6 combined-336 [unablated] (12-17) | 386 | 3705 | 1509 | 2218 | 1857 | 739 | 1032 | 1368 | 1242 |
+| 2.7.6 gamma-336-seed1 [unablated] (12-17) | 386 | 3656 | 1509 | 2218 | 1868 | 740 | 1032 | 1388 | 1284 |
 
 ## Calibration / quantisation / OOD sidecars
 
@@ -263,6 +268,7 @@ release recipe.
 | 2.7.6 frontier-336 [unablated] (12-16) | -0.794 | True | 0.60 | 0.6 | 0.991 (out-of-sample, n=216) | 1.52 | 0.647 | 2.287 | 0.05 |
 | 2.7.6 frontier-224 [unablated] (12-16) | -0.840 | True | 0.66 | 0.6 | 0.986 (out-of-sample, n=216) | 1.51 | 0.660 | 2.107 | 0.05 |
 | 2.7.6 combined-336 [unablated] (12-17) | -0.009 | False | 0.64 | 0.6 | 0.968 (out-of-sample, n=216) | 1.53 | 0.609 | 2.216 | 0.05 |
+| 2.7.6 gamma-336-seed1 [unablated] (12-17) | -0.003 | False | 0.71 | 0.6 | 0.953 (out-of-sample, n=213) | 1.45 | 0.605 | 2.141 | 0.05 |
 
 ## Release notes — what changed, and why the numbers moved
 
@@ -572,8 +578,8 @@ the diff of `train_counts` / `source_inventory`.
   singleton family proxies, so CIs cannot account for unidentified bursts).
   Every experiment arm is a **single-seed (`SEED=0`) result**; the 224 px
   gamma seed replicates (`gamma`, `gamma-seed1`, `gamma-seed3`, which also
-  re-drew ratio splits) span 9.32 pp in served disease F1, and seed replicates
-  of gamma 336 have not run yet (a second `SEED=0` run is #32, below).
+  re-drew ratio splits) span 9.32 pp in served disease F1. Gamma 336 has three
+  runs (#29, #32, #33, below).
 - **Frontier at 336 px (#30) against its matched 224 px control (#31), Colab L4,
   12-16:** Same corpus snapshot (`3b8e452b...`, 14,125 train and 2,079
   `val_realworld` rows), seed and code; only `img_size` differs. This fetch is not
@@ -621,6 +627,21 @@ the diff of `train_counts` / `source_inventory`.
   another corpus fetch: accuracy -2.1 pp [-4.3, -0.2], core F1 -0.8 pp [-3.6, +2.0].
   Over 224 px (#22), #32 gains +2.1 pp accuracy [+0.0, +4.3] where #29 gained +4.3, so
   read the 336 px gain as about 3 pp.
+- **How much gamma 336 varies between runs (12-17):** #33 is the default recipe with
+  `SEED=1` on a third corpus fetch. Its INT8 graph passed the drift gate and the bundle
+  passed the ship gate.
+
+  | gamma 336 run | accuracy (%) | core F1 (%) | disease F1 (%) | scorch recall (%) |
+  |---|---|---|---|---|
+  | #29, seed 0 | 92.2 | 91.4 | 88.7 | 90.0 |
+  | #32, seed 0 | 90.0 | 90.6 | 89.8 | 82.6 |
+  | #33, seed 1 | 90.7 | 90.8 | 89.9 | 82.1 |
+  | mean | 91.0 | 90.9 | 89.5 | 84.9 |
+
+  Accuracy spans 2.2 pp and disease F1 1.2 pp, so a single-run difference smaller than
+  that says nothing about a recipe. Scorch recall varies most (82 to 90%). #33 minus
+  production: accuracy +13.9 pp [+10.7, +17.0]. #33 minus #32: +0.6 pp [-1.4, +2.8].
+  #33's lower `val_realworld` F1 (0.833) comes from its own split and is not comparable.
 - **Aqua from #32:** whole image, 653 photos, with the app's MaxLogit floor (production's
   sidecar has none): accuracy 80.7% against 74.7% for production 2.7.5 (+6.0 pp [+2.9,
   +9.2]), core F1 0.839 against 0.795 (+4.3 pp [+1.3, +7.6]); it abstains on 23 photos.

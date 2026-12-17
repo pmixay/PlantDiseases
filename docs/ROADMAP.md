@@ -23,55 +23,24 @@ open); data and human-task items are as last recorded. Line counts are approxima
 | **iPhone** | A SwiftUI app in `ios/` (iOS 18 and later, Liquid Glass on iOS 26 and later) whose screens are rebuilt after the Android app's, with its texts, icons and colours read from the Android sources at build time: scanner, result, species page, plant doctor, garden and care, guide, community with posting and the map, Yandex ID and email sign-in, the account screens. CI builds an unsigned `.ipa` and runs demo-mode UI tests on a simulator. It has not run on a physical iPhone and is not on the App Store. Coverage and differences from Android: `../ios/README.md`. |
 | **Accounts backend** | Live on the production VDS under `/id/`; real Yandex flow and deletion verified; email sign-in live (owner, 2026-12-14); privacy policy served at `/privacy.html`; a Telegram alert watches for stuck deletions. No backup job (owner's decision). |
 | **Data** | Supplement v9 is published (Kaggle revision of the same handle, 2026-12-07): 3,910 rows after `filter_supplement`, 214 early-scorch and 118 houseplant `leaf_spot` families agreed by agent review, 77 v8 brown-tip negatives relabelled to scorch, leaf boxes on 419 rows. The 2.7.6 experiment batch (13 arms, none deployed) trained on v9 (14,154 train rows on the s0 snapshot; 653-photo holdout with 0 viral and 3 pests photos). Locked test set T and OOD benchmark v3 are specified, not started. |
-| **Code / CI** | `main` is at #190. Work since 2026-11-24 is on `claude/likikikpa` (PR #191, open): OpenRouter replaced by an OpenAI-compatible backend (codex-lb), consented error reports enabled in production, the dataset round tool (`server/tools/dataset_round.py`), the in-app Community Rules accepted at sign-in, a prompt-cache check on the staff panel's Status page, the Plus plan and the panel's Subscriptions page, the YooKassa order ledger (merged 2026-12-14, switched off), push delivery through FCM (2026-12-14, off until the host has the key), shared-scan moderation in the staff panel, season defaults that follow the phone's hemisphere, Android UI polish. Deployment is one Docker stack for both services (`deploy/compose.yml`, the only production configuration; the systemd unit, start scripts and `config.example.json` are gone); the host has not moved to it yet (P0). Compatibility code for app and server versions before 1.8 was removed on 2026-12-14: the app's database migrations start at schema 5 and the community store upgrades from the 1.8-era server's shape. The server job gates on ruff, mypy (every server module) and pytest; every app response is checked against the app's own models (`tests/app_contract.py`). |
+| **Code / CI** | `main` is at #190. Work since 2026-11-24 is on `claude/likikikpa` (PR #191, open): OpenRouter replaced by an OpenAI-compatible backend (codex-lb), consented error reports enabled in production, the dataset round tool (`server/tools/dataset_round.py`), the in-app Community Rules accepted at sign-in, a prompt-cache check on the staff panel's Status page, the Plus plan and the panel's Subscriptions page, the YooKassa order ledger (merged 2026-12-14, switched off), push delivery through FCM (2026-12-14, off until the host has the key), shared-scan moderation in the staff panel, season defaults that follow the phone's hemisphere, Android UI polish. Deployment is one Docker stack for both services (`deploy/compose.yml`, the only production configuration; the systemd unit, start scripts and `config.example.json` are gone); the host has run it since 2026-12-14 (cleanup left, P0). Compatibility code for app and server versions before 1.8 was removed on 2026-12-14: the app's database migrations start at schema 5 and the community store upgrades from the 1.8-era server's shape. The server job gates on ruff, mypy (every server module) and pytest; every app response is checked against the app's own models (`tests/app_contract.py`). |
 
 ---
 
 ## P0 — Production
 
-- [ ] ★ **Move the production host to the Docker-only stack.** The repository has
-      one production configuration (`deploy/compose.yml`, guide `deploy/README.md`)
-      and no systemd unit or start script. As last recorded (2026-11-28) the host
-      still ran the app API as `plantdiseases.service` from `/opt/plantdiseases`
-      with `/etc/plantdiseases/config.json`, and the account stack from its own
-      copies under `/opt/pd-account-prod/deploy/`. The stack was built and run from
-      the checkout in a sandbox on 2026-12-14 with a stand-in model, LLM gateway
-      and Firebase key; nothing has been done on the host. One-time steps:
-      1. Clone the repository to `/opt/pd-account-prod/repo`. Compare
-         `/etc/pd-account-prod/account-prod.env` with
-         `deploy/production.env.example`: keep `PROD_PROJECT` and
-         `PROD_VOLUME_PREFIX` (they name the existing database and key volumes),
-         add the app API lines (`PROD_APP_IMAGE`, `PROD_APP_API_PORT`,
-         `PROD_MODELS_DIR`, `PROD_APP_DATA_DIR=/var/lib/plantdiseases`) and delete
-         any blank `FCM_SERVICE_ACCOUNT_FILE=`, `PROD_LLM_BASE_URL=`,
-         `PROD_PLANTNET_KEY_FILE=` or `PROD_GEOIP_DB_PATH=` line: a blank value now
-         means "switched off".
-      2. Go through `/etc/plantdiseases/config.json` once. A value that differs
-         from `deploy/compose.yml` and should stay goes into `compose.yml` in a
-         commit. Not checked against the host: rate limit 25 per second with burst
-         40, the three LLM model ids, the 4 GB memory cap. Move the two key files
-         to `/etc/pd-account-prod/app-secrets/llm.key` and `plantnet.key` (mode
-         0400, owner uid 10001).
-      3. Make codex-lb listen on the edge gateway address (`172.31.250.1:2455`)
-         with API-key auth on, and keep the port closed from outside: a container
-         cannot reach the host's `127.0.0.1`.
-      4. Point `PROD_MODELS_DIR` at the deployed bundle. The on-device model is
-         served from the bundle's `aqua/` directory, no longer from
-         `server/static/aqua`.
-      5. Build both images, then `systemctl disable --now plantdiseases`,
-         `chown -R 10001:10001 /var/lib/plantdiseases`, `up -d` and
-         `deploy/nginx/switch.sh pdis.arbuz.lol`. The state directory is used as it
-         is, nothing is copied; the site answers 502 between the stop and the
-         switch (about a minute).
-      6. Check `/api/health`, a scan, `/api/aqua/manifest`, `/id/ready` and the
-         staff panel's status page (LLM backend, push, GeoIP).
-      7. Going back before the cleanup: `deploy/nginx/rollback.sh`, stop
-         `prod-app-api`, `chown -R plantd:plantd /var/lib/plantdiseases`, start the
-         unit. After a quiet week remove the unit file, `/opt/plantdiseases`,
-         `/etc/plantdiseases`, the `plantd` user and the old copies under
-         `/opt/pd-account-prod/deploy/`, and reinstall the deletion alert
-         (`deploy/README.md` §8.4: it now reads the app queue inside the container).
-- [ ] **Check the prompt cache after that deploy.** On 2026-11-28 codex-lb required
+- [ ] **Clean up after the move to the Docker-only stack.** The host has run
+      `deploy/compose.yml` from `/opt/pd-account-prod/repo` since 2026-12-14. Checked
+      2026-12-17: all containers healthy, the site answers, `plantdiseases.service` is
+      inactive and disabled. After a quiet week:
+      1. Remove the unit file, `/opt/plantdiseases`, `/etc/plantdiseases`, the `plantd`
+         user and the old copies under `/opt/pd-account-prod/deploy/`. Before deleting
+         `/etc/plantdiseases/config.json`, compare it with `deploy/compose.yml` once
+         (rate limit 25 per second with burst 40, the three LLM model ids, the 4 GB
+         memory cap).
+      2. Reinstall the deletion alert (`deploy/README.md` §8.4: it now reads the app
+         queue inside the container).
+- [ ] **Check the prompt cache on the Docker stack.** On 2026-11-28 codex-lb required
       a key and served `gpt-5.6-luna`, doctor output and care-plan polishes were
       counted, and the cache hit ratio stayed 0.0 (16 requests before the 13:47 UTC
       restart, 4 after it). Read the staff panel's Status page, "Prompt cache"
@@ -84,7 +53,7 @@ open); data and human-task items are as last recorded. Line counts are approxima
       with area-vote support (`server/bundle.py` and `server/pipeline.py` reading the
       vote rule from `classes.json`, commit `73f129d5`) must be deployed first so the
       bundle serves with the area-weighted vote instead of falling back to equal mean.
-      `gamma-336-area` (#29) scored 92.2% but is `gamma`-only (no Aqua TFLite). When
+      Three gamma 336 runs (#29, #32, #33) average 91.0%, spread 2.2 pp. When
       2.7.5's successor ships, refresh the README status section and
       `docs/assets/per-class.svg`.
 
@@ -136,9 +105,6 @@ before proposing a lever.
       found a candidate, `INT8_RECIPE = 'smooth-mixed'` (119 MB, 1.8x faster, no
       significant loss on 2,132 photos or the holdout). Run
       `remote_runs/frontier_int8.py`; it must pass the unchanged section 6 drift gate.
-- [ ] **Seed replicates of gamma 336.** Two `SEED=0` runs on different corpus fetches
-      scored 92.2% and 90.0% on the 653-photo holdout (#29, #32). Seeds 1 and 3 measure
-      the rest of the variance.
 
 When 2.7.5's successor ships, refresh the README status section and
 `docs/assets/per-class.svg` (its numbers are hand-copied into `generate_assets.py`).
