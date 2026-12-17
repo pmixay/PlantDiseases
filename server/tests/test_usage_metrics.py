@@ -15,6 +15,7 @@ import json
 import logging
 import sqlite3
 import tarfile
+import threading
 import time
 from datetime import UTC, date, datetime, timedelta
 from pathlib import Path
@@ -477,6 +478,35 @@ def test_analyze_timeout(client, usage_store, monkeypatch, png_bytes):
     monkeypatch.setattr(main, "INFERENCE_TIMEOUT", 0.01)
     assert _analyze(client, png_bytes).status_code == 504
     assert _total("scan", "timeout") == 1
+
+
+def test_flush_during_first_init_does_not_deadlock(usage_store, monkeypatch):
+    """The startup prune creates the table while a request flushes its counts."""
+    monkeypatch.setattr(usage_store, "_write_lock", threading.RLock())
+    flusher = threading.Thread(target=usage_store.flush, daemon=True)
+
+    class HookedPath(type(Path())):
+        def mkdir(self, *args, **kwargs):
+            # Inside the pruner's init_db: let the flush run until it holds the
+            # write lock, or for 0.5 s when init_db already holds it.
+            if flusher.ident is None:
+                flusher.start()
+                deadline = time.monotonic() + 0.5
+                while time.monotonic() < deadline and usage_store._write_lock.acquire(blocking=False):
+                    usage_store._write_lock.release()
+                    time.sleep(0.01)
+            super().mkdir(*args, **kwargs)
+
+    monkeypatch.setattr(
+        usage_store, "USAGE_METRICS_DB_PATH", HookedPath(usage_store.USAGE_METRICS_DB_PATH))
+    usage_store.add([("scan", "ok", 1)])
+    pruner = threading.Thread(target=usage_store.prune_older_than, args=(30,), daemon=True)
+    pruner.start()
+    pruner.join(5)
+    assert flusher.ident is not None
+    flusher.join(5)
+    assert not pruner.is_alive() and not flusher.is_alive()
+    assert _total("scan", "ok") == 1
 
 
 def test_analyze_busy_and_quota(client, usage_store, monkeypatch, png_bytes):

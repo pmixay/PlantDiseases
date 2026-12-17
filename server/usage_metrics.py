@@ -130,7 +130,6 @@ Increment = tuple
 Row = tuple[str, str, str, str, str, int]
 
 _write_lock = threading.RLock()
-_init_lock = threading.Lock()
 _initialised_for: str | None = None
 _pending_lock = threading.Lock()
 _pending: Counter[tuple[str, str, str, str, str]] = Counter()
@@ -153,14 +152,20 @@ def _connect(
 
 
 def init_db() -> None:
-    """Create the table. Keyed by path, so a test that redirects it is seen."""
+    """Create the table. Keyed by path, so a test that redirects it is seen.
+
+    Guarded by the write lock alone: flush() calls this while holding it, so a
+    second lock here could be taken in the opposite order and deadlock.
+    """
     global _initialised_for
     key = str(USAGE_METRICS_DB_PATH)
-    with _init_lock:
+    if _initialised_for == key:
+        return
+    with _write_lock:
         if _initialised_for == key:
             return
         USAGE_METRICS_DB_PATH.parent.mkdir(parents=True, exist_ok=True)
-        with _write_lock, _connect() as connection:
+        with _connect() as connection:
             connection.executescript(_SCHEMA)
             columns = tuple(
                 str(row[1]) for row in connection.execute("PRAGMA table_info(daily_counts)")
