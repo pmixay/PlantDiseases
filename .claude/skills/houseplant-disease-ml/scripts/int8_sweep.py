@@ -34,6 +34,7 @@ RECIPES = (
     "smooth",
     "trunk",
     "smooth-trunk",
+    "smooth-mixed",
     "qdq",
     "weight",
     "packed",

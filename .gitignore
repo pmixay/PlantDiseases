@@ -64,6 +64,7 @@ server/training_images/
 # root (LOG_DIR defaults to a relative path).
 /logs/
 server/**/__pycache__/
+.claude/skills/**/__pycache__/
 server/.pytest_cache/
 .ruff_cache/
 

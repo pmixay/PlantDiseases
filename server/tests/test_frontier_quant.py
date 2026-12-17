@@ -21,7 +21,7 @@ from tools import verify_bundle
 
 ROOT = Path(__file__).resolve().parents[2]
 SCRIPTS = ROOT / ".claude/skills/houseplant-disease-ml/scripts"
-RECIPES = ("dynamic", "mlp", "trunk", "smooth", "smooth-trunk", "weight", "packed", "qdq")
+RECIPES = ("dynamic", "mlp", "trunk", "smooth", "smooth-trunk", "smooth-mixed", "weight", "packed", "qdq")
 
 
 def section(n):
@@ -153,6 +153,9 @@ def test_s6_candidate_and_server(tmp_path, recipe, construction, monkeypatch, ca
         assert ops.count("MatMulNBits") == 48
     elif recipe == "qdq":
         assert ops.count("QuantizeLinear") == 48
+    elif recipe == "smooth-mixed":
+        kept = scope["_quant_details"]["fp32_kept"]
+        assert ops.count("MatMulInteger") == 48 - len(kept) >= 36
     elif recipe in ("mlp", "smooth", "smooth-trunk", "trunk"):
         assert ops.count("MatMulInteger") == (24 if recipe in ("mlp", "smooth") else 48)
     elif recipe == "dynamic":
@@ -169,6 +172,26 @@ def test_s6_candidate_and_server(tmp_path, recipe, construction, monkeypatch, ca
     for result in results:
         assert sum(result["all_probs"].values()) == pytest.approx(1)
         assert np.isfinite(result["embedding"]).all()
+
+
+def test_mixed_keeps_outlier_projection_in_fp32(tmp_path, construction):
+    src, dst = tmp_path / "source.onnx", tmp_path / "int8.onnx"
+    tiny_graph(src)
+    model = onnx.load(src)
+    outlier = "/backbone/blocks.3/mlp/fc2/MatMul"
+    weight = next(w for w in model.graph.initializer if w.name == "/backbone/blocks.3/mlp/fc1/MatMul_w")
+    values = numpy_helper.to_array(weight).copy()
+    values[:, 7] = np.abs(values[:, 7]) * 500  # one hidden channel far above the others
+    weight.CopyFrom(numpy_helper.from_array(values, weight.name))
+    onnx.save(model, src)
+    cal = [(np.abs(np.random.default_rng(i).normal(size=(3, 336, 336))).astype("f"), 0) for i in range(64)]
+    scope = dict(np=np, onnx=onnx, ort=ort, Path=Path, QuantType=QuantType, quantize_dynamic=quantize_dynamic)
+    exec(construction.split("# One construction")[0], scope)
+    details = scope["_frontier_candidate"](src, dst, "smooth-mixed", cal, True)
+    assert outlier in details["fp32_kept"]
+    nodes = {n.name: n.op_type for n in onnx.load(dst).graph.node}
+    assert nodes[outlier] == "MatMul" and outlier + "_quant" not in nodes
+    assert sum(op == "MatMulInteger" for op in nodes.values()) == 48 - len(details["fp32_kept"])
 
 
 def test_recipe_knob_closed_by_default():
