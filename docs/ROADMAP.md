@@ -125,13 +125,14 @@ without data. Specified in `DATASET_LABELING_PLAN.md`.
 
 `MODEL_VERSION = '2.7.6'` (notebook §1; 2.7.5 remains deployed); default mode
 `combined` now trains gamma ViT-S/14 at 336 px with the area-weighted vote sealed in
-`classes.json` (plus distilled Aqua MobileNetV3-Small), and frontier gets the area
-vote at 224 px. Read "Completed in the 2.7.6 batch" and "Settled — do not retry"
+`classes.json` (plus distilled Aqua MobileNetV3-Small), and frontier trains at 336 px
+with the same vote. Read "Completed in the 2.7.6 batch" and "Settled — do not retry"
 before proposing a lever.
 
-- [ ] **Frontier at 336 px** (in progress on Colab). Check whether ViT-B/14 at 336 px
-      with the area vote improves on the 224 px frontier arm (0.931 accuracy, 0.937
-      core F1 with area vote on the 653-photo holdout).
+- [ ] **INT8 that frontier survives.** Plain dynamic INT8 collapses every ViT-B run
+      (drift about 0.8 disease F1), so frontier ships a 345 MB FP32 graph. Screen
+      MLP-only, smoothed and weight-only variants on CPU; the winner must pass the
+      unchanged section 6 drift gate on the full `val_realworld`.
 - [ ] **Seed replicates of gamma 336.** Every 2.7.6 arm on the v9 snapshot is a single
       `SEED=0` run; run extra seeds of the gamma 336 + area-vote recipe to measure
       variance on the 653-photo holdout.
@@ -140,6 +141,8 @@ before proposing a lever.
       measure the distilled student on the holdout. Baseline, the 2.7.6 default run's
       Aqua (teacher at 224 px) on the 653 photos, one whole-image pass: accuracy 0.793,
       core F1 0.815, disease F1 0.729 (0.783 accuracy with the app's MaxLogit floor).
+      A run cut off in section 6 on 12-16 gave a first student: 0.804 against 0.783
+      accuracy with the floor (+2.1 pp, CI -0.6 to 5.1, inconclusive).
 
 When 2.7.5's successor ships, refresh the README status section and
 `docs/assets/per-class.svg` (its numbers are hand-copied into `generate_assets.py`).
@@ -306,6 +309,8 @@ holdout comparison in `MODEL_HISTORY.md`):
   0.784 to 0.887 accuracy and 0.762 to 0.852 disease F1 (+9.0 pp, CI 4.3 to 16.7), and
   frontier from 0.877 to 0.931 accuracy and 0.873 to 0.924 disease F1 (+5.1 pp, CI 1.8
   to 10.0) on the 653-photo holdout.
+- **Frontier resolution:** 336 px adopted so every server family shares one input
+  size. On the holdout it ties the matched 224 px control (0.933 accuracy each).
 - **Backbone and resolution:** 336 px adopted for gamma (`gamma-336-area`: 92.19%
   accuracy, 91.43% core F1 on the 653-photo holdout); SigLIP 2 (`siglip2-gamma`,
   `siglip2-frontier`) did not beat DINOv2, and dynamic INT8 lost 0.435 / 0.430

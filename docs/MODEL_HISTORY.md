@@ -75,6 +75,8 @@ release recipe.
 | 27 | 2026-12-16 05:10 | 2.7.6 crop-aug (arm: `CROP_CONSISTENCY_WEIGHT=0.25`; `serve_parity_v2_unablated`) | exp. arm (not deployed) | 14154 | 2088 | 0.837 | 0.830 (5) | 0.884 | INT8 | 0.72 | 1.52 | — |
 | 28 | 2026-12-16 05:44 | 2.7.6 supcon-w03 (arm: `CROSS_SOURCE_SUPCON_WEIGHT=0.3`; `serve_parity_v2_unablated`) | exp. arm (not deployed) | 14154 | 2088 | 0.837 | 0.838 (3) | 0.854 | INT8 | 0.66 | 1.50 | — |
 | 29 | 2026-12-16 07:14 | 2.7.6 gamma-336-area (arm: gamma 336 + `SERVE_VOTE=area_weighted_mean`; `serve_parity_v2_unablated`) | exp. arm (not deployed) | 14154 | 2088 | 0.870 | 0.859 (11) | 0.909 | INT8 | 0.64 | 1.48 | — |
+| 30 | 2026-12-16 16:31 | 2.7.6 frontier-336 (arm: `TRAIN_MODE='frontier'` at 336 px + area vote; `serve_parity_v2_unablated`) | exp. arm (not deployed) | 14125 | 2079 | 0.901 | 0.903 (8) | 0.907 | FP32 | 0.60 | 1.52 | — |
+| 31 | 2026-12-16 17:51 | 2.7.6 frontier-224 (arm: matched 224 px control of #30; `serve_parity_v2_unablated`) | exp. arm (not deployed) | 14125 | 2079 | 0.889 | 0.901 (9) | 0.901 | FP32 | 0.66 | 1.51 | — |
 
 ## Per-class recall on `val_realworld` (classifier-only argmax, hflip TTA)
 
@@ -109,6 +111,8 @@ release recipe.
 | 2.7.6 crop-aug [unablated] (12-16) | 0.80 | 0.87 | 0.90 | 0.94 | 0.96 | 0.80 | 0.86 | 0.99 | 0.79 |
 | 2.7.6 supcon-w03 [unablated] (12-16) | 0.81 | 0.91 | 0.79 | 0.88 | 0.97 | 0.77 | 0.89 | 0.95 | 0.83 |
 | 2.7.6 gamma-336-area [unablated] (12-16) | 0.81 | 0.91 | 0.88 | 0.93 | 0.97 | 0.80 | 0.93 | 0.98 | 0.86 |
+| 2.7.6 frontier-336 [unablated] (12-16) | 0.86 | 0.91 | 0.85 | 0.94 | 0.99 | 0.98 | 0.95 | 0.96 | 0.93 |
+| 2.7.6 frontier-224 [unablated] (12-16) | 0.81 | 0.91 | 0.87 | 0.94 | 0.98 | 0.91 | 0.95 | 0.98 | 0.90 |
 
 ## Per-class precision on `val_realworld`
 
@@ -143,6 +147,8 @@ release recipe.
 | 2.7.6 crop-aug [unablated] (12-16) | 0.84 | 0.95 | 0.62 | 0.82 | 0.98 | 0.65 | 0.95 | 0.96 | 0.88 |
 | 2.7.6 supcon-w03 [unablated] (12-16) | 0.70 | 0.91 | 0.74 | 0.85 | 0.97 | 0.72 | 0.96 | 0.96 | 0.89 |
 | 2.7.6 gamma-336-area [unablated] (12-16) | 0.86 | 0.95 | 0.74 | 0.88 | 0.99 | 0.74 | 0.95 | 0.95 | 0.88 |
+| 2.7.6 frontier-336 [unablated] (12-16) | 0.91 | 0.97 | 0.84 | 0.92 | 0.99 | 0.72 | 0.97 | 0.96 | 0.86 |
+| 2.7.6 frontier-224 [unablated] (12-16) | 0.91 | 0.96 | 0.82 | 0.91 | 0.99 | 0.72 | 0.95 | 0.96 | 0.85 |
 
 ## Eval-slice support on `val_realworld` (rows per class)
 
@@ -177,6 +183,8 @@ release recipe.
 | 2.7.6 crop-aug [unablated] (12-16) | 86 | 573 | 117 | 245 | 479 | 65 | 265 | 100 | 158 |
 | 2.7.6 supcon-w03 [unablated] (12-16) | 86 | 573 | 117 | 245 | 479 | 65 | 265 | 100 | 158 |
 | 2.7.6 gamma-336-area [unablated] (12-16) | 86 | 573 | 117 | 245 | 479 | 65 | 265 | 100 | 158 |
+| 2.7.6 frontier-336 [unablated] (12-16) | 86 | 588 | 117 | 245 | 481 | 65 | 265 | 98 | 134 |
+| 2.7.6 frontier-224 [unablated] (12-16) | 86 | 588 | 117 | 245 | 481 | 65 | 265 | 98 | 134 |
 
 ## Training rows per class
 
@@ -211,6 +219,8 @@ release recipe.
 | 2.7.6 crop-aug [unablated] (12-16) | 386 | 3741 | 1507 | 2218 | 1840 | 739 | 1032 | 1375 | 1316 |
 | 2.7.6 supcon-w03 [unablated] (12-16) | 386 | 3741 | 1507 | 2218 | 1840 | 739 | 1032 | 1375 | 1316 |
 | 2.7.6 gamma-336-area [unablated] (12-16) | 386 | 3741 | 1507 | 2218 | 1840 | 739 | 1032 | 1375 | 1316 |
+| 2.7.6 frontier-336 [unablated] (12-16) | 386 | 3731 | 1508 | 2218 | 1838 | 739 | 1032 | 1390 | 1283 |
+| 2.7.6 frontier-224 [unablated] (12-16) | 386 | 3731 | 1508 | 2218 | 1838 | 739 | 1032 | 1390 | 1283 |
 
 ## Calibration / quantisation / OOD sidecars
 
@@ -245,6 +255,8 @@ release recipe.
 | 2.7.6 crop-aug [unablated] (12-16) | -0.006 | False | 0.72 | 0.6 | 0.940 (out-of-sample, n=233) | 1.52 | 0.599 | 2.194 | 0.05 |
 | 2.7.6 supcon-w03 [unablated] (12-16) | 0.002 | False | 0.66 | 0.6 | 0.940 (out-of-sample, n=233) | 1.50 | 0.574 | 2.180 | 0.05 |
 | 2.7.6 gamma-336-area [unablated] (12-16) | 0.000 | False | 0.64 | 0.6 | 0.954 (out-of-sample, n=217) | 1.48 | 0.603 | 2.213 | 0.05 |
+| 2.7.6 frontier-336 [unablated] (12-16) | -0.794 | True | 0.60 | 0.6 | 0.991 (out-of-sample, n=216) | 1.52 | 0.647 | 2.287 | 0.05 |
+| 2.7.6 frontier-224 [unablated] (12-16) | -0.840 | True | 0.66 | 0.6 | 0.986 (out-of-sample, n=216) | 1.51 | 0.660 | 2.107 | 0.05 |
 
 ## Release notes — what changed, and why the numbers moved
 
@@ -556,13 +568,39 @@ the diff of `train_counts` / `source_inventory`.
   gamma seed replicates (`gamma`, `gamma-seed1`, `gamma-seed3`, which also
   re-drew ratio splits) span 9.32 pp in served disease F1, and seed replicates
   of gamma 336 have not run yet.
+- **Frontier at 336 px (#30) against its matched 224 px control (#31), Colab L4,
+  12-16:** Same corpus snapshot (`3b8e452b...`, 14,125 train and 2,079
+  `val_realworld` rows), seed and code; only `img_size` differs. This fetch is not
+  the one the 13 arms used, so compare their `val_realworld` numbers with #30 and
+  #31 only loosely; the 653 holdout photos are identical. Served holdout, area vote
+  everywhere:
+
+  | arm | accuracy (%) | core F1 (%) | disease F1 (%) | scorch recall (%) | healthy precision (%) | healthy false fire (%) |
+  |---|---|---|---|---|---|---|
+  | gamma 224 (`vote-area`, #22) | 87.90 | 88.34 | 83.62 | 85.07 | 74.80 | 6.06 |
+  | gamma 336 (`gamma-336-area`, #29) | 92.19 | 91.43 | 88.70 | 90.05 | 84.55 | 5.05 |
+  | frontier 224 (`frontier-r`, #19, vote override) | 93.11 | 93.70 | 92.37 | 89.05 | 83.48 | 2.02 |
+  | frontier 224 control (#31) | 93.26 | 93.27 | 92.01 | 93.53 | 87.74 | 5.05 |
+  | frontier 336 (#30) | 93.26 | 93.74 | 90.62 | 90.55 | 85.09 | 2.02 |
+
+  #30 minus #31, paired photo bootstrap (2,000 draws): accuracy +0.0 pp
+  [-1.8, +1.5], core F1 +0.5 pp [-1.7, +2.6], disease F1 -1.4 pp [-6.2, +1.7].
+  They disagree on 31 photos, 14 right on each side; the disease F1 gap is one
+  extra false `pests` call. So 336 px neither helps nor hurts frontier on the
+  holdout, and it is adopted to keep one input size across families. Gamma gains
+  +4.3 pp accuracy [+2.0, +6.6] from 336 px on the same test, but that interval
+  covers photo sampling only: the three 224 px gamma seeds above span 7 pp in
+  served accuracy (equal vote), so the seed replicates still have to confirm it.
+  Dynamic INT8 collapsed again (-0.794, -0.840) and both ship FP32. One
+  single-thread forward takes 2.45 s at 336 px against 1.07 s at 224 px (p50, Colab
+  Xeon). `S6_EVAL_PROVIDER='cuda_fp32'` was admitted on both runs.
 - **Recipe code changes (`73f129d5`, `80fd72e7`):** The notebook can now seal
   the serving vote rule into `classes.json` (`server/bundle.py` and
   `server/pipeline.py` read it and keep equal mean for bundles without it).
   The default notebook recipe is now gamma at 336 px with the area vote
-  (frontier gets the area vote at 224 px), and section 6 checks Aqua at its
-  own TFLite input size so a 336 px combined run evaluates the 224 px student
-  correctly.
+  (frontier got the area vote at 224 px, and 336 px in `a9b6fcd2`), and section 6
+  checks Aqua at its own TFLite input size so a 336 px combined run evaluates the
+  224 px student correctly.
 
 ## Where the dataset rounds show up
 
