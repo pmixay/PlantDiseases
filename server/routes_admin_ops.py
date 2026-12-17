@@ -946,10 +946,8 @@ async def build_status(m) -> dict:
             ),
         )
 
-    (
-        aqua, community_db, training_db, telemetry_db, usage_db, disk, ready, _gateway,
-        prompt_cache, push,
-    ) = await asyncio.gather(
+    # Any: the probes return different shapes, and an unset account URL yields None.
+    probes: list[Any] = await asyncio.gather(
         _in_thread(None, m.routes_content.aqua_manifest_payload, Path(m.AQUA_STATIC_DIR)),
         store("db_community", "Community database", m.community.COMMUNITY_DB_PATH),
         store("db_training", "Training database", m.training_store.TRAINING_DB_PATH),
@@ -977,6 +975,10 @@ async def build_status(m) -> dict:
         if base_url is not None
         else asyncio.sleep(0, result=None),
     )
+    (
+        aqua, community_db, training_db, telemetry_db, usage_db, disk, ready, _gateway,
+        prompt_cache, push,
+    ) = probes
     accounts = _account_components(base_url, ready, push)
     entitlements = (
         _component(
