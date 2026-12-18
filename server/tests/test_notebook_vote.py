@@ -3,6 +3,7 @@
 import json
 import subprocess
 import sys
+from contextlib import nullcontext
 from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import MagicMock
@@ -121,7 +122,8 @@ def test_calibrated_bundle_serves_declared_vote(setup, tmp_path, monkeypatch, vo
               IMG=224, EVAL_RESIZE_RATIO=1.05, CLASS_LOGIT_BIAS_APPLIED={},
               NORM_MEAN=contract["classifier"]["normalize_mean"],
               NORM_STD=contract["classifier"]["normalize_std"],
-              temp_cal_dl=loader(10), cal_dl=cal_dl, eval_sess=object(),
+              temp_cal_dl=loader(10), cal_dl=cal_dl, eval_sess=object(), int8_shipped=True,
+              _s6_pass=lambda *a, **kw: nullcontext(), _s6_memory=MagicMock(), _s6_end=MagicMock(),
               DETECTOR_DATA_ROOT=det_root, yaml_path=det_root / "data.yaml", read_sidecar=sidecar,
               _ort_session=lambda path: object(), torch=torch, _collect_logits=collect)
     parents = _section(3)
@@ -229,6 +231,7 @@ def test_gate_reuses_only_matched_temperature_outputs(mode):
     dl = SimpleNamespace(dataset=SimpleNamespace(samples=samples, target_transform=[1, 2].__getitem__))
     ns = dict(np=np, PILImage=Image, DETECTOR_OUTPUT_LAYOUT="yolo_cxcywh_v1",
               SERVE_VOTE=AREA, _served_workers=1, _s6_fast=True, TTA_MODE="hflip",
+              _s6_pass=lambda *a, **kw: nullcontext(),
               TRAIN_MODE=mode, log_run=lambda _: None, _served_detector=object(), _served_cls=object(), IMG=336, temp_cal_dl=dl, Path=Path, _ort_session=MagicMock(),
               eval_sess=object(), _srv_tx=None, _det_sess=object(),
               _bn_srv=np.eye(2), OOD_KNN_K=1, NAP_CLASS_IDX=2, _PLANT_LOGIT_COLS=[0, 1])

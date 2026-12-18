@@ -65,7 +65,8 @@ def _run(block, tmp_path, monkeypatch, img, shape):
 
     loaders = {k: loader(k) for k in ("indomain", "realworld", "studio")}
     ns = dict(
-        Path=Path, np=np, log_run=lambda _: None, torch=None, T=_Tx, evaluate=evaluate, IMG=img,
+        _release_host_memory=lambda: 0, _s6_end=lambda step: None,
+        sys=sys, Path=Path, np=np, log_run=lambda _: None, torch=None, T=_Tx, evaluate=evaluate, IMG=img,
         DataLoader=lambda ds, batch_size, shuffle, **kw: SimpleNamespace(
             dataset=ds, batch_size=batch_size, shuffle=shuffle, kw=kw),
         _loader_kwargs=lambda workers: {"num_workers": workers}, EVAL_WORKERS=3,

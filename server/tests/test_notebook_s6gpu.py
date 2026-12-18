@@ -3,6 +3,7 @@ import json
 import subprocess
 import sys
 from concurrent.futures import ThreadPoolExecutor
+from contextlib import nullcontext
 from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import Mock
@@ -59,6 +60,7 @@ def ns(cells):
                TRAIN_MODE="frontier", BACKBONE_LOADER="torch_hub", int8_shipped=False,
                SERVE_VOTE={"rule": "area_weighted_mean", "frame_weight": 1.},
                eval_sess_path="selected", fp32_onnx="selected", torch=Mock(),
+               _s6_pass=lambda *a, **kw: nullcontext(),
                _served_workers=3, DETECTOR_OUTPUT_LAYOUT="yolo_cxcywh_v1",
                _ort_session=Mock(return_value="det"), subprocess=subprocess, json=json,
                ort=SimpleNamespace(__version__="1.32.0"), CLASS_NAMES=["a", "b", "c"], EMBED_DIM=2)

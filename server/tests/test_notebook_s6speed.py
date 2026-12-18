@@ -33,6 +33,7 @@ def ns(cells):
     env = dict(os=os, _precomputed=None, nullcontext=nullcontext, log_run=lambda _: None, MACHINE={"cpu": 32}, SERVE_VOTE=None, np=np, PILImage=Image, TTA_MODE="hflip", USE_TTA_HFLIP=True,
                DETECTOR_OUTPUT_LAYOUT="yolo_cxcywh_v1", _PLANT_LOGIT_COLS=[0, 2])
     exec(setup[setup.index("SERVED_PASS_WORKERS = "):setup.index("IMG_EXTS = ")], env)
+    env.update(_s6_pass=lambda *a, **kw: nullcontext(), _s6_memory=lambda *a: None)
     exec(src[src.index("SERVED_GATE_CROP = {"):src.index("# End served mirror")], env)
     env["SERVED_GATE_DETECTOR"]["img_size"] = 64
     for node in ast.parse(src).body:

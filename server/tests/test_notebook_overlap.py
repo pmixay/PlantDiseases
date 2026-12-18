@@ -8,6 +8,7 @@ import subprocess
 import sys
 import threading
 import time
+from contextlib import contextmanager, nullcontext
 from pathlib import Path
 from types import SimpleNamespace as NS
 from unittest.mock import Mock
@@ -67,8 +68,9 @@ def ns(cells, tmp_path, monkeypatch):
                cuda=NS(get_rng_state_all=lambda: streams[1:],
                        set_rng_state_all=lambda xs: streams.__setitem__(slice(1, None), xs)),
                uint8='uint8', tensor=lambda a, **kw: np.array(a))
-    env = dict(os=os, sys=sys, json=json, time=time, hashlib=hashlib, Path=Path, shutil=shutil, _sh=shutil,
+    env = dict(contextmanager=contextmanager, nullcontext=nullcontext, os=os, sys=sys, json=json, time=time, hashlib=hashlib, Path=Path, shutil=shutil, _sh=shutil,
                subprocess=subprocess, torch=torch, np=np, random=random.Random(9), streams=streams,
+               _s6_pass=lambda *a, **kw: nullcontext(), _s6_memory=Mock(), _s6_end=Mock(),
                log_run=logs.append, logs=logs, calls=calls, _fallback=lambda phase, error: logs.append(
                    dict(phase=phase, reason=str(error))),
                machine_ram_gb=lambda available: 39 if available else None, machine_cpu_count=lambda: 12,
@@ -108,7 +110,7 @@ def ns(cells, tmp_path, monkeypatch):
         raw, fp, _ = env['_teacher_paths'](root)
         Path(raw).touch()
         Path(fp).write_bytes(b'fp')
-        return {}, object()
+        return {}
 
     def quant(fp, dst, **kw):
         calls.append('quant')
