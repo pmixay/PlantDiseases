@@ -35,6 +35,7 @@ class MailMessage:
     to: str = field(repr=False)
     subject: str
     body: str = field(repr=False)
+    html: str | None = field(default=None, repr=False)
 
 
 class Mailer(Protocol):
@@ -65,6 +66,8 @@ class SmtpMailer:
         mail["Message-ID"] = make_msgid(domain=parseaddr(self._sender)[1].rsplit("@", 1)[1])
         mail["Auto-Submitted"] = "auto-generated"
         mail.set_content(message.body)
+        if message.html is not None:
+            mail.add_alternative(message.html, subtype="html")
 
         context = ssl.create_default_context()
         if self._port == _IMPLICIT_TLS_PORT:

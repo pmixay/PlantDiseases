@@ -8,6 +8,8 @@ import smtplib
 import ssl
 import uuid
 from datetime import timedelta
+from email import policy
+from email.parser import BytesParser
 from pathlib import Path
 
 import app.mail as mail_module
@@ -350,18 +352,37 @@ def test_mail_queue_delivers_and_logs_only_the_failure_type(caplog: pytest.LogCa
     assert "private@example.com" not in caplog.text and "123456" not in caplog.text
 
 
-def test_mail_texts_are_bilingual_and_use_plain_punctuation():
-    messages = [
-        code_message(purpose=purpose, to="a@example.com", code="012345", minutes=15)
-        for purpose in ("signup", "reset", "add")
-    ]
-    messages.append(already_registered_message(to="a@example.com"))
-    for message in messages:
-        text = message.subject + message.body
-        assert re.search("[а-яё]", text) and re.search("[a-z]{4}", text)
-        assert not set(text) & {"—", "–", "·"}
-        assert "a@example.com" not in repr(message) and "012345" not in repr(message)
-    assert all(message.body.count("012345") == 2 for message in messages[:3])
+@pytest.mark.parametrize("purpose", ["signup", "reset", "add"])
+def test_code_mail_has_one_copyable_code_per_russian_alternative(fake_smtp, monkeypatch, purpose):
+    sent = []
+    monkeypatch.setattr(fake_smtp, "send_message", lambda self, mail: sent.append(mail.as_bytes()))
+    message = code_message(purpose=purpose, to="a@example.com", code="012345", minutes=17)
+    _smtp(587).send(message)
+
+    mail = BytesParser(policy=policy.default).parsebytes(sent[0])
+    assert mail.get_content_type() == "multipart/alternative"
+    assert [part.get_content_type() for part in mail.iter_parts()] == ["text/plain", "text/html"]
+    assert "012345" not in mail["Subject"]
+    assert "a@example.com" not in repr(message) and "012345" not in repr(message)
+    plain = mail.get_body(("plain",)).get_content()
+    html = mail.get_body(("html",)).get_content()
+    assert not re.search("[a-zA-Z]", (mail["Subject"] + plain).replace("PlantDiseases", ""))
+    assert '<html lang="ru">' in html
+    assert re.search(r"<strong[^>]*>012345</strong>", html)
+    for body in (plain, html):
+        assert body.count("012345") == 1
+        assert "17 мин" in body and "Никому не сообщайте код" in body
+        assert "Your code" not in body
+
+
+def test_registered_notice_has_no_code_in_either_alternative():
+    message = already_registered_message(to="a@example.com")
+    assert "уже зарегистрирована" in message.subject
+    for body in (message.body, message.html):
+        assert "сбросьте" in body
+        assert "already registered" not in body
+        assert re.search(r"[0-9]{6}", body) is None
+        assert "<strong" not in body
 
 
 def test_encrypted_address_is_bound_to_its_fingerprint():

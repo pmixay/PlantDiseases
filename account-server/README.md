@@ -42,14 +42,16 @@ still starts and Yandex is unaffected. Production settings: `deploy/README.md` Â
 | Add email to a Yandex account | `/v1/auth/reauth` with scope `link_email`, then `/v1/auth/email/add` and `/v1/auth/email/add/confirm` from the same session. |
 | Add Yandex to an email account | `/v1/auth/email/reauth` with scope `link_yandex`, then `/v1/auth/yandex/link`. |
 
-- **Passwords** must be 8 to 128 characters long (at most 1024 UTF-8 bytes) and
-  not in the local list of 10,000 common passwords (`app/security/common_passwords.txt`,
+- **New passwords** must contain 8 to 128 Unicode code points (at most 1024 UTF-8 bytes) and
+  must not appear in the local list of 10,000 common passwords (`app/security/common_passwords.txt`,
   compared case-insensitively). Length and common-password checks run before
   per-address rate limits and Argon2id hashing.
 - **Storage.** Accounts are found by a keyed fingerprint of the normalized
   address. The address is also stored encrypted (AES-256-GCM, bound to that
   fingerprint) with a key derived from `ACCOUNT_ENCRYPTION_KEY_FILE`. A deletion
   request erases it at once, before community cleanup finishes.
+- **Mail** uses Russian subjects and a Russian HTML template with a plain-text
+  alternative. Each version displays the six digits together, once.
 - **Codes** work once, expire after 15 minutes and die after five wrong
   guesses. Only a keyed digest is stored; asking again retires the previous one.
 - **Limits.** Code sending (sign-up, password reset and add-email combined) is
