@@ -22,7 +22,7 @@ open); data and human-task items are as last recorded. Line counts are approxima
 | **Model** | 2.7.6 deployed 2026-12-18 (dataset v9; ledger and served holdout table in `MODEL_HISTORY.md`): gamma and Aqua from `combined-336` (ledger #32), 90.0% accuracy on the 653-photo v9 holdout against 76.7% for 2.7.5, and frontier switched on with ledger #35 (336 px, smooth-mixed INT8), 93.7% on that holdout. The default notebook recipe is gamma at 336 px with the area-weighted vote sealed in `classes.json`; frontier also trains at 336 px with that vote. |
 | **iPhone** | A SwiftUI app in `ios/` (iOS 18 and later, Liquid Glass on iOS 26 and later) whose screens are rebuilt after the Android app's, with its texts, icons and colours read from the Android sources at build time: scanner, result, species page, plant doctor, garden and care, guide, community with posting and the map, Yandex ID and email sign-in, the account screens. CI builds an unsigned `.ipa` and runs demo-mode UI tests on a simulator. The owner has tested it on a physical iPhone; it is not on the App Store. Coverage and differences from Android: `../ios/README.md`. |
 | **Accounts backend** | Live on the production VDS under `/id/`; real Yandex flow and deletion verified; email sign-in live (owner, 2026-12-14); privacy policy served at `/privacy.html`; a Telegram alert watches for stuck deletions. No backup job (owner's decision). |
-| **Data** | Supplement v9 is published (Kaggle revision of the same handle, 2026-12-07): 3,910 rows after `filter_supplement`, 214 early-scorch and 118 houseplant `leaf_spot` families agreed by agent review, 77 v8 brown-tip negatives relabelled to scorch, leaf boxes on 419 rows. The 2.7.6 experiment batch (13 arms, none deployed) trained on v9 (14,154 train rows on the s0 snapshot; 653-photo holdout with 0 viral and 3 pests photos). Locked test set T and OOD benchmark v3 are specified, not started. |
+| **Data** | Supplement v9 is published (Kaggle revision of the same handle, 2026-12-07): 3,910 rows after `filter_supplement`, 214 early-scorch and 118 houseplant `leaf_spot` families agreed by agent review, 77 v8 brown-tip negatives relabelled to scorch, leaf boxes on 419 rows. The 2.7.6 experiment batch (13 arms, none deployed) trained on v9 (14,154 train rows on the s0 snapshot; 653-photo holdout with 0 viral and 3 pests photos). OOD benchmark v3 is specified, not started; the locked set of real app photos (formerly T_v1) is planned as an arm of v4. |
 | **Code / CI** | `main` is at #190. Work since 2026-11-24 is on `claude/likikikpa` (PR #191, open): OpenRouter replaced by an OpenAI-compatible backend (codex-lb), consented error reports enabled in production, the dataset round tool (`server/tools/dataset_round.py`), the in-app Community Rules accepted at sign-in, a prompt-cache check on the staff panel's Status page, the Plus plan and the panel's Subscriptions page, the YooKassa order ledger (merged 2026-12-14, switched off), push delivery through FCM (2026-12-14, off until the host has the key), shared-scan moderation in the staff panel, season defaults that follow the phone's hemisphere, Android UI polish. Deployment is one Docker stack for both services (`deploy/compose.yml`, the only production configuration; the systemd unit, start scripts and `config.example.json` are gone); the host has run it since 2026-12-14 (cleanup left, P0). Compatibility code for app and server versions before 1.8 was removed on 2026-12-14: the app's database migrations start at schema 5 and the community store upgrades from the 1.8-era server's shape. The server job gates on ruff, mypy (every server module) and pytest; every app response is checked against the app's own models (`tests/app_contract.py`). |
 
 ---
@@ -51,13 +51,10 @@ open); data and human-task items are as last recorded. Line counts are approxima
 
 ## P1 — Scorch, the model's critical path
 
-Nothing done to the scorch class can be judged without T, and nothing fixes it
-without data. Specified in `DATASET_LABELING_PLAN.md`.
+Scorch is judged on the 653-photo v9 holdout today, a single source mix; OOD
+benchmark v3 adds other species and the non-plant arm. Specified in
+`DATASET_LABELING_PLAN.md`.
 
-- [ ] ★ **Carve T_v1.** Adjudicate the 80 export rows and use `server/tools/plan_locked_set.py`
-      on the reviewed export. Carve T before any export row
-      enters a supplement. It is the only slice fair to the deployed model and a
-      candidate alike.
 - [ ] ★ **OOD benchmark v3**: 8–12 species plus a non-plant arm (the non-plant arm
       needs no plants; do it first). The tool is ready: declare the sources in a
       `--config sources.json` for `tools/build_ood_benchmark.py` (layout, class map,
@@ -170,6 +167,13 @@ before proposing a lever.
 - **Delete `routes_legacy_app.py`** (with `tests/test_legacy_app_routes.py` and
   `tests/fixtures/app_1_9_models.kt`) once few installs still run 1.9, i.e. after the
   next app release: it answers 1.9's retired-feature reads with empty shapes.
+- **OOD benchmark v4: add a real-photo arm from the app** (what was planned as the
+  separate locked test set T_v1, folded in on 2026-12-18). Consented app scans with
+  user feedback, labelled by two people blind to the model and the user, whole plants
+  kept out of every supplement and never trained on; the recipe is the carve rule in
+  `DATASET_LABELING_PLAN.md` ("Locked deployment-representative test set"). It is the
+  only slice that measures what users actually photograph; it grades nothing until
+  each scored class has about 100 plants.
 - Spider-mite split from `pests` (precision already high).
 - More UI languages (server content is already bilingual).
 - Expert-human consultation (ties into 2.8 safety escalation; builds on the forum).
@@ -235,7 +239,7 @@ holdout comparison in `MODEL_HISTORY.md`):
 Each was run as a single knob and measured; re-proposing costs a run. The scorch
 numbers come from the v2 hibiscus arm, a one-species regression alarm that the
 2026-08-23 audit withdrew as evidence. So read every row but the last as "do not
-retry on the same instrument": a lever may be reopened once T or the v9 holdout can
+retry on the same instrument": a lever may be reopened once OOD benchmark v3 or the v9 holdout can
 judge it. Only the temperature row is arithmetic and stays closed.
 Rows marked "(2.7.6 v9)" were judged on the 653-photo v9 holdout or dropped by the
 owner.

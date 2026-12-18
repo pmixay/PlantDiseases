@@ -132,7 +132,7 @@ real photos yet (the holdout has 0 and 3 of them).
 
 | | Work left, by priority |
 |---|---|
-| 🔴 **Critical path** | Carve the locked test set **T_v1** from 80 export rows · build **OOD benchmark v3** (non-plant arm first) |
+| 🔴 **Critical path** | Build **OOD benchmark v3**: 8–12 species and a non-plant arm (non-plant arm first) |
 | 🟠 **Production** | Watch 2.7.6 for a week · clean up after the move to the Docker-only stack |
 | 🟡 **Model checks** | Compiled training on frontier and the overlap speed switches, on Colab |
 | 🔵 **Product** | Switch push delivery on · check the plant health thresholds against real scan histories |

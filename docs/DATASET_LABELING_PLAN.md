@@ -553,6 +553,10 @@ carried over from v2.
 
 ## Locked deployment-representative test set — carve rule
 
+> **2026-12-18:** no longer a separate collection. This set is planned as the
+> real-photo arm of OOD benchmark v4 (`ROADMAP.md`, "Later"); the rule below is
+> that arm's recipe, and every privacy and never-train rule in it still holds.
+
 **Reserve T before any part of an export enters a supplement.** T measures
 performance on consented production crops with feedback. It cannot estimate
 the prevalence of disease across all scans. The 80 rows in the August handoff
