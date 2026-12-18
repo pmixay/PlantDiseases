@@ -116,8 +116,8 @@ writes. Failures print and log a reason and use live images. Random transforms
 still run on every draw. Combined reuses the file through KD if sample order
 matches. The last consumer truncates and closes it before export.
 
-§1 `S4_COMPILE_BLOCKS=False` keeps training eager. Enabling it compiles the
-post-PEFT block forwards with `fallback_random=True` for training steps only.
+§1 `S4_COMPILE_BLOCKS=True` (default since 2026-12-18; `False` keeps training
+eager) compiles the post-PEFT block forwards with `fallback_random=True` for training steps only.
 Evaluation, restoration and export stay eager. On compiler failure, the step
 clears partial gradients, restores RNG state and retries eagerly before AdamW.
 Check the run log for fallbacks. The model card and run manifest record all
@@ -150,10 +150,14 @@ run aborts if the Aqua artefact fails.
 §1 `KD_CACHE_VALIDATION=True` retains ordered CPU batches after the first
 validation (about 0.56 MiB per 224 px FP32 input). A zero-worker DataLoader
 replays them with the same iterator seed draw and short final batch each epoch.
-`KD_TEACHER='original'` uses the frozen §4 teacher. `'merged'` folds LoRA into
-a separate copy, and `'merged_compile'` also compiles that copy's blocks.
-The original remains available for §6. Both merging and training compilation
-can change numerical results and need separate same-seed comparisons.
+`KD_TEACHER='merged_compile'` (default since 2026-12-18) distils from a separate
+merged copy of the frozen §4 teacher with compiled blocks. `'merged'` merges
+without compiling, and `'original'` uses the §4 teacher itself. The original
+remains available for §6. Merging and compilation change results only by float
+rounding: on 2026-12-18 combined-336-fast (both on) matched #32 (both off) on
+the same corpus and seed: holdout accuracy 0.900 vs 0.900, served disease F1
+0.896 vs 0.898, ship gate passed, in 97 instead of 138 minutes. Frontier has
+not had a full compiled run yet: check its holdout against an eager run.
 
 §1 `KD_OVERLAP_DRIFT=False` keeps export after KD. With it enabled for
 combined, §5 deep-copies the restored teacher, merges on the original device,

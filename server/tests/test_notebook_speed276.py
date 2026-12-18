@@ -427,7 +427,7 @@ def test_kd_teacher_copy_and_fallback(cells, execution, mode, monkeypatch):
 
 def test_execution_defaults_and_provenance(cells, photos):
     assert photos["TRAINING_EXECUTION"] == dict(train_rgb_cache=True, kd_cache_validation=True,
-                                                 s4_compile_blocks=False, kd_teacher="original")
+                                                 s4_compile_blocks=True, kd_teacher="merged_compile")
     s6 = cells[2]
     card, manifest = s6[s6.index("model_card = {"):].split("_run_manifest_payload = {")
     for section in (card, manifest):

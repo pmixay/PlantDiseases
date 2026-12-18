@@ -79,6 +79,7 @@ release recipe.
 | 31 | 2026-12-16 17:51 | 2.7.6 frontier-224 (arm: matched 224 px control of #30; `serve_parity_v2_unablated`) | exp. arm (not deployed) | 14125 | 2079 | 0.889 | 0.901 (9) | 0.901 | FP32 | 0.66 | 1.51 | — |
 | 32 | 2026-12-17 16:59 | 2.7.6 combined-336 (default recipe: gamma 336 + area vote, Aqua distilled from it; `serve_parity_v2_unablated`) | release candidate (not deployed) | 14056 | 2132 | 0.867 | 0.892 (9) | 0.895 | INT8 | 0.64 | 1.53 | 0.777 |
 | 33 | 2026-12-17 18:47 | 2.7.6 gamma-336-seed1 (arm: default gamma recipe, `SEED=1`; `serve_parity_v2_unablated`) | exp. arm (not deployed) | 14081 | 2142 | 0.833 | 0.892 (5) | 0.877 | INT8 | 0.71 | 1.45 | — |
+| 34 | 2026-12-18 16:14 | 2.7.6 combined-336-fast (speed check: #32's recipe, seed and corpus with compiled training, merged compiled KD teacher, resized-photo cache and §3 reuse; `serve_parity_v2_unablated`) | exp. arm (not deployed) | 14056 | 2132 | 0.865 | 0.891 (9) | 0.899 | INT8 | 0.64 | 1.53 | 0.785 |
 
 ## Per-class recall on `val_realworld` (classifier-only argmax, hflip TTA)
 
@@ -642,6 +643,30 @@ the diff of `train_counts` / `source_inventory`.
   that says nothing about a recipe. Scorch recall varies most (82 to 90%). #33 minus
   production: accuracy +13.9 pp [+10.7, +17.0]. #33 minus #32: +0.6 pp [-1.4, +2.8].
   #33's lower `val_realworld` F1 (0.833) comes from its own split and is not comparable.
+- **Training speed (12-18):** #34 repeats #32 on the same corpus snapshot and seed with the
+  speed changes of commits c109730b and 897767e7 switched on. It took 97.2 minutes on the
+  Colab L4 instead of 137.7, and matched #32 everywhere it was measured.
+
+  | | #32 (eager) | #34 (speed changes on) |
+  |---|---|---|
+  | §3 detector + probe | 14.0 + probe | 12.8 + 1.0 min, entry published for reuse |
+  | §4, 14 epochs | 31.3 min (132 s/epoch) | 19.5 min (81 s/epoch, loader wait ~1 s) |
+  | §5 Aqua KD, 30 epochs | 33.5 min (65 s/epoch) | ~15 min (29 s/epoch, validation 0.2 s) |
+  | §6 | 51.4 min | ~31 min |
+  | best epoch, in-domain disease F1 | 9, 0.892 | 9, 0.891 |
+  | INT8 drift on `val_realworld` | +0.0092 | +0.0077 |
+  | served holdout: accuracy / disease F1 / core F1 | 0.900 / 0.898 / 0.906 | 0.900 / 0.896 / 0.904 |
+  | Aqua holdout accuracy (paired, #34 − #32) | | −0.15 pp [−2.14, +1.84] |
+
+  Compiled training and the merged compiled KD teacher became the notebook defaults
+  after this run. The frontier rerun `frontier-336-int8b` reused #34's
+  detector and probe through `S3_REUSE_DIR`, skipping about 13 minutes.
+- **Frontier 336 INT8, first attempt (12-18, no bundle):** `frontier-336-int8-colab`
+  (smooth-mixed INT8) passed the drift gate on `val_realworld` (FP32 0.8829, INT8 0.8815,
+  drift +0.0014, CI [−0.0097, +0.0066]), so §6 continued on the CPU. Its kernel was then
+  killed for lack of memory in the embedding pass: one 128-photo INT8 ViT-B batch needs
+  8.3 GiB, and the kernel already held about 38 GB. Commit e510af53 frees memory before
+  §6's CPU passes; `frontier-336-int8b` reruns it.
 - **Aqua from #32:** whole image, 653 photos, with the app's MaxLogit floor (production's
   sidecar has none): accuracy 80.7% against 74.7% for production 2.7.5 (+6.0 pp [+2.9,
   +9.2]), core F1 0.839 against 0.795 (+4.3 pp [+1.3, +7.6]); it abstains on 23 photos.
