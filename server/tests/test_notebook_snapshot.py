@@ -170,7 +170,7 @@ def _evidence(cells, ns):
               _recipe_environment_sha256="", _runtime_environment={}, DINOV2_REPO_REF="",
               _s6_evidence={"effective": "cpu"}, _quant_details={},  # {} = INT8_RECIPE 'dynamic'
               BACKBONE_LOADER="torch_hub", DETECTOR_ARCH="yolov8n",
-              TRAINING_OBJECTIVE={"version": "logit_adjusted_ce_v1"},
+              TRAINING_OBJECTIVE={"version": "logit_adjusted_ce_v1"}, TRAINING_EXECUTION={},
               YOLO_BASE_WEIGHT_IDENTITY={}, TRAIN_AUGMENTATION_PROFILE="", DETERMINISM_AT_TRAINING={},
               DETERMINISM_WARNINGS={})
     exec(_block(s6, "_run_manifest_payload = {", "_bound = {"), ns)

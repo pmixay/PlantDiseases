@@ -66,7 +66,7 @@ def assert_default_step():
     calls = []
     ns.update(model=1, x=2, y=3, supcon_proj=None, microbatch=None,
               objective_step=lambda *args: (calls.append(args) or 42, None))
-    s = section(4).split("for batch in train_dl:", 1)[1]
+    s = section(4).split("def backward(batch, x, y):", 1)[1]
     exec(textwrap.dedent(s[s.index("        if microbatch:"):
                            s.index("        if not torch.isfinite(loss)")]), ns)
     assert calls == [(1, 2, 3)] and ns["loss"] == 42

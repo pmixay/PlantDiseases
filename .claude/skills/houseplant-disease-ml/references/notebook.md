@@ -16,8 +16,8 @@ Constants below are orientation. **Read the live value before relying on one:**
 | 1 | 4 | Kaggle / HF credentials from the environment, hidden prompt as fallback, skipped for snapshot reads | `PROMPT_FOR_MISSING_TOKENS` |
 | 2 | 6 | every fetcher, supplement routing, dedup, holdout + four ratio splits, hard gates, `source_inventory.json`, next manifest | `REQUIRE_SUPPLEMENT`, `SUPPLEMENT_MIN_ROWS`, `SUPPLEMENT_PREFLIGHT`, `HOLDOUT_PERMILLE`, `THRESH_TRAIN_*`, `STRICT_SOURCE_FLOORS`, `PURGE_KAGGLE_CACHE` |
 | 3 | 8 | leakage audit, `data_manifest.json`, Stage 1 detector, backbone probe | `DETECTOR_ARCH`, `TRAIN_DETECTOR_FROM_SCRATCH`, `DETECTOR_HELDOUT_ROOTS`, `DETECTOR_FITNESS_TOL` |
-| 4 | 10 | loss, sampler, augmentation, backbone + LoRA + head, training loop | `CROSS_SOURCE_SUPCON_WEIGHT`, `CROP_CONSISTENCY_WEIGHT`, `USE_REGISTERS`, `TRAIN_AUGMENTATION`, `USE_LORA`, `LORA_*`, `SOURCE_WEIGHTS`, `PRIOR_SOURCE_WEIGHTS`, `BATCH`, `HEAD_EPOCHS` |
-| 5 | 12 | combined mode only: distil the MobileNetV3-Small student, export FLOAT32 TFLite, fit its OOD floor | `KD_T`, `KD_ALPHA`, `KD_BETA`, `KD_EPOCHS`, `KD_PATIENCE` |
+| 4 | 10 | loss, sampler, augmentation, backbone + LoRA + head, training loop | `TRAIN_RGB_CACHE`, `S4_COMPILE_BLOCKS`, `CROSS_SOURCE_SUPCON_WEIGHT`, `CROP_CONSISTENCY_WEIGHT`, `USE_REGISTERS`, `TRAIN_AUGMENTATION`, `USE_LORA`, `LORA_*`, `SOURCE_WEIGHTS`, `PRIOR_SOURCE_WEIGHTS`, `BATCH`, `HEAD_EPOCHS` |
+| 5 | 12 | combined mode only: distil the MobileNetV3-Small student, export FLOAT32 TFLite, fit its OOD floor | `KD_CACHE_VALIDATION`, `KD_TEACHER`, `KD_T`, `KD_ALPHA`, `KD_BETA`, `KD_EPOCHS`, `KD_PATIENCE` |
 | 6 | 14 | ONNX export, INT8 + drift gate, temperature, conformal, OOD, served gate, ship gate, diagnostic, persist, manifests, served pass | `USE_TTA_HFLIP`, `PREFER_FP32`, `WARN_DRIFT`/`FAIL_DRIFT`, `TARGET_PLANT_FPR`, `MIN_DISEASE_F1`, `REQUIRE_OOD_BENCHMARK` |
 | 6b | 15 | pack `models/plantvision_<RUN_ID>.tar` (deploy files at the root, evidence under `analysis/`, `aqua/`) | none |
 
@@ -89,6 +89,21 @@ embedding. The separate `CROP_CONSISTENCY_WEIGHT=0.0` experiment adds a
 second crop view only at positive weight and cannot run with SupCon.
 The run manifest, model card and metrics record the objective.
 
+§1 `TRAIN_RGB_CACHE=True` lets fork workers share the exact PIL RGB output of
+the first resize. Each resolution starts a fresh temporary file in the run
+directory. Allow disk for twice the square RGB footprint per photo on average
+plus 2 GiB free. Workers append actual sizes on demand and publish only complete
+writes. Failures print and log a reason and use live images. Random transforms
+still run on every draw. Combined reuses the file through KD if sample order
+matches. The last consumer truncates and closes it before export.
+
+§1 `S4_COMPILE_BLOCKS=False` keeps training eager. Enabling it compiles the
+post-PEFT block forwards with `fallback_random=True` for training steps only.
+Evaluation, restoration and export stay eager. On compiler failure, the step
+clears partial gradients, restores RNG state and retries eagerly before AdamW.
+Check the run log for fallbacks. The model card and run manifest record all
+four requested §4/§5 execution options under `training_execution`.
+
 For the standard Frontier objective at 336 px, §4 splits each sampled batch
 of 128 into four consecutive microbatches of 32. Each contributes its share of
 the mean loss. Clipping, AdamW and the LR schedule advance once per valid batch.
@@ -112,6 +127,14 @@ all-class macro-F1 of `val_indomain` at the served view. Export is ONNX then onn
 exactly one FLOAT32 TFLite, input `[1,H,W,3]`, parity with the torch student on CPU.
 INT8 collapses this student and FLOAT16 needs a delegate; neither is a fallback. The
 run aborts if the Aqua artefact fails.
+
+§1 `KD_CACHE_VALIDATION=True` retains ordered CPU batches after the first
+validation (about 0.56 MiB per 224 px FP32 input). A zero-worker DataLoader
+replays them with the same iterator seed draw and short final batch each epoch.
+`KD_TEACHER='original'` uses the frozen §4 teacher. `'merged'` folds LoRA into
+a separate copy, and `'merged_compile'` also compiles that copy's blocks.
+The original remains available for §6. Both merging and training compilation
+can change numerical results and need separate same-seed comparisons.
 
 **§6.** Everything is fitted on the graph that ships and through the TTA mode that
 ships. Order: export → INT8 → drift gate → temperature → conformal → OOD → served gate
@@ -215,8 +238,9 @@ executes the changed block; a string pin is the fallback.
   `PROMPT_FOR_MISSING_TOKENS = False`.
 - **GPU fit.** The December CPU memory measurements in the lab notes used
   224 px. Frontier at 336 targets a 22.5 GB L4 or 24 GB RTX 4090 with bf16
-  and four microbatches. Check `frontier_epoch` in the run log for training
-  and validation time and peak allocated and reserved GiB. Validation keeps
+  and four microbatches. Check `frontier_epoch`, `gamma_epoch` or `combined_epoch`
+  in the run log for training and evaluation time, loader wait within training
+  (`loader_wait_s`) and peak allocated and reserved GiB. Validation keeps
   batch 128 without gradients. The detector starts at batch 128 and 640 px.
   Ultralytics may halve its batch on a first-epoch out-of-memory error.
 - **Machine preflight (§1).** In a container `os.cpu_count()` and `psutil` describe the

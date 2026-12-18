@@ -7,9 +7,10 @@ import math
 import runpy
 import subprocess
 import sys
+import time
 from functools import cache
 from types import SimpleNamespace
-from unittest.mock import MagicMock
+from unittest.mock import MagicMock, call
 
 import numpy as np
 import pytest
@@ -29,7 +30,8 @@ def section(number):
 
 def config(cfg=None, **extra):
     ns = dict(IMG=224, BACKBONE_PATCH=14, TRAIN_MODE="gamma", BACKBONE_LOADER="torch_hub",
-              USE_LORA=True, CROP_CONSISTENCY_WEIGHT=0, SUPCON_ON=False, math=math)
+              USE_LORA=True, CROP_CONSISTENCY_WEIGHT=0, SUPCON_ON=False, math=math,
+              S4_COMPILE_BLOCKS=False, FAMILY_CONFIG={}, time=time)
     ns.update(extra)
     exec(_block(section(1), "HIRES_FINETUNE = None", "DATA_WORKERS = "), ns)
     exec(_block(section(4), "def _validate_hires(", "def class_priors_from_imagefolder"), ns)
@@ -116,7 +118,7 @@ def run_stages(ns, scores=(), device="cpu"):
     loader = MagicMock(sampler=object(), generator=object())
     loader.__iter__.return_value = batch
     loaders = MagicMock(return_value=batch)
-    ns.update(model=model, torch=torch, T=tx, train_ds=SimpleNamespace(), train_dl=loader,
+    ns.update(model=model, torch=torch, T=tx, train_ds=MagicMock(), train_dl=loader,
               objective_step=objective, _weakclass_fbeta=lambda *args: 0., step_eval=evaluate,
               SELECT_WEAKCLASS_PRECISION_WEIGHT=0, STUDIO_EVAL_EVERY=5,
               HEAD_PATIENCE=2, HEAD_EPOCHS=30, HEAD_LR=1e-3, LORA_LR=1e-4, _lora_params=[object()],
@@ -131,7 +133,7 @@ def run_stages(ns, scores=(), device="cpu"):
     torch.optim.AdamW.return_value.step.side_effect = step
     torch.cuda.max_memory_allocated.return_value = 7 * 2**30
     torch.cuda.max_memory_reserved.return_value = 9 * 2**30
-    ns["time"] = SimpleNamespace(perf_counter=MagicMock(side_effect=range(9)))
+    ns["time"] = SimpleNamespace(perf_counter=MagicMock(side_effect=range(50)))
     exec(_block(section(4), "def _frontier_microbatch(", "Path('models').mkdir"), ns)
     if ns["HIRES_FINETUNE"] is not None:
         assert loaders.call_args.kwargs["sampler"] is loader.sampler
@@ -151,15 +153,20 @@ def test_off_matches_parity_bytes():
     assert ns["opt"].step.call_count == ns["sched"].step.call_count == 3
 
 
-def test_straight_frontier_tracks_cuda_peaks_and_selection():
-    ns = config(IMG=336, TRAIN_MODE="frontier")
+@pytest.mark.parametrize("mode", ["frontier", "gamma", "combined"])
+def test_tracks_cuda_peaks_and_selection(mode):
+    ns = config(IMG=336, TRAIN_MODE=mode, FAMILY_CONFIG={"distill": mode == "combined"})
     events = json.loads(run_stages(ns, device="cuda"))
-    profiles = [e for e in events if isinstance(e, dict) and e["phase"] == "frontier_epoch"]
+    profiles = [e for e in events if isinstance(e, dict) and e["phase"] == mode + "_epoch"]
     assert profiles == [
-        dict(phase="frontier_epoch", tag=f"head ep{i}", img_size=336, batch=128, microbatch=32,
-             train_s=1, eval_s=1, peak_allocated_gib=7, peak_reserved_gib=9)
+        dict(phase=mode + "_epoch", tag=f"head ep{i}", img_size=336, batch=128,
+             microbatch=32 if mode == "frontier" else 128, loader_wait_s=1,
+             train_s=4, eval_s=1, peak_allocated_gib=7, peak_reserved_gib=9)
         for i in [1, 2, 3]
     ]
+    ns["torch"].compile.assert_not_called()
+    ns["train_ds"].open_cache.assert_called_once()
+    assert ns["train_ds"].close_cache.call_count == int(mode != "combined")
     assert ns["torch"].cuda.reset_peak_memory_stats.call_count == 3
     assert (ns["best_ep"], ns["model"].weight) == (1, 1)
 
@@ -271,6 +278,7 @@ def test_one_update_per_sampler_batch_or_skip_whole_nonfinite_batch(bad):
               opt=opt, sched=sched, train_dl=[(batch, batch)], objective_step=objective, supcon_proj=None)
     exec(_block(section(4), "def _frontier_microbatch(", "def _fit_head("), ns)
     ns["_train_head_epoch"](0)
+    assert batch.to.call_args_list == [call("cpu", non_blocking=True)] * 2
     expected = []
     for start in range(0, 128, 32):
         expected.extend(range(start, start + 32))
