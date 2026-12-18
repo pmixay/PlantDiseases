@@ -19,7 +19,7 @@ open); data and human-task items are as last recorded. Line counts are approxima
 |---|---|
 | **App** | 1.9 / versionCode 19 on RuStore since 2026-11-22, and it stays the current version for now (no release planned). Later app work waits on the branch for the next release. Free, Plus and Pro are shown, payment stays off (`ProUi.PAYMENTS_OPEN = false`). |
 | **Server** | `main`'s app API and account service have the second-opinion system retired and scan likes, author profiles and scan report/block removed, and following spaces added. For 1.9, which still calls those routes, the reads answer empty (`routes_legacy_app.py`, outside the schema) so its opinion poll stops retrying; the retired writes and profiles answer 404, which 1.9 shows as a failed action. |
-| **Model** | 2.7.5 remains deployed (dataset v8). A 13-arm 2.7.6 experiment batch ran on dataset v9 (none deployed yet; ledger and served holdout table in `MODEL_HISTORY.md`). Release candidate: `combined-336` (ledger #32, gamma and Aqua in one bundle), 90.0% accuracy on the 653-photo v9 holdout against 76.7% for 2.7.5. Frontier candidate: ledger #35 (336 px, smooth-mixed INT8), 93.7% on that holdout. The default notebook recipe is gamma at 336 px with the area-weighted vote sealed in `classes.json`; frontier also trains at 336 px with that vote. |
+| **Model** | 2.7.6 deployed 2026-12-18 (dataset v9; ledger and served holdout table in `MODEL_HISTORY.md`): gamma and Aqua from `combined-336` (ledger #32), 90.0% accuracy on the 653-photo v9 holdout against 76.7% for 2.7.5, and frontier switched on with ledger #35 (336 px, smooth-mixed INT8), 93.7% on that holdout. The default notebook recipe is gamma at 336 px with the area-weighted vote sealed in `classes.json`; frontier also trains at 336 px with that vote. |
 | **iPhone** | A SwiftUI app in `ios/` (iOS 18 and later, Liquid Glass on iOS 26 and later) whose screens are rebuilt after the Android app's, with its texts, icons and colours read from the Android sources at build time: scanner, result, species page, plant doctor, garden and care, guide, community with posting and the map, Yandex ID and email sign-in, the account screens. CI builds an unsigned `.ipa` and runs demo-mode UI tests on a simulator. It has not run on a physical iPhone and is not on the App Store. Coverage and differences from Android: `../ios/README.md`. |
 | **Accounts backend** | Live on the production VDS under `/id/`; real Yandex flow and deletion verified; email sign-in live (owner, 2026-12-14); privacy policy served at `/privacy.html`; a Telegram alert watches for stuck deletions. No backup job (owner's decision). |
 | **Data** | Supplement v9 is published (Kaggle revision of the same handle, 2026-12-07): 3,910 rows after `filter_supplement`, 214 early-scorch and 118 houseplant `leaf_spot` families agreed by agent review, 77 v8 brown-tip negatives relabelled to scorch, leaf boxes on 419 rows. The 2.7.6 experiment batch (13 arms, none deployed) trained on v9 (14,154 train rows on the s0 snapshot; 653-photo holdout with 0 viral and 3 pests photos). Locked test set T and OOD benchmark v3 are specified, not started. |
@@ -47,21 +47,14 @@ open); data and human-task items are as last recorded. Line counts are approxima
       (Integrations): it totals every completion's cached prompt tokens per feature
       over 7 days and turns degraded after 5 cacheable requests (prompt of 1024+
       tokens) with no hit.
-- [ ] ★ **Deploy the 2.7.6 `combined-336` bundle (ledger #32).** Gamma 336 + area vote
-      and the new Aqua in one verified bundle. On the 653-photo holdout it scores 90.0%
-      against 76.7% for production 2.7.5, and its Aqua 80.7% against 74.7%. Server code
-      with area-vote support (`server/bundle.py` and `server/pipeline.py` reading the
-      vote rule from `classes.json`, commit `73f129d5`) must be deployed first: the
-      2026-12-14 image's `bundle.py` accepts only `equal_mean_probabilities` and refuses
-      the bundle.
-      Three gamma 336 runs (#29, #32, #33) average 91.0%, spread 2.2 pp. When
-      2.7.5's successor ships, refresh the README status section and
-      `docs/assets/per-class.svg`.
-- [ ] **Deploy frontier: the INT8 bundle of ledger #35.** 93.7% accuracy and 0.954
-      disease F1 on the 653-photo holdout, +3.7 pp over #32 (significant); 136 MB, the
-      smooth-mixed INT8 graph about 1.8x faster on the CPU than FP32. Needs the same
-      server code as #32. Extract it into `frontier/` inside `PROD_MODELS_DIR` and set
-      `PROD_FRONTIER_ENABLED=true` (`deploy/README.md` §4).
+- [ ] **Watch 2.7.6 in production for a week.** Deployed 2026-12-18: gamma and Aqua from
+      `combined-336` (ledger #32), frontier switched on with the INT8 bundle of #35
+      (`PROD_FRONTIER_ENABLED=true`). On the host a 3,072 px photo with four plants took
+      6.4 s on frontier with a 1.26 GB peak; frontier shares the one inference slot with
+      gamma on a 3.8 GB host. The FP32 frontier (#30) is kept on the host for rollback
+      until then. Three gamma 336 runs (#29, #32, #33) average 91.0%, spread 2.2 pp.
+- [ ] **Refresh the README status section and `docs/assets/per-class.svg` for 2.7.6**
+      (the SVG's numbers are hand-copied into `generate_assets.py`).
 
 ---
 
@@ -100,7 +93,7 @@ without data. Specified in `DATASET_LABELING_PLAN.md`.
 
 ## P3 — Model experiments (GPU machine, 2.7.6 follow-ups)
 
-`MODEL_VERSION = '2.7.6'` (notebook §1; 2.7.5 remains deployed); default mode
+`MODEL_VERSION = '2.7.6'` (notebook §1; deployed 2026-12-18); default mode
 `combined` now trains gamma ViT-S/14 at 336 px with the area-weighted vote sealed in
 `classes.json` (plus distilled Aqua MobileNetV3-Small), and frontier trains at 336 px
 with the same vote. Read "Completed in the 2.7.6 batch" and "Settled — do not retry"
@@ -112,9 +105,6 @@ before proposing a lever.
       recipe with them plus `S6_OVERLAP_CUDA_EVAL`, and #34's with `KD_OVERLAP_DRIFT`
       (commit c85de686, off by default, never run on a GPU); compare the holdout and the
       time.
-
-When 2.7.5's successor ships, refresh the README status section and
-`docs/assets/per-class.svg` (its numbers are hand-copied into `generate_assets.py`).
 
 ---
 

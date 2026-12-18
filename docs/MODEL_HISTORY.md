@@ -77,10 +77,10 @@ release recipe.
 | 29 | 2026-12-16 07:14 | 2.7.6 gamma-336-area (arm: gamma 336 + `SERVE_VOTE=area_weighted_mean`; `serve_parity_v2_unablated`) | exp. arm (not deployed) | 14154 | 2088 | 0.870 | 0.859 (11) | 0.909 | INT8 | 0.64 | 1.48 | — |
 | 30 | 2026-12-16 16:31 | 2.7.6 frontier-336 (arm: `TRAIN_MODE='frontier'` at 336 px + area vote; `serve_parity_v2_unablated`) | exp. arm (not deployed) | 14125 | 2079 | 0.901 | 0.903 (8) | 0.907 | FP32 | 0.60 | 1.52 | — |
 | 31 | 2026-12-16 17:51 | 2.7.6 frontier-224 (arm: matched 224 px control of #30; `serve_parity_v2_unablated`) | exp. arm (not deployed) | 14125 | 2079 | 0.889 | 0.901 (9) | 0.901 | FP32 | 0.66 | 1.51 | — |
-| 32 | 2026-12-17 16:59 | 2.7.6 combined-336 (default recipe: gamma 336 + area vote, Aqua distilled from it; `serve_parity_v2_unablated`) | release candidate (not deployed) | 14056 | 2132 | 0.867 | 0.892 (9) | 0.895 | INT8 | 0.64 | 1.53 | 0.777 |
+| 32 | 2026-12-17 16:59 | 2.7.6 combined-336 (default recipe: gamma 336 + area vote, Aqua distilled from it; `serve_parity_v2_unablated`) | `plantvision_2.7.6-combined-s0-20261217T145308Z-7f401845.tar` (deployed 2026-12-18: gamma and Aqua) | 14056 | 2132 | 0.867 | 0.892 (9) | 0.895 | INT8 | 0.64 | 1.53 | 0.777 |
 | 33 | 2026-12-17 18:47 | 2.7.6 gamma-336-seed1 (arm: default gamma recipe, `SEED=1`; `serve_parity_v2_unablated`) | exp. arm (not deployed) | 14081 | 2142 | 0.833 | 0.892 (5) | 0.877 | INT8 | 0.71 | 1.45 | — |
 | 34 | 2026-12-18 16:14 | 2.7.6 combined-336-fast (speed check: #32's recipe, seed and corpus with compiled training, merged compiled KD teacher, resized-photo cache and §3 reuse; `serve_parity_v2_unablated`) | exp. arm (not deployed) | 14056 | 2132 | 0.865 | 0.891 (9) | 0.899 | INT8 | 0.64 | 1.53 | 0.785 |
-| 35 | 2026-12-18 18:54 | 2.7.6 frontier-336-int8b (arm: #30's frontier 336 recipe with `INT8_RECIPE='smooth-mixed'`, the §6 memory fix and §3 reuse; `serve_parity_v2_unablated`) | frontier candidate (not deployed) | 14056 | 2132 | 0.878 | 0.894 (10) | 0.952 | INT8 (smooth-mixed) | 0.68 | 1.44 | — |
+| 35 | 2026-12-18 18:54 | 2.7.6 frontier-336-int8b (arm: #30's frontier 336 recipe with `INT8_RECIPE='smooth-mixed'`, the §6 memory fix and §3 reuse; `serve_parity_v2_unablated`) | `plantvision_2.7.6-frontier-s0-20261218T162551Z-920e988d.tar` (deployed 2026-12-18: frontier) | 14056 | 2132 | 0.878 | 0.894 (10) | 0.952 | INT8 (smooth-mixed) | 0.68 | 1.44 | — |
 
 ## Per-class recall on `val_realworld` (classifier-only argmax, hflip TTA)
 
