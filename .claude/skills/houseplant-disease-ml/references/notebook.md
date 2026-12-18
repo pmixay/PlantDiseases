@@ -17,8 +17,8 @@ Constants below are orientation. **Read the live value before relying on one:**
 | 2 | 6 | every fetcher, supplement routing, dedup, holdout + four ratio splits, hard gates, `source_inventory.json`, next manifest | `REQUIRE_SUPPLEMENT`, `SUPPLEMENT_MIN_ROWS`, `SUPPLEMENT_PREFLIGHT`, `HOLDOUT_PERMILLE`, `THRESH_TRAIN_*`, `STRICT_SOURCE_FLOORS`, `PURGE_KAGGLE_CACHE` |
 | 3 | 8 | leakage audit, `data_manifest.json`, Stage 1 detector, backbone probe | §1 `S3_REUSE_DIR`, `DETECTOR_ARCH`, `TRAIN_DETECTOR_FROM_SCRATCH`, `DETECTOR_HELDOUT_ROOTS`, `DETECTOR_FITNESS_TOL` |
 | 4 | 10 | loss, sampler, augmentation, backbone + LoRA + head, training loop | `TRAIN_RGB_CACHE`, `S4_COMPILE_BLOCKS`, `CROSS_SOURCE_SUPCON_WEIGHT`, `CROP_CONSISTENCY_WEIGHT`, `USE_REGISTERS`, `TRAIN_AUGMENTATION`, `USE_LORA`, `LORA_*`, `SOURCE_WEIGHTS`, `PRIOR_SOURCE_WEIGHTS`, `BATCH`, `HEAD_EPOCHS` |
-| 5 | 12 | combined mode only: distil the MobileNetV3-Small student, export FLOAT32 TFLite, fit its OOD floor | `KD_CACHE_VALIDATION`, `KD_TEACHER`, `KD_T`, `KD_ALPHA`, `KD_BETA`, `KD_EPOCHS`, `KD_PATIENCE` |
-| 6 | 14 | ONNX export, INT8 + drift gate, temperature, conformal, OOD, served gate, ship gate, diagnostic, persist, manifests, served pass | `USE_TTA_HFLIP`, `PREFER_FP32`, `WARN_DRIFT`/`FAIL_DRIFT`, `TARGET_PLANT_FPR`, `MIN_DISEASE_F1`, `REQUIRE_OOD_BENCHMARK` |
+| 5 | 12 | shared teacher export helper, combined distillation, FLOAT32 TFLite and Aqua OOD floor | §1 `KD_OVERLAP_DRIFT`, `KD_CACHE_VALIDATION`, `KD_TEACHER`, `KD_T`, `KD_ALPHA`, `KD_BETA`, `KD_EPOCHS`, `KD_PATIENCE` |
+| 6 | 14 | ONNX export, INT8 + drift gate, temperature, conformal, OOD, served gate, ship gate, diagnostic, persist, manifests, served pass | §1 `S6_OVERLAP_CUDA_EVAL`, `USE_TTA_HFLIP`, `PREFER_FP32`, `WARN_DRIFT`/`FAIL_DRIFT`, `TARGET_PLANT_FPR`, `MIN_DISEASE_F1`, `REQUIRE_OOD_BENCHMARK` |
 | 6b | 15 | pack `models/plantvision_<RUN_ID>.tar` (deploy files at the root, evidence under `analysis/`, `aqua/`) | none |
 
 `TRAIN_MODE`: `gamma` (ViT-S/14 at 336 px, server bundle only), `combined` (default:
@@ -155,12 +155,43 @@ a separate copy, and `'merged_compile'` also compiles that copy's blocks.
 The original remains available for §6. Both merging and training compilation
 can change numerical results and need separate same-seed comparisons.
 
+§1 `KD_OVERLAP_DRIFT=False` keeps export after KD. With it enabled for
+combined, §5 deep-copies the restored teacher, merges on the original device,
+then builds both graphs privately and restores Python, NumPy and torch CPU
+and CUDA RNG states before student initialization. A fresh CPU process runs
+the two drift passes with the original dataset, ordered batches and collator.
+Its CPU affinity reserves eight CPUs for loaders and one for the main process,
+with at most three CPUs for drift. ORT session options stay unchanged.
+
+Admission checks MemAvailable and cgroup headroom before export and launch.
+Allow 37 GiB available for a conservative 27 GiB drift budget, 4 GiB each
+for queued pairs and pinned copies, and 2 GiB extra. Check for 5 GiB free
+in `/dev/shm` too. §5 kills and reaps unfinished work. §6 verifies SHA-256
+of both graphs, the ordered image bytes, labels and batches, the recipe
+including teacher identity, and the result file. Reuse lasts for one §6
+execution. Any miss runs the usual export and CPU drift.
+
 **§6.** Everything is fitted on the graph that ships and through the TTA mode that
 ships. Order: export → INT8 → drift gate → temperature → conformal → OOD → served gate
 → ship gate → diagnostic → persist → manifests → served pass.
-§1 defaults to `S6_EVAL_PROVIDER='cpu'`. The optional `'cuda_fp32'` uses a
-separate GPU interpreter only after CPU precision selection and seeded
-bulk and served parity checks. See `server/tools/remote_runs/README.md`.
+§1 defaults to `S6_EVAL_PROVIDER='cpu'`. The optional `'cuda_fp32'` normally
+starts a separate GPU interpreter after CPU precision selection and requires
+seeded bulk and served parity checks. See `server/tools/remote_runs/README.md`.
+With §1 `S6_OVERLAP_CUDA_EVAL=True` (default off), Frontier with a declared
+vote runs those same checks first. While CPU drift runs, the admitted worker
+collects raw temperature, conformal and audit rows, both embedding splits
+and final indomain, studio and holdout batches. Only an FP32 winner uses
+them. A failed trial or INT8 winner discards the cache and follows ordinary
+provider selection. Fitting, gates and the post-ship diagnostic stay in order.
+
+Both experiments record requested and effective use, fallback reason and
+overlap seconds under `overlaps` in the model card and run manifest.
+Check `kd_overlap_drift` and `s6_overlap_cuda_eval` phases with suffixes
+`_start`, `_end` and `_fallback` in the run log. `kd_overlap_drift_usage`
+samples CPU seconds and RSS for the main and child processes. Compare
+same-seed outputs, gate decisions and total wall time on the same host.
+Overlapping seconds alone cannot establish a speedup.
+
 Declared votes always reuse the selected CPU drift batches and keep
 served temperature outputs in RAM for the gate subset. The gate recomputes
 member probabilities at the fitted temperature and uses the same weighted

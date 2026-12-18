@@ -172,7 +172,7 @@ def _evidence(cells, ns):
               BACKBONE_LOADER="torch_hub", DETECTOR_ARCH="yolov8n",
               TRAINING_OBJECTIVE={"version": "logit_adjusted_ce_v1"}, TRAINING_EXECUTION={},
               YOLO_BASE_WEIGHT_IDENTITY={}, TRAIN_AUGMENTATION_PROFILE="", DETERMINISM_AT_TRAINING={},
-              DETERMINISM_WARNINGS={}, S3_RECORD={"origin": "trained"})
+              DETERMINISM_WARNINGS={}, _overlaps={}, S3_RECORD={"origin": "trained"})
     exec(_block(s6, "_run_manifest_payload = {", "_bound = {"), ns)
     for name in ("run", "data"):
         manifest = json.loads(Path(f"models/{name}_manifest.json").read_text())
@@ -434,9 +434,10 @@ def test_merged_defaults_match_integrated_base(cells, tmp_path, monkeypatch):
     assert ns["SERVE_VOTE"] == {"rule": "area_weighted_mean", "frame_weight": 1.0}
     ns["SERVE_VOTE"] = None
     exec(_block(setup, "SERVED_PASS_WORKERS = ", "IMG_EXTS = "), ns)
-    exec(_block(src, "_served_workers = ", "if _s6_fast:"), ns)
+    exec(_block(src, "_served_workers = ", "_trial = {}"), ns)
     ns.update(np=np, PILImage=Image, DETECTOR_OUTPUT_LAYOUT="yolo_cxcywh_v1")
-    exec(_block(src, "SERVED_GATE_CROP = {", "# ── Temperature scaling"), ns)
+    exec(_block(src, "SERVED_GATE_CROP = {", "# End served mirror"), ns)
+    exec(_block(src, "_vote_fields = {}", "# ── Temperature scaling"), ns)
     assert ns["SERVE_VOTE"] is None and ns["_vote_fields"] == {}
     assert ns["SERVED_CONTEXT_MARGIN"] == 0 and "context_margin" not in ns["SERVED_GATE_CROP"]
     assert ns["_served_workers"] == 1 and not ns["_s6_fast"]

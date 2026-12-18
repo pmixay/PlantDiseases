@@ -220,11 +220,12 @@ def test_class_logit_bias_folds_before_calibration():
     prediction sets claiming a coverage guarantee they no longer have. It must
     land in the head's bias vector before the export, so everything downstream
     is fitted on the biased logits."""
-    c14 = next(s for s in _cells().values() if "CLASS_LOGIT_BIAS_APPLIED" in s)
-    fold = c14.index("CLASS_LOGIT_BIAS_APPLIED = {}")
-    assert fold < c14.index("torch.onnx.export(")
-    assert fold < c14.index("eval_sess = ")          # temperature + conformal read this
-    assert c14.count("_final.bias[CLASS_NAMES.index(_cname)] +=") == 1
+    cells = _cells()
+    shared, c14 = cells[12], cells[14]
+    fold = shared.index("CLASS_LOGIT_BIAS_APPLIED = {}")
+    assert fold < shared.index("torch.onnx.export(")
+    assert c14.index("_export_teacher(") < c14.index("eval_sess = ")          # temperature + conformal read this
+    assert shared.count("_final.bias[CLASS_NAMES.index(_cname)] +=") == 1
     # classes.json must record it as provenance, never as an instruction to
     # re-apply at serving time (that would double the shift).
     assert "Recorded for traceability only" in c14

@@ -130,8 +130,9 @@ def test_calibrated_bundle_serves_declared_vote(setup, tmp_path, monkeypatch, vo
     ns.update(S6_SERVED_BACKEND="default", S6_EVAL_PROVIDER=setup["S6_EVAL_PROVIDER"], log_run=lambda _: None,
               SERVED_PASS_WORKERS=workers, _served_worker_count=setup["_served_worker_count"],
               _s6_loader=MagicMock(side_effect=lambda dl: dl))
-    exec(src[src.index("_served_workers = "):src.index("if _s6_fast:")], ns)
-    exec(src[src.index("SERVED_GATE_CROP ="):src.index("_vote_fields = {}")], ns)
+    exec(src[src.index("_served_workers = "):src.index("_trial = {}")], ns)
+    exec(src[src.index("SERVED_GATE_CROP ="):src.index("def _cuda_passes(")], ns)
+    ns["_accepted"] = None
     ns.update(_served_load=lambda _: img, _served_detect=lambda *_: ([box], .8),
               _served_classify=lambda *_: (logits, None))
     exec(src[src.index("_vote_fields = {}"):src.index("# ── MaxLogit OOD floor")], ns)

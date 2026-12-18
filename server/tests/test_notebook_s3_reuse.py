@@ -216,7 +216,7 @@ def test_same_inputs_replay_and_bind_to_consumer(worker, cells, capsys):
     assert "'section3': S3_RECORD," in block(cells[14], "model_card = {", "\n}")
     ns = consumer.ns
     ns["DATA_MANIFEST"]["corpus_snapshot"] = {"mode": "read"}
-    ns.update(_quant_details={}, _s6_evidence={}, RUN_STARTED_AT="", MODEL_VERSION="test",
+    ns.update(_quant_details={}, _s6_evidence={}, _overlaps={}, RUN_STARTED_AT="", MODEL_VERSION="test",
               TRAIN_MODE="gamma", _EXPORT_FAMILY="gamma", PACKAGE_RESOLUTION_POLICY="",
               _recipe_environment_sha256="", _runtime_environment={}, _KAGGLE_RESOLVED_REVISIONS={},
               TRAIN_AUGMENTATION_PROFILE="", TRAINING_EXECUTION={}, TRAINING_OBJECTIVE={},

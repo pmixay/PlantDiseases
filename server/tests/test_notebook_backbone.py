@@ -252,5 +252,7 @@ def test_bundle_writes_the_mode_normalisation_and_backbone_source():
     assert "**({'backbone_weights': BACKBONE_SOURCE} if BACKBONE_LOADER == 'timm' else {})" in src
     # The OOD bank and the head read the same vector: the exported second output
     # is exactly what the backbone returns.
+    assert "_export_teacher(model," in src
+    src = _section(5)
     assert "feats = self.clf.backbone(x)" in src
     assert "return self.clf.head(feats), feats" in src

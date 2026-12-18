@@ -64,7 +64,7 @@ def ns(cells):
                ort=SimpleNamespace(__version__="1.32.0"), CLASS_NAMES=["a", "b", "c"], EMBED_DIM=2)
     exec(setup[setup.index("SERVED_PASS_WORKERS = "):setup.index("IMG_EXTS = ")], env)
     exec(src[src.index("def _ort_forward("):src.index("disease_idx = ")], env)
-    exec(src[src.index("SERVED_GATE_CROP = {"):src.index("eval_sess, _s6_evidence = ")], env)
+    exec(src[src.index("SERVED_GATE_CROP = {"):src.index("def _cuda_passes(")], env)
     env.update(temp_cal_dl=SimpleNamespace(dataset=_Dataset(), batch_size=32,
                collate_fn=lambda rows: (SimpleNamespace(numpy=lambda: np.stack(rows)), None)),
                _served_load=lambda i: Image.new("RGB", (96, 96), (i, 80, 90)),
@@ -92,7 +92,7 @@ def test_default_and_precision_barriers(ns, cells):
     assert src.index("_ship_fp32 = ") < src.index("eval_sess, _s6_evidence = ") < src.index("_gate_cache = None")
     assert "_s6_evidence" in src[src.index("model_card = {"):src.index("model_card['ood_benchmark']")]
     ns["_served_worker_count"] = lambda _: 1
-    exec(src[src.index("_served_workers = "):src.index("if _s6_fast:")], ns)
+    exec(src[src.index("_served_workers = "):src.index("_trial = {}")], ns)
     assert ns["_s6_fast"] and ns["_served_workers"] == 1
 
 

@@ -6,6 +6,7 @@ import os
 import subprocess
 import sys
 import threading
+from contextlib import nullcontext
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -29,7 +30,7 @@ def cells(tmp_path_factory):
 @pytest.fixture
 def ns(cells):
     setup, src = cells
-    env = dict(os=os, log_run=lambda _: None, MACHINE={"cpu": 32}, SERVE_VOTE=None, np=np, PILImage=Image, TTA_MODE="hflip", USE_TTA_HFLIP=True,
+    env = dict(os=os, _precomputed=None, nullcontext=nullcontext, log_run=lambda _: None, MACHINE={"cpu": 32}, SERVE_VOTE=None, np=np, PILImage=Image, TTA_MODE="hflip", USE_TTA_HFLIP=True,
                DETECTOR_OUTPUT_LAYOUT="yolo_cxcywh_v1", _PLANT_LOGIT_COLS=[0, 2])
     exec(setup[setup.index("SERVED_PASS_WORKERS = "):setup.index("IMG_EXTS = ")], env)
     exec(src[src.index("SERVED_GATE_CROP = {"):src.index("# End served mirror")], env)
@@ -221,7 +222,7 @@ def test_short_lived_loader_preserves_dataset_and_batch_sampler(ns):
 @pytest.mark.parametrize("ship_int8", [True, False])
 def test_cache_follows_ship_decision_and_resets_on_rerun(cells, ns, ship_int8):
     src = cells[1]
-    choose = src[src.index("_rw_batches = None"):src.index("eval_sess = _ort_session(eval_sess_path)")]
+    choose = src[src.index("_rw_batches = None"):src.index("_accepted = _accept_cuda")]
 
     def predict(path, dl, *, batch_sink):
         assert dl == "short-lived"

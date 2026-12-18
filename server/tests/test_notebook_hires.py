@@ -216,11 +216,11 @@ def test_frontier_continuation_through_export_and_serving():
     s6 = section(6)
     ns.update(CONFORMAL_CAL="conf", NORM_MEAN=[.485, .456, .406], NORM_STD=[.229, .224, .225],
               np=np, PILImage=Image)
-    exec(_block(s6, "cal_dataset, cal_dl = make_eval_loader(", "# Optional research"), ns)
+    exec(_block(s6, "cal_dataset, cal_dl = make_eval_loader(", "_vote_fields = {}"), ns)
     for name, root in zip(("val_indomain", "val_realworld", "temp_cal", "holdout", "val_studio", "cal"),
                           ("id", "rw", "temp", "ho", "studio", "conf"), strict=True):
         assert ns[name + "_dl"] == (root, size, ns["TRAIN_CLASS_TO_IDX"])
-    exec(_block(s6, "dummy = torch.randn(1, 3, IMG", "torch.onnx.export("), ns)
+    exec(_block(section(5), "dummy = torch.randn(1, 3, IMG", "torch.onnx.export("), ns)
     ns["torch"].randn.assert_called_once_with(1, 3, size, size)
     assert "quantize_dynamic(fp32_onnx, int8_onnx" in s6
     assert "_benchmark_onnx(eval_sess_path, IMG)" in s6
