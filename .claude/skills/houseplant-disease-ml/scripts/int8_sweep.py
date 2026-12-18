@@ -74,18 +74,19 @@ def notebook_source():
     )
     text = text[text.index("# §6 — DINOv2 export") :].split("\n" + "=" * 72)[0]
     wanted = {
+        "_S6CpuSession",
         "_ort_session",
         "_ort_logits",
         "_paired_bootstrap_f1",
         "_served_load",
         "_frontier_candidate",
     }
-    functions = {
-        n.name: n for n in ast.parse(text).body if isinstance(n, ast.FunctionDef)
+    definitions = {
+        n.name: n for n in ast.parse(text).body if isinstance(n, (ast.FunctionDef, ast.ClassDef))
     }
     return (
         "\n\n".join(
-            ast.get_source_segment(text, functions[name]) for name in sorted(wanted)
+            ast.get_source_segment(text, definitions[name]) for name in sorted(wanted)
         )
         + "\n"
     )

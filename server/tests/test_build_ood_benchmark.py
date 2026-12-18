@@ -19,6 +19,7 @@ from __future__ import annotations
 import collections
 import csv
 import json
+from contextlib import nullcontext
 from pathlib import Path, PurePosixPath
 
 import numpy as np
@@ -788,6 +789,8 @@ def _run_section6(bench, *, require=False, slug="maxayyt5/plantvision-ood-benchm
         block = block.replace(old, new)
     ns.update({
         "_kaggle_download": kaggle_download, "make_eval_loader": make_eval_loader,
+        # The stub loader is a list with no workers or ORT session to release.
+        "_s6_pass": lambda *args, **kwargs: nullcontext(), "_bulk_precision": "fp32",
         "_collect_logits": collect_logits, "eval_sess": None, "IMG": 224,
         "TRAIN_CLASS_TO_IDX": {n: i for i, n in enumerate(names)}, "CLASS_NAMES": names,
         "shipped_artifact": "stub.onnx", "log_run": lambda _d: None,
