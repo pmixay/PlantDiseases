@@ -1466,7 +1466,7 @@
     <string name="compare_steps">Step-by-step AI plans</string>
     <string name="compare_included">Included</string>
     <string name="compare_none">Not included</string>
-    <string name="compare_choice">%1$s · %2$s</string>
+    <string name="compare_choice">%1$s - %2$s</string>
     <string name="compare_high">High</string>
     <string name="compare_top">Top</string>
     <string name="room_add_plant_here">Add to %1$s</string>

@@ -59,6 +59,29 @@ enum GeneratedResources {
     let entries = try FileManager.default.contentsOfDirectory(atPath: try catalog.path)
     return Set(entries.filter { $0.hasSuffix("." + ext) }.map { String($0.dropLast(ext.count + 1)) })
   }
+
+  /// One vector drawable, given as XML, converted by the generator's own `Converter` as a
+  /// template icon: for a feature no Android drawable uses today.
+  static func templateSVG(_ vector: String) throws -> String {
+    let script = """
+      import sys, xml.etree.ElementTree as ET
+      sys.path.insert(0, sys.argv[1])
+      import android_resources as a
+      palette = a.Palette(a.read_colors("values"))
+      sys.stdout.write(a.Converter("probe", ET.fromstring(sys.argv[2]), palette, True).svg())
+      """
+    let process = Process()
+    let output = Pipe()
+    process.executableURL = URL(fileURLWithPath: "/usr/bin/env")
+    process.arguments = ["python3", "-B", "-c", script, ios.path, vector]
+    process.standardOutput = output
+    process.standardError = FileHandle.nullDevice
+    try process.run()
+    let data = output.fileHandleForReading.readDataToEndOfFile()
+    process.waitUntilExit()
+    XCTAssertEqual(process.terminationStatus, 0)
+    return String(decoding: data, as: UTF8.self)
+  }
 }
 
 final class AndroidFormatTests: XCTestCase {
@@ -380,7 +403,7 @@ final class AndroidResourcesTests: XCTestCase {
     XCTAssertEqual(try intent("ic_watering"), "template")
     XCTAssertEqual(try intent("ic_flag_ru"), "original")
     XCTAssertEqual(try intent("ic_yandex_id"), "original")
-    XCTAssertEqual(try intent("ic_plan_pro"), "original")
+    XCTAssertEqual(try intent("ic_disease_blight"), "original")
     // A one-ink icon is drawn in black, whatever colour Android gave it.
     let svg = try String(
       contentsOf: GeneratedResources.catalog.appendingPathComponent("ic_add.imageset/ic_add.svg"),
@@ -404,11 +427,23 @@ final class AndroidResourcesTests: XCTestCase {
 
   func testRotatedGroupAndEvenOddAndStrokes() throws {
     let catalog = try GeneratedResources.catalog
-    let plan = try String(
-      contentsOf: catalog.appendingPathComponent("ic_plan_free.imageset/ic_plan_free.svg"),
+    // No drawable rotates a group today, so the generator converts one made up here.
+    let rotated = try GeneratedResources.templateSVG(
+      """
+      <vector xmlns:android="http://schemas.android.com/apk/res/android"
+        android:width="24dp" android:height="24dp"
+        android:viewportWidth="40" android:viewportHeight="40">
+        <group android:rotation="-20" android:pivotX="20" android:pivotY="33">
+          <path android:strokeColor="#000000" android:strokeWidth="2"
+            android:strokeLineCap="round" android:pathData="M10,10L30,30" />
+        </group>
+      </vector>
+      """)
+    XCTAssertTrue(rotated.contains("translate(20 33) rotate(-20) translate(-20 -33)"))
+    let leo = try String(
+      contentsOf: catalog.appendingPathComponent("ic_zodiac_leo.imageset/ic_zodiac_leo.svg"),
       encoding: .utf8)
-    XCTAssertTrue(plan.contains("translate(20 33) rotate(-20) translate(-20 -33)"))
-    XCTAssertTrue(plan.contains("stroke-linecap=\"round\""))
+    XCTAssertTrue(leo.contains("stroke-linecap=\"round\""))
     let offline = try String(
       contentsOf: catalog.appendingPathComponent("ic_offline.imageset/ic_offline.svg"),
       encoding: .utf8)

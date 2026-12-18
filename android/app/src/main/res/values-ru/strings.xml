@@ -1464,7 +1464,7 @@
     <string name="compare_steps">Пошаговые планы ИИ</string>
     <string name="compare_included">Включено</string>
     <string name="compare_none">Недоступно</string>
-    <string name="compare_choice">%1$s · %2$s</string>
+    <string name="compare_choice">%1$s - %2$s</string>
     <string name="compare_high">Выше</string>
     <string name="compare_top">Макс.</string>
     <string name="room_add_plant_here">Добавить в «%1$s»</string>
