@@ -19,7 +19,7 @@ open); data and human-task items are as last recorded. Line counts are approxima
 |---|---|
 | **App** | 1.9 / versionCode 19 on RuStore since 2026-11-22, and it stays the current version for now (no release planned). Later app work waits on the branch for the next release. Free, Plus and Pro are shown, payment stays off (`ProUi.PAYMENTS_OPEN = false`). |
 | **Server** | `main`'s app API and account service have the second-opinion system retired and scan likes, author profiles and scan report/block removed, and following spaces added. For 1.9, which still calls those routes, the reads answer empty (`routes_legacy_app.py`, outside the schema) so its opinion poll stops retrying; the retired writes and profiles answer 404, which 1.9 shows as a failed action. |
-| **Model** | 2.7.5 remains deployed (dataset v8). A 13-arm 2.7.6 experiment batch ran on dataset v9 (none deployed yet; ledger and served holdout table in `MODEL_HISTORY.md`). Release candidate: `combined-336` (ledger #32, gamma and Aqua in one bundle), 90.0% accuracy on the 653-photo v9 holdout against 76.7% for 2.7.5. The default notebook recipe is gamma at 336 px with the area-weighted vote sealed in `classes.json`; frontier also trains at 336 px with that vote. |
+| **Model** | 2.7.5 remains deployed (dataset v8). A 13-arm 2.7.6 experiment batch ran on dataset v9 (none deployed yet; ledger and served holdout table in `MODEL_HISTORY.md`). Release candidate: `combined-336` (ledger #32, gamma and Aqua in one bundle), 90.0% accuracy on the 653-photo v9 holdout against 76.7% for 2.7.5. Frontier candidate: ledger #35 (336 px, smooth-mixed INT8), 93.7% on that holdout. The default notebook recipe is gamma at 336 px with the area-weighted vote sealed in `classes.json`; frontier also trains at 336 px with that vote. |
 | **iPhone** | A SwiftUI app in `ios/` (iOS 18 and later, Liquid Glass on iOS 26 and later) whose screens are rebuilt after the Android app's, with its texts, icons and colours read from the Android sources at build time: scanner, result, species page, plant doctor, garden and care, guide, community with posting and the map, Yandex ID and email sign-in, the account screens. CI builds an unsigned `.ipa` and runs demo-mode UI tests on a simulator. It has not run on a physical iPhone and is not on the App Store. Coverage and differences from Android: `../ios/README.md`. |
 | **Accounts backend** | Live on the production VDS under `/id/`; real Yandex flow and deletion verified; email sign-in live (owner, 2026-12-14); privacy policy served at `/privacy.html`; a Telegram alert watches for stuck deletions. No backup job (owner's decision). |
 | **Data** | Supplement v9 is published (Kaggle revision of the same handle, 2026-12-07): 3,910 rows after `filter_supplement`, 214 early-scorch and 118 houseplant `leaf_spot` families agreed by agent review, 77 v8 brown-tip negatives relabelled to scorch, leaf boxes on 419 rows. The 2.7.6 experiment batch (13 arms, none deployed) trained on v9 (14,154 train rows on the s0 snapshot; 653-photo holdout with 0 viral and 3 pests photos). Locked test set T and OOD benchmark v3 are specified, not started. |
@@ -51,11 +51,17 @@ open); data and human-task items are as last recorded. Line counts are approxima
       and the new Aqua in one verified bundle. On the 653-photo holdout it scores 90.0%
       against 76.7% for production 2.7.5, and its Aqua 80.7% against 74.7%. Server code
       with area-vote support (`server/bundle.py` and `server/pipeline.py` reading the
-      vote rule from `classes.json`, commit `73f129d5`) must be deployed first so the
-      bundle serves with the area-weighted vote instead of falling back to equal mean.
+      vote rule from `classes.json`, commit `73f129d5`) must be deployed first: the
+      2026-12-14 image's `bundle.py` accepts only `equal_mean_probabilities` and refuses
+      the bundle.
       Three gamma 336 runs (#29, #32, #33) average 91.0%, spread 2.2 pp. When
       2.7.5's successor ships, refresh the README status section and
       `docs/assets/per-class.svg`.
+- [ ] **Deploy frontier: the INT8 bundle of ledger #35.** 93.7% accuracy and 0.954
+      disease F1 on the 653-photo holdout, +3.7 pp over #32 (significant); 136 MB, the
+      smooth-mixed INT8 graph about 1.8x faster on the CPU than FP32. Needs the same
+      server code as #32. Extract it into `frontier/` inside `PROD_MODELS_DIR` and set
+      `PROD_FRONTIER_ENABLED=true` (`deploy/README.md` §4).
 
 ---
 
@@ -100,11 +106,12 @@ without data. Specified in `DATASET_LABELING_PLAN.md`.
 with the same vote. Read "Completed in the 2.7.6 batch" and "Settled — do not retry"
 before proposing a lever.
 
-- [ ] **INT8 that frontier survives.** Plain dynamic INT8 collapses every ViT-B run
-      (drift about 0.8 disease F1), so frontier ships a 345 MB FP32 graph. The CPU sweep
-      found a candidate, `INT8_RECIPE = 'smooth-mixed'` (119 MB, 1.8x faster, no
-      significant loss on 2,132 photos or the holdout). Run
-      `remote_runs/frontier_int8.py`; it must pass the unchanged section 6 drift gate.
+- [ ] **Check the 12-18 training defaults on frontier, and the overlap switches.**
+      Compiled training and the merged compiled KD teacher became the defaults after the
+      combined check (#34), but no frontier run has used compiled training. Rerun #35's
+      recipe with them plus `S6_OVERLAP_CUDA_EVAL`, and #34's with `KD_OVERLAP_DRIFT`
+      (commit c85de686, off by default, never run on a GPU); compare the holdout and the
+      time.
 
 When 2.7.5's successor ships, refresh the README status section and
 `docs/assets/per-class.svg` (its numbers are hand-copied into `generate_assets.py`).
@@ -274,6 +281,9 @@ holdout comparison in `MODEL_HISTORY.md`):
 - **Aqua distilled from the 336 px teacher:** 80.7% on the 653-photo holdout against
   74.7% for the Aqua in production (+6.0 pp, CI 2.9 to 9.2); it is in the `combined-336`
   bundle (#32).
+- **INT8 that frontier survives (12-18):** `INT8_RECIPE = 'smooth-mixed'` keeps the five
+  outlier projections in FP32 and passed the unchanged section 6 drift gate (+0.0050);
+  the #35 bundle scores 93.7% on the holdout, level with #30's FP32 graph.
 - **Frontier resolution:** 336 px adopted so every server family shares one input
   size. On the holdout it ties the matched 224 px control (0.933 accuracy each).
 - **Backbone and resolution:** 336 px adopted for gamma (`gamma-336-area`: 92.19%

@@ -80,6 +80,7 @@ release recipe.
 | 32 | 2026-12-17 16:59 | 2.7.6 combined-336 (default recipe: gamma 336 + area vote, Aqua distilled from it; `serve_parity_v2_unablated`) | release candidate (not deployed) | 14056 | 2132 | 0.867 | 0.892 (9) | 0.895 | INT8 | 0.64 | 1.53 | 0.777 |
 | 33 | 2026-12-17 18:47 | 2.7.6 gamma-336-seed1 (arm: default gamma recipe, `SEED=1`; `serve_parity_v2_unablated`) | exp. arm (not deployed) | 14081 | 2142 | 0.833 | 0.892 (5) | 0.877 | INT8 | 0.71 | 1.45 | — |
 | 34 | 2026-12-18 16:14 | 2.7.6 combined-336-fast (speed check: #32's recipe, seed and corpus with compiled training, merged compiled KD teacher, resized-photo cache and §3 reuse; `serve_parity_v2_unablated`) | exp. arm (not deployed) | 14056 | 2132 | 0.865 | 0.891 (9) | 0.899 | INT8 | 0.64 | 1.53 | 0.785 |
+| 35 | 2026-12-18 18:54 | 2.7.6 frontier-336-int8b (arm: #30's frontier 336 recipe with `INT8_RECIPE='smooth-mixed'`, the §6 memory fix and §3 reuse; `serve_parity_v2_unablated`) | frontier candidate (not deployed) | 14056 | 2132 | 0.878 | 0.894 (10) | 0.952 | INT8 (smooth-mixed) | 0.68 | 1.44 | — |
 
 ## Per-class recall on `val_realworld` (classifier-only argmax, hflip TTA)
 
@@ -667,6 +668,23 @@ the diff of `train_counts` / `source_inventory`.
   killed for lack of memory in the embedding pass: one 128-photo INT8 ViT-B batch needs
   8.3 GiB, and the kernel already held about 38 GB. Commit e510af53 frees memory before
   §6's CPU passes; `frontier-336-int8b` reruns it.
+- **Frontier 336 INT8 (#35, 12-18):** the rerun with e510af53 passed the drift gate
+  (FP32 0.8834, INT8 0.8784, drift +0.0050, CI [−0.0134, +0.0031]) and the ship gate, and
+  shipped `classifier_int8.onnx` (bundle 136 MB against 362 MB for #30). §6 kept the
+  kernel near 6 GB, and available memory never fell below 43.6 GB. 176 minutes on the
+  Colab L4 with eager training. Served pipeline on the 653-photo holdout:
+
+  | | accuracy | disease F1 | core F1 | scorch recall |
+  |---|---|---|---|---|
+  | production 2.7.5 | 0.767 | 0.814 | 0.827 | 0.49 |
+  | #32 combined-336 (gamma) | 0.900 | 0.898 | 0.906 | 0.83 |
+  | #30 frontier-336, FP32 | 0.933 | 0.906 | 0.937 | 0.91 |
+  | #35 frontier-336, INT8 | 0.937 | 0.954 | 0.944 | 0.91 |
+
+  #35 minus #32: accuracy +3.7 pp [+1.4, +6.1], disease F1 +5.5 pp [+1.3, +12.4], both
+  significant. #35 minus #30: +0.5 pp [−1.1, +2.0], inconclusive (#30 trained on another
+  corpus fetch), so INT8 loses nothing measurable. #35 minus production: +17.0 pp
+  [+13.9, +20.1].
 - **Aqua from #32:** whole image, 653 photos, with the app's MaxLogit floor (production's
   sidecar has none): accuracy 80.7% against 74.7% for production 2.7.5 (+6.0 pp [+2.9,
   +9.2]), core F1 0.839 against 0.795 (+4.3 pp [+1.3, +7.6]); it abstains on 23 photos.
