@@ -153,10 +153,20 @@ container at boot. There is no demo or fallback model.
   (`AQUA_STATIC_DIR: /app/models/aqua`) at `/api/aqua/manifest` and
   `/api/aqua/model`; nothing is copied anywhere else.
 - Disease guide photos are part of the image (`server/static/guide/`).
-- `frontier` is off (`FRONTIER_ENABLED: "false"`): it needs its own bundle and
-  a GPU host. Requests for it answer HTTP 200 with `available:false`.
+- `frontier` is off unless the env file sets `PROD_FRONTIER_ENABLED=true`.
+  Its own notebook bundle (`TRAIN_MODE='frontier'`) is extracted into
+  `frontier/` inside `PROD_MODELS_DIR`, the server's default
+  `FRONTIER_MODELS_DIR` (`/app/models/frontier`); the gamma bundle's check
+  ignores that folder. Verify it with
+  `dc run --rm --no-deps prod-app-api python tools/verify_bundle.py /app/models/frontier`.
+  It runs on the CPU: a 336 px FP32 frontier scan takes several seconds per
+  photo, holds about 1 GB more memory than gamma alone, and shares the one
+  inference slot (`INFER_WORKERS`) with gamma scans. A missing or broken
+  frontier bundle only logs an error: gamma keeps serving and frontier
+  requests answer HTTP 200 with `available:false`.
 
-To replace the model: extract the new archive into a new directory, point
+To replace the model: extract the new archive into a new directory (and the
+frontier bundle into its `frontier/`, if frontier is on), point
 `PROD_MODELS_DIR` at it, run the verifier from step 7 and `dc up -d`. Keep the
 previous directory until the new one has served real scans.
 
