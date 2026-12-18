@@ -191,6 +191,7 @@
     <string name="confidence_format">%d%%</string>
     <string name="status_healthy">Здоровое</string>
     <string name="status_disease">Обнаружена болезнь</string>
+    <string name="status_uncertain_healthy">Не уверены, что здорово</string>
     <string name="status_not_a_plant">Не растение</string>
     <string name="not_a_plant_diagnosis_name">В кадре нет растения</string>
     <string name="not_a_plant_result_body">Модель не нашла лист растения на фото. Попробуйте сделать снимок так, чтобы лист занимал большую часть кадра, при ровном освещении и без дрожания.</string>
@@ -466,6 +467,7 @@
     <string name="warning_low_confidence_title">Низкая уверенность</string>
     <string name="warning_nap_ood_gated_title">Не похоже на лист</string>
     <string name="warning_nap_ood_gated">Детектору это изображение не показалось листом растения, поэтому результат может быть ненадёжным. Сфотографируйте один лист, заполняющий большую часть кадра, и попробуйте снова.</string>
+    <string name="warning_uncertain_healthy_suspected">Модель не уверена, что растение здорово: она также заметила признаки: %1$s. Проверьте альтернативные диагнозы ниже.</string>
     <string name="warning_disease_suspected_title">Замечена возможная проблема</string>
     <string name="warning_disease_suspected">Растение выглядит в основном здоровым, но модель также заметила признаки: %1$s. Понаблюдайте и переснимите, если симптомы усилятся.</string>
     <string name="warning_offline_scan_title">Офлайн-скан</string>

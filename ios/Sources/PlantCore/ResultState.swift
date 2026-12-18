@@ -21,16 +21,20 @@ extension Diagnosis {
 /// Android result screen distinguishes applies, and which actions and sections are offered.
 /// The views only render this.
 struct ResultState: Equatable {
-  /// The verdict header.
-  enum Status: Equatable { case healthy, disease, notAPlant, inconclusive }
-  /// The colour family of the header: green, red, or the neutral blue of a rejection.
-  enum Tone: Equatable { case good, bad, neutral }
+  /// The verdict header. `uncertainHealthy` is a healthy verdict the server hedged
+  /// (`uncertain_healthy`): the name stays healthy, the header says the model is not sure.
+  enum Status: Equatable { case healthy, uncertainHealthy, disease, notAPlant, inconclusive }
+  /// The colour family of the header: green, amber for a hedged healthy verdict, red, or the
+  /// neutral blue of a rejection.
+  enum Tone: Equatable { case good, caution, bad, neutral }
   /// An uncertain score. The retake advice sits inside the verdict card.
   enum Advisory: Equatable { case low, veryLow }
   /// The one pipeline warning worth a card of its own, by Android's priority: offline, blur,
-  /// not a leaf, a suspected disease, uncertain healthy, the viral variegation caveat.
+  /// not a leaf, a suspected disease (behind a weak healthy verdict, then behind a confident
+  /// one), uncertain healthy, the viral variegation caveat.
   enum Notice: Equatable {
-    case offline, blurry, ood, suspected(String), uncertainHealthy, viralVariegation
+    case offline, blurry, ood, uncertainSuspected(String), suspected(String), uncertainHealthy
+    case viralVariegation
   }
   enum FeedbackKind: Equatable {
     case none
@@ -89,11 +93,14 @@ struct ResultState: Equatable {
       status = .notAPlant
     } else if rejected {
       status = .inconclusive
+    } else if !healthy {
+      status = .disease
     } else {
-      status = healthy ? .healthy : .disease
+      status = d.flags.contains("uncertain_healthy") ? .uncertainHealthy : .healthy
     }
     switch status {
     case .healthy: tone = .good
+    case .uncertainHealthy: tone = .caution
     case .disease: tone = .bad
     case .notAPlant, .inconclusive: tone = .neutral
     }
@@ -135,7 +142,11 @@ struct ResultState: Equatable {
     if flags.contains("blurry_image") { return .blurry }
     if flags.contains("nap_ood_gated") { return .ood }
     if let flag = flags.first(where: { $0.hasPrefix("disease_suspected:") }) {
-      return .suspected(String(flag.dropFirst("disease_suspected:".count)))
+      let key = String(flag.dropFirst("disease_suspected:".count))
+      // The server flags a healthy top-1 under its floor as low confidence: the plant then
+      // does not "look mostly healthy".
+      let weak = flags.contains("low_confidence") || flags.contains("very_low_confidence")
+      return weak ? .uncertainSuspected(key) : .suspected(key)
     }
     if flags.contains("uncertain_healthy") { return .uncertainHealthy }
     if flags.contains("viral_variegation_caveat") { return .viralVariegation }

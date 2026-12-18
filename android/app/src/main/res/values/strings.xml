@@ -184,6 +184,7 @@
     <string name="confidence_format">%d%%</string>
     <string name="status_healthy">Healthy</string>
     <string name="status_disease">Disease Detected</string>
+    <string name="status_uncertain_healthy">Not sure it is healthy</string>
     <string name="status_not_a_plant">Not a Plant</string>
     <string name="not_a_plant_diagnosis_name">Not a plant in frame</string>
     <string name="not_a_plant_result_body">The model couldn\'t find a plant leaf in this photo. Try retaking the picture so the leaf fills most of the frame, with steady hands and good lighting.</string>
@@ -472,6 +473,7 @@
     <string name="warning_low_confidence_title">Low confidence</string>
     <string name="warning_nap_ood_gated_title">Doesn\'t look like a leaf</string>
     <string name="warning_nap_ood_gated">This image didn\'t look like a plant leaf to the detector, so the result may be unreliable. Frame a single leaf filling most of the photo and try again.</string>
+    <string name="warning_uncertain_healthy_suspected">The model is not sure the plant is healthy: it also picked up signs of %1$s. Check the alternatives below.</string>
     <string name="warning_disease_suspected_title">Possible problem spotted</string>
     <string name="warning_disease_suspected">The plant looks mostly healthy, but the model also picked up signs of %1$s. Keep an eye on it and re-scan if it spreads.</string>
     <string name="warning_offline_scan_title">Offline scan</string>

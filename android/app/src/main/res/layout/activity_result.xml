@@ -426,19 +426,12 @@
 
             </com.google.android.material.card.MaterialCardView>
 
-            <!-- Universal species card. It is the first follow-up to the
-                 diagnosis: identity is more useful here than a long care
-                 section. The controller hides it when no species was found. -->
-            <com.plantdiseases.app.ui.common.SpeciesInfoCardView
-                android:id="@+id/card_species"
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:layout_marginTop="@dimen/space_md"
-                android:visibility="gone" />
-
             <!-- Non-confidence pipeline advisories that need their own context
-                 (for example, an offline scan or blurry image). Confidence
-                 itself is rendered inside the status card above. -->
+                 (for example, an offline scan, a blurry image or a disease the
+                 model suspects behind a healthy verdict). Confidence itself is
+                 rendered inside the status card above. It sits directly under
+                 that card, above the species card, so a hedge on the verdict is
+                 read with the verdict and not below the fold. -->
             <com.google.android.material.card.MaterialCardView
                 android:id="@+id/card_pipeline_warning"
                 android:layout_width="match_parent"
@@ -508,6 +501,17 @@
                 </LinearLayout>
 
             </com.google.android.material.card.MaterialCardView>
+
+            <!-- Universal species card. It is the first follow-up to the
+                 diagnosis and its advisories: identity is more useful here than
+                 a long care section. The controller hides it when no species
+                 was found. -->
+            <com.plantdiseases.app.ui.common.SpeciesInfoCardView
+                android:id="@+id/card_species"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="@dimen/space_md"
+                android:visibility="gone" />
 
             <!-- Follow-up "get help with this verdict" pair: the AI Plant
                  Doctor and asking the community. Both live outside

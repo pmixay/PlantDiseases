@@ -446,6 +446,7 @@ class ResultActivity : AppCompatActivity() {
         isInconclusive: Boolean,
         isNotAPlant: Boolean,
         isHealthyVerdict: Boolean,
+        isUncertainHealthy: Boolean,
     ) = with(binding) {
         val backgroundColor = when {
             isInconclusive -> {
@@ -461,6 +462,13 @@ class ResultActivity : AppCompatActivity() {
                 ivStatusIcon.setImageResource(R.drawable.ic_warning)
                 ivStatusIcon.setColorFilter(getColor(R.color.neutral_blue))
                 R.color.neutral_blue_bg
+            }
+            isUncertainHealthy -> {
+                tvStatusLabel.text = getString(R.string.status_uncertain_healthy)
+                tvStatusLabel.setTextColor(getColor(R.color.warning_amber))
+                ivStatusIcon.setImageResource(R.drawable.ic_warning)
+                ivStatusIcon.setColorFilter(getColor(R.color.warning_amber))
+                R.color.warning_amber_bg
             }
             isHealthyVerdict -> {
                 tvStatusLabel.text = getString(R.string.status_healthy)
@@ -575,7 +583,12 @@ class ResultActivity : AppCompatActivity() {
 
             bindConfidence(scan, isAbstained)
 
-            bindStatusCard(isInconclusive, isNotAPlant, isHealthyVerdict)
+            // A healthy argmax the server itself hedged (`uncertain_healthy`:
+            // weak, a thin margin, or a disease with real mass) is not shown as
+            // a confident green check: the verdict stays healthy, the status
+            // says the model is not sure.
+            val isUncertainHealthy = isHealthyVerdict && "uncertain_healthy" in warnings
+            bindStatusCard(isInconclusive, isNotAPlant, isHealthyVerdict, isUncertainHealthy)
             bindInlineConfidenceAdvisory(confidenceAdvisory)
             bindFrontierRecheck(scan, repository, warnings)
 
@@ -815,8 +828,8 @@ class ResultActivity : AppCompatActivity() {
     private fun animateCardsIn() {
         val cards = listOf(
             binding.cardStatus,
-            binding.cardSpecies,
             binding.cardPipelineWarning,
+            binding.cardSpecies,
             binding.resultActionRow,
             binding.cardDescription,
             binding.cardSimilarScans,

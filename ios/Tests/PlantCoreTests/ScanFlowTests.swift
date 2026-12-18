@@ -49,6 +49,23 @@ final class ScanFlowTests: XCTestCase {
       class_name: "healthy", confidence: 0.8, warnings: ["disease_suspected:pests"],
       is_healthy: true)
     XCTAssertEqual(ResultState(suspected).notice, .suspected("pests"))
+    // Only the server's `uncertain_healthy` flag hedges the header.
+    XCTAssertEqual(ResultState(suspected).status, .healthy)
+    // A healthy verdict the server hedged is not a green check, and a disease it suspects
+    // behind a weak healthy verdict is not "mostly healthy".
+    let hedged = Diagnosis(
+      class_name: "healthy", confidence: 0.45,
+      warnings: [
+        "uncertain_healthy", "disease_suspected:leaf_scorch_underwatering", "low_confidence",
+      ],
+      is_healthy: true)
+    XCTAssertEqual(ResultState(hedged).status, .uncertainHealthy)
+    XCTAssertEqual(ResultState(hedged).tone, .caution)
+    XCTAssertEqual(ResultState(hedged).notice, .uncertainSuspected("leaf_scorch_underwatering"))
+    let firm = Diagnosis(
+      class_name: "healthy", confidence: 0.82,
+      warnings: ["uncertain_healthy", "disease_suspected:pests"], is_healthy: true)
+    XCTAssertEqual(ResultState(firm).notice, .suspected("pests"))
     let low = Diagnosis(class_name: "leaf_spot", confidence: 0.45)
     XCTAssertEqual(ResultState(low).advisory, .low)
     XCTAssertTrue(ResultState(low).showsSymptomChecker)

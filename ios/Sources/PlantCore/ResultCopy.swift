@@ -5,6 +5,7 @@ enum ResultCopy {
   static func status(_ state: ResultState) -> ScanText {
     switch state.status {
     case .healthy: return ScanText("Healthy", "Здоровое")
+    case .uncertainHealthy: return ScanText("Not sure it is healthy", "Не уверены, что здорово")
     case .disease: return ScanText("Disease detected", "Обнаружена болезнь")
     case .notAPlant: return ScanText("Not a plant", "Не растение")
     case .inconclusive: return ScanText("Scan inconclusive", "Результат неопределён")
@@ -68,6 +69,14 @@ enum ResultCopy {
         ScanText(
           "This image didn't look like a plant leaf to the detector, so the result may be unreliable. Frame a single leaf filling most of the photo and try again.",
           "Детектору это изображение не показалось листом растения, поэтому результат может быть ненадёжным. Сфотографируйте один лист, заполняющий большую часть кадра, и попробуйте снова.")
+      )
+    case .uncertainSuspected:
+      return (
+        ScanText("Could be disease", "Возможно, болезнь"),
+        ScanText(
+          "The model is not sure the plant is healthy: it also picked up signs of {}. Check the alternatives below.",
+          "Модель не уверена, что растение здорово: она также заметила признаки: {}. Проверьте альтернативные диагнозы ниже."
+        ).filling(label)
       )
     case .suspected:
       return (

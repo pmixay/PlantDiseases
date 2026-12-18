@@ -41,10 +41,11 @@ struct ResultView: View {
         if state.rejected {
           description(state)
         } else {
+          // The warning reads with the verdict it hedges, above the species card.
+          if let notice = state.notice { warningCard(notice) }
           if state.showsSpecies, let name = ResultState.speciesName(d) {
             SpeciesInfoCard(name: name, common: d.species?.best?.common_name)
           }
-          if let notice = state.notice { warningCard(notice) }
           actionRow
           careCard
           ShareSimilarScans(scan: scan)
@@ -170,6 +171,7 @@ struct ResultView: View {
   private func statusTone(_ state: ResultState) -> StatusTone {
     switch state.status {
     case .healthy: return .healthy
+    case .uncertainHealthy: return .warning
     case .disease: return .disease
     case .notAPlant, .inconclusive: return .neutral
     }
@@ -178,6 +180,7 @@ struct ResultView: View {
   private func statusLabel(_ state: ResultState) -> String {
     switch state.status {
     case .healthy: return s.r("status_healthy")
+    case .uncertainHealthy: return s.r("status_uncertain_healthy")
     case .disease: return s.r("status_disease")
     case .notAPlant: return s.r("status_not_a_plant")
     case .inconclusive: return s.r("status_inconclusive")
@@ -189,13 +192,15 @@ struct ResultView: View {
     switch state.status {
     case .inconclusive: return s.r("inconclusive_diagnosis_name")
     case .notAPlant: return s.r("not_a_plant_diagnosis_name")
-    case .healthy, .disease: return d.title(s.russian)
+    case .healthy, .uncertainHealthy, .disease: return d.title(s.russian)
     }
   }
 
   @ViewBuilder private func statusIcon(_ state: ResultState) -> some View {
     switch state.status {
     case .healthy: Icon("ic_healthy", size: 40)
+    case .uncertainHealthy:
+      Icon("ic_warning", size: 40, tinted: true).foregroundStyle(tone("warning_amber"))
     case .disease: Icon("ic_disease", size: 40, tinted: true).foregroundStyle(tone("disease_red"))
     case .notAPlant, .inconclusive:
       Icon("ic_warning", size: 40, tinted: true).foregroundStyle(tone("neutral_blue"))
@@ -378,6 +383,7 @@ struct ResultView: View {
     case .offline: return s.r("warning_offline_scan_title")
     case .blurry: return s.r("warning_blurry_image_title")
     case .ood: return s.r("warning_nap_ood_gated_title")
+    case .uncertainSuspected: return s.r("warning_uncertain_healthy_title")
     case .suspected: return s.r("warning_disease_suspected_title")
     case .uncertainHealthy: return s.r("warning_uncertain_healthy_title")
     case .viralVariegation: return s.r("warning_viral_variegation_title")
@@ -389,6 +395,8 @@ struct ResultView: View {
     case .offline: return s.r("warning_offline_scan")
     case .blurry: return s.r("warning_blurry_image")
     case .ood: return s.r("warning_nap_ood_gated")
+    case .uncertainSuspected(let key):
+      return s.r("warning_uncertain_healthy_suspected", ResultCopy.className(key, s.russian))
     case .suspected(let key):
       return s.r("warning_disease_suspected", ResultCopy.className(key, s.russian))
     case .uncertainHealthy: return s.r("warning_uncertain_healthy")

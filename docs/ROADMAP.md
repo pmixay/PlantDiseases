@@ -74,6 +74,28 @@ without data. Specified in `DATASET_LABELING_PLAN.md`.
       §2's `KAGGLE_BENCHMARK_SLUGS`, not `KAGGLE_DENY_SLUGS` (§6 downloads it).
       `REQUIRE_OOD_BENCHMARK` stays `False` until it exists. Synthetic smoke
       cases in `server/tests/fixtures/synthetic_ood` are excluded from v3.
+- [ ] ★ **Wide whole-plant shots: the area vote lets the whole frame decide.** Audit of
+      the deployed path on 2026-12-18, after the owner's first look at 2.7.6 on internet
+      photos (a scorched *Scindapsus pictus* in a pot called healthy at 45% by gamma and
+      leaf scorch at 76% by frontier; a blotched banana called healthy at 69%). The
+      served path is what §6 measured: the notebook's served pass mirrors detector,
+      crops, vote and the app's 1024 px upload, and on `val_realworld` (#32, 2,132
+      photos, disease macro-F1) the served vote scores 0.876 against 0.867 for the whole
+      frame alone, 0.870 for the equal vote and 0.758 for the crops alone. So nothing
+      between the model and the screen makes gamma look worse than §6 says. The
+      failure is the vote's trade-off: crops weigh their share of the frame and the
+      frame weighs 1.0, so on a wide shot with small leaf boxes the frame is 80% or
+      more of the vote. On the Scindapsus (cut from the screenshot, 520 px) all four
+      leaf crops said diseased (leaf spot 0.36 to 0.65, scorch up to 0.28) and the frame
+      said healthy 0.87; served: healthy 0.715 with `uncertain_healthy`. The equal vote
+      would have said leaf spot 0.40. The banana is a plain miss: its largest crop
+      (56% of the frame) says healthy 0.96. No slice measures wide shots apart, so a
+      vote change cannot be judged yet: label the owner's evaluation photos as a
+      collection round (`DATASET_LABELING_PLAN.md`), report served accuracy on a
+      wide-shot slice, and only then try a frame weight below 1.0 as one knob. The app
+      now shows the server's hedge: a healthy verdict with `uncertain_healthy` gets an
+      amber "Not sure it is healthy" header, and the warning that names the suspected
+      disease sits under the status card instead of below the species card.
 - [ ] **Watch feedback correcting "healthy" to scorch** (ongoing,
       `server/tools/analyse_training_data.py`). 15 of 2.7.5's 25 wrong "healthy" calls
       on the holdout are scorch; production feedback is the only real-distribution
@@ -129,6 +151,17 @@ before proposing a lever.
       shape written from the SDK's behaviour and not yet seen live (a wrong guess
       shows as `fcm_not_found` on the status page and leaves the device
       registered, it never removes a live one).
+- [ ] **iPhone Aqua is pinned to 2.7.5 and resizes with aliasing.** `ios/App/Aqua.swift`
+      accepts only the 2.7.5 graph's digest and bundle digest, so with 2.7.6 deployed
+      a fresh install cannot download Aqua (an installed 2.7.5 graph keeps running).
+      It also draws the full-resolution photo into the 224 px input with
+      `interpolationQuality = .low` in one step, the aliasing Android's Aqua had until
+      2026-12-18 (`util/PilResize.kt` now ports Pillow's bilinear resize, which the
+      notebook trained with). Measured on the 2.7.6 student with 20 photos at a 1000 to
+      2000 px decode: one-step bilinear moved the class distribution by 0.11 to 0.17
+      total variation on average and changed the top-1 class on 3 to 4 of them.
+      Port the same resize into `Sources/PlantCore` and read the profile from the
+      sidecar instead of a pinned digest.
 - [ ] ★ **Check `util/PlantHealth.kt` thresholds against real scan histories.**
       `PlantHealth` turns a plant's scans into the one status the plant header, the
       health card and the room list show. Each scan scores 0 to 100: a healthy

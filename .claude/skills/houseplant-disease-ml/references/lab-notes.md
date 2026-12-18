@@ -82,6 +82,23 @@ How to read it:
   workers x 2 x 74 MB. Idle pools are therefore not what limits a 32 GB machine;
   shared memory is the thing to check on a container. Not measured: the real kernel
   (CUDA loaded), the detector's loader, the distillation loader.
+- **Client resize against the training resize (2026-12-18, CPU, the 2.7.6 Aqua student
+  ONNX from #32, the 18 guide photos plus two 520 px screenshot crops, each enlarged
+  with LANCZOS to a 1500 or 2000 px long edge to match the app's decode).** Pillow
+  BILINEAR (what `T.Resize` does on a PIL image) against a one-step four-tap bilinear
+  sample (Android `createScaledBitmap`, iOS `.low` interpolation): mean total variation
+  between the two class distributions 0.11 at the native size, 0.15 at 1500 px and
+  0.17 at 2000 px, top-1 changed on 3, 4 and 4 of 20, mostly to `not_a_plant` or the
+  wrong pest class. Enlarging adds no detail, so a real camera decode aliases more.
+  Any client that feeds a model must resize like Pillow (`PilResize.kt`), not like the
+  platform's bitmap scaler.
+- **Served members on two wide pot shots (2026-12-18, CPU, #32 gamma INT8 through
+  `pipeline.analyze`, screenshot crops at 520 px).** Area-weighted vote: four leaf crops
+  weigh 0.25 together against the frame's 1.0. Scindapsus with brown leaves: every crop
+  diseased (leaf spot 0.36 to 0.65), frame healthy 0.87, served healthy 0.715; equal
+  vote leaf spot 0.40, crops alone leaf spot 0.49. Banana: largest crop healthy 0.96,
+  served healthy 0.79 with a scorch suspicion. Two photos are a hint for a wide-shot
+  slice, not evidence against the vote (`docs/ROADMAP.md`, P1).
 
 ## Licences that constrain choices (read 2026-12-14)
 
