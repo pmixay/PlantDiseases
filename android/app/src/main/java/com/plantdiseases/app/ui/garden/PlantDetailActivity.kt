@@ -1,9 +1,7 @@
 package com.plantdiseases.app.ui.garden
 
-import android.Manifest
 import android.content.Context
 import android.content.Intent
-import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Bundle
 import android.view.View
@@ -12,10 +10,7 @@ import android.widget.TextView
 import android.widget.Toast
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.annotation.StringRes
-import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.app.AppCompatActivity
-import androidx.core.content.ContextCompat
-import androidx.core.content.FileProvider
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
@@ -35,6 +30,7 @@ import com.plantdiseases.app.data.local.PlantJournalEntity
 import com.plantdiseases.app.data.local.ScanEntity
 import com.plantdiseases.app.data.repository.CareRepository
 import com.plantdiseases.app.data.repository.PlantRepository
+import com.plantdiseases.app.data.repository.RoomRepository
 import com.plantdiseases.app.data.repository.AssistantRepository
 import com.plantdiseases.app.data.repository.ScanRepository
 import com.plantdiseases.app.databinding.ActivityPlantDetailBinding
@@ -43,7 +39,6 @@ import com.plantdiseases.app.ui.garden.detail.DetailHeaderController
 import com.plantdiseases.app.ui.garden.detail.DetailJournalController
 import com.plantdiseases.app.ui.garden.detail.DetailPhotosController
 import com.plantdiseases.app.ui.garden.detail.DetailTimelineController
-import com.plantdiseases.app.ui.common.sectionRow
 import com.plantdiseases.app.ui.garden.detail.dp
 import com.plantdiseases.app.ui.onboarding.guidance.OnboardingAnchorKey
 import com.plantdiseases.app.ui.onboarding.guidance.OnboardingContext
@@ -51,15 +46,12 @@ import com.plantdiseases.app.ui.onboarding.guidance.OnboardingCoordinator
 import com.plantdiseases.app.ui.pro.ProActivity
 import com.plantdiseases.app.ui.widget.LunarCalendarView
 import com.plantdiseases.app.util.Haptics
-import com.plantdiseases.app.util.ImageUtils
 import com.plantdiseases.app.util.LocaleHelper
 import com.plantdiseases.app.ui.onboarding.guidance.OnboardingStateStore
 import com.google.android.material.dialog.MaterialAlertDialogBuilder
 import dagger.hilt.android.AndroidEntryPoint
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
 import java.time.LocalDate
 import java.time.YearMonth
 import javax.inject.Inject
@@ -70,8 +62,8 @@ import javax.inject.Inject
  * journal, and orchestrates the programmatically-built content by delegating
  * each section to a controller in [com.plantdiseases.app.ui.garden.detail]:
  * header/actions, the "extra cards" stack, and the Timeline / Photos / Journal
- * tabs. The camera / cover-pick [androidx.activity.result.ActivityResultLauncher]s
- * stay here because they must be registered before the activity is STARTED.
+ * sections. The cover photo launcher must
+ * be registered before the activity is STARTED.
  */
 @AndroidEntryPoint
 class PlantDetailActivity : AppCompatActivity() {
@@ -80,7 +72,7 @@ class PlantDetailActivity : AppCompatActivity() {
     private lateinit var content: LinearLayout
     private lateinit var overviewContainer: LinearLayout
     private lateinit var careContainer: LinearLayout
-    private lateinit var historyContainer: LinearLayout
+    private lateinit var lunarContainer: LinearLayout
     private lateinit var galleryContainer: LinearLayout
     private lateinit var timelineContainer: LinearLayout
     private lateinit var photosContainer: LinearLayout
@@ -107,6 +99,9 @@ class PlantDetailActivity : AppCompatActivity() {
     lateinit var plantRepository: PlantRepository
 
     @Inject
+    lateinit var roomRepository: RoomRepository
+
+    @Inject
     lateinit var scanRepository: ScanRepository
 
     @Inject
@@ -128,6 +123,7 @@ class PlantDetailActivity : AppCompatActivity() {
             activity = this,
             plantRepository = plantRepository,
             onReload = ::loadPlant,
+            onChooseCover = ::chooseCover,
             onRequestNewScan = ::requestNewScan,
             onOpenHero = { plant, scans -> photos.openHeroPhotoViewer(plant, scans) },
         )
@@ -147,63 +143,6 @@ class PlantDetailActivity : AppCompatActivity() {
     private val timeline by lazy { DetailTimelineController(this, plantRepository) }
     private val photos by lazy { DetailPhotosController(this) }
     private val journal by lazy { DetailJournalController(this, plantRepository, ::loadPlant) }
-
-    /** "New scan" → lets the user pick camera or gallery, runs either
-     *  through the normal disease-analysis flow ([AnalysisActivity]) and
-     *  auto-attaches the resulting scan to THIS plant (via EXTRA_PLANT_ID)
-     *  so the photo lands in the plant's Photos + Timeline without a manual
-     *  "Add to garden". Both paths write into the same plant_images dir the
-     *  in-app scanner uses, so the saved scan persists identically. */
-    private var pendingScanFile: java.io.File? = null
-
-    private val takeScan = registerForActivityResult(ActivityResultContracts.TakePicture()) { ok ->
-        val file = pendingScanFile
-        pendingScanFile = null
-        if (ok && file != null && file.exists()) {
-            launchAnalysisForScan(file)
-        } else {
-            runCatching { file?.delete() }
-        }
-    }
-
-    private val scanCameraPermission = registerForActivityResult(
-        ActivityResultContracts.RequestPermission(),
-    ) { granted ->
-        if (granted) {
-            launchCameraScan()
-        } else {
-            Toast.makeText(
-                this,
-                R.string.camera_permission_needed,
-                Toast.LENGTH_SHORT,
-            ).show()
-        }
-    }
-
-    /** Gallery-import branch of "New scan" — GetContent needs no runtime
-     *  permission, so this has no camera-permission gate. Copies the picked
-     *  Uri into our own files dir the same way CameraFragment's gallery
-     *  import does (a transient content:// grant may not survive the
-     *  activity hop), then runs it through the same analysis path as a
-     *  fresh capture. */
-    private val pickGalleryScan = registerForActivityResult(ActivityResultContracts.GetContent()) { uri: Uri? ->
-        if (uri != null) importScanFromGallery(uri)
-    }
-
-    private fun importScanFromGallery(uri: Uri) {
-        lifecycleScope.launch {
-            val file = withContext(Dispatchers.IO) {
-                ImageUtils.copyUriToFile(this@PlantDetailActivity, uri)?.also {
-                    ImageUtils.downscaleForCropInPlace(it.absolutePath)
-                }
-            }
-            if (file != null) {
-                launchAnalysisForScan(file)
-            } else {
-                Toast.makeText(this@PlantDetailActivity, R.string.image_load_error, Toast.LENGTH_SHORT).show()
-            }
-        }
-    }
 
     /** Cover-photo picker — the picked URI is persisted on
      *  [PlantEntity.coverPhotoUri] so the garden card thumbnail and
@@ -240,106 +179,30 @@ class PlantDetailActivity : AppCompatActivity() {
         false
     }
 
-    /** Entry point for the "New scan" action tile: let the user choose a
-     *  fresh camera capture or an existing photo, then run either through
-     *  the same analysis path. Same icon + title + chevron row style as the
-     *  "To Garden" attach dialog (GardenAttachController) rather than a bare
-     *  setItems list, so the two choices read as tappable instead of as
-     *  disabled-looking text floating over the hero card. */
     private fun requestNewScan() {
-        lateinit var dialog: AlertDialog
-        val column = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            setPadding(20.dp(this@PlantDetailActivity), 4.dp(this@PlantDetailActivity), 20.dp(this@PlantDetailActivity), 4.dp(this@PlantDetailActivity))
+        val plant = currentPlant ?: return
+        startActivity(PlantScanActivity.intent(this, plant))
+    }
+
+    private fun chooseCover() {
+        val plant = currentPlant ?: return
+        if (plant.coverPhotoUri == null) {
+            pickCover.launch(arrayOf("image/*"))
+            return
         }
-        column.addView(
-            TextView(this).apply {
-                text = getString(R.string.new_scan_hint)
-                textSize = 13f
-                setTextColor(getColor(R.color.on_surface))
-                setPadding(0, 0, 0, 12.dp(this@PlantDetailActivity))
-            },
-        )
-        column.addView(
-            sectionRow(
-                title = getString(R.string.take_photo),
-                subtitle = null,
-                iconRes = R.drawable.ic_scan,
-                onClick = {
-                    dialog.dismiss()
-                    requestCameraScan()
-                },
-            ),
-        )
-        column.addView(
-            sectionRow(
-                title = getString(R.string.gallery),
-                subtitle = null,
-                iconRes = R.drawable.ic_gallery,
-                onClick = {
-                    dialog.dismiss()
-                    pickGalleryScan.launch("image/*")
-                },
-            ),
-        )
-        dialog = MaterialAlertDialogBuilder(this)
-            .setTitle(R.string.new_scan)
-            .setView(column)
+        MaterialAlertDialogBuilder(this)
+            .setItems(arrayOf(getString(R.string.cover_photo_set), getString(R.string.cover_photo_clear))) { _, choice ->
+                if (choice == 0) {
+                    pickCover.launch(arrayOf("image/*"))
+                } else {
+                    lifecycleScope.launch {
+                        plantRepository.updateCoverPhoto(plant.id, null)
+                        loadPlant()
+                    }
+                }
+            }
             .setNegativeButton(R.string.cancel, null)
             .show()
-    }
-
-    private fun requestCameraScan() {
-        if (ContextCompat.checkSelfPermission(this, Manifest.permission.CAMERA)
-            == PackageManager.PERMISSION_GRANTED
-        ) {
-            launchCameraScan()
-        } else {
-            scanCameraPermission.launch(Manifest.permission.CAMERA)
-        }
-    }
-
-    /** Mint a capture file in the plant_images dir (covered by
-     *  file_paths.xml so FileProvider can grant it to the camera app) and
-     *  fire the system camera. */
-    private fun launchCameraScan() {
-        val file = ImageUtils.createImageFile(this)
-        pendingScanFile = file
-        val uri = FileProvider.getUriForFile(this, "$packageName.fileprovider", file)
-        runCatching { takeScan.launch(uri) }.onFailure {
-            pendingScanFile = null
-            runCatching { file.delete() }
-            Toast.makeText(this, R.string.image_load_error, Toast.LENGTH_SHORT).show()
-        }
-    }
-
-    /** Run a freshly captured photo through the normal analysis flow,
-     *  threading this plant's id so the saved scan is auto-attached on
-     *  completion. The fresh scan shows up via onRestart → loadPlant when
-     *  the user comes back. */
-    private fun launchAnalysisForScan(file: java.io.File) {
-        startActivity(
-            Intent(
-                this,
-                com.plantdiseases.app.ui.analysis.AnalysisActivity::class.java,
-            ).apply {
-                putExtra(
-                    com.plantdiseases.app.ui.analysis.AnalysisActivity.EXTRA_IMAGE_PATH,
-                    file.absolutePath,
-                )
-                putExtra(
-                    com.plantdiseases.app.ui.analysis.AnalysisActivity.EXTRA_PLANT_ID,
-                    plantId,
-                )
-                // Garden scans must be server-diagnosed: an offline Aqua scan
-                // can't be attached to a plant, so force the default server
-                // model and skip the offline fallback.
-                putExtra(
-                    com.plantdiseases.app.ui.analysis.AnalysisActivity.EXTRA_FORCE_FAMILY,
-                    com.plantdiseases.app.util.ModelFamily.DEFAULT.id,
-                )
-            },
-        )
     }
 
     override fun attachBaseContext(newBase: Context) {
@@ -355,10 +218,6 @@ class PlantDetailActivity : AppCompatActivity() {
         }
         restoredTabIndex = savedInstanceState?.getInt(KEY_TAB, 0) ?: 0
         restoredScrollY = savedInstanceState?.getInt(KEY_SCROLL, 0) ?: 0
-        pendingScanFile = savedInstanceState
-            ?.getString(KEY_PENDING_SCAN_PATH)
-            ?.takeIf { it.isNotBlank() }
-            ?.let { java.io.File(it) }
         lunarNavigationState = savedInstanceState?.let(::readLunarNavigationState)
         buildLayout()
         onboardingCoordinator = OnboardingCoordinator(this, onboardingState)
@@ -379,7 +238,6 @@ class PlantDetailActivity : AppCompatActivity() {
                 restoredScrollY.takeIf { it > 0 } ?: binding.detailScroll.scrollY,
             )
         }
-        pendingScanFile?.absolutePath?.let { outState.putString(KEY_PENDING_SCAN_PATH, it) }
         (lunarCalendarView?.navigationState() ?: lunarNavigationState)?.let { state ->
             outState.putInt(KEY_LUNAR_YEAR, state.shownMonth.year)
             outState.putInt(KEY_LUNAR_MONTH, state.shownMonth.monthValue)
@@ -433,37 +291,17 @@ class PlantDetailActivity : AppCompatActivity() {
         }
 
         toolbar.apply {
-            // Cancel the default toolbar content insets so the custom
-            // title (declared in XML with a 48dp start margin to clear
-            // the nav icon) sits flush against the 16dp gutter.
             setContentInsetStartWithNavigation(0)
             setContentInsetsAbsolute(0, 0)
             setContentInsetsRelative(0, 0)
             setPadding(16.dp(this@PlantDetailActivity), 0, 16.dp(this@PlantDetailActivity), 0)
             setNavigationIconTint(getColor(R.color.toolbar_title))
             setNavigationOnClickListener { finish() }
-            inflateMenu(R.menu.plant_detail_menu)
-            setOnMenuItemClickListener { item ->
-                when (item.itemId) {
-                    R.id.action_set_cover_photo -> {
-                        pickCover.launch(arrayOf("image/*"))
-                        true
-                    }
-                    R.id.action_clear_cover_photo -> {
-                        lifecycleScope.launch {
-                            plantRepository.updateCoverPhoto(plantId, null)
-                            loadPlant()
-                        }
-                        true
-                    }
-                    R.id.action_delete_plant -> {
-                        header.confirmDeletePlant()
-                        true
-                    }
-                    else -> false
-                }
-            }
         }
+        binding.openDoctor.setOnClickListener {
+            currentPlant?.let { DoctorChatSheet.show(supportFragmentManager, it) }
+        }
+        binding.deletePlant.setOnClickListener { header.confirmDeletePlant() }
     }
 
     private fun loadPlant() {
@@ -509,12 +347,7 @@ class PlantDetailActivity : AppCompatActivity() {
         }
     }
 
-    /** Overview / Care / History / Gallery, the Garden refactor's plant
-     *  profile. History deliberately stacks Timeline
-     *  then Journal rather than a single chronologically-interleaved
-     *  feed: the two controllers keep their own independent rendering,
-     *  which is far lower-risk than rewriting both to emit into one
-     *  merged list without a working local compiler to verify it. */
+    /** Overview holds health, the scan timeline and the journal. The lunar calendar has its own tab. */
     private suspend fun render(
         plant: PlantEntity,
         scans: List<ScanEntity>,
@@ -533,29 +366,31 @@ class PlantDetailActivity : AppCompatActivity() {
         val activePlan = careRepository.activePlan(plant.id)
         val health = plantRepository.getPlantHealth(plant.id, acceptedScans, activePlan?.plan)
 
+        val roomName = plant.roomId?.let { roomRepository.getRoom(it)?.name }
         lunarNavigationState = lunarCalendarView?.navigationState() ?: lunarNavigationState
         content.removeAllViews()
         toolbarTitle.text = plant.name
-        val summaryAnchor = header.buildHeader(plant, acceptedScans, journalEntries, health)
+        val summaryAnchor = header.buildHeader(plant, acceptedScans, journalEntries, health, roomName)
         val actionsAnchor = header.buildActionRow()
         content.addView(summaryAnchor)
         content.addView(actionsAnchor)
 
-        val historyAnchor = header.buildTabs(
+        val tabsAnchor = header.buildTabs(
+            parent = content,
             overviewContainer = { overviewContainer },
             careContainer = { careContainer },
-            historyContainer = { historyContainer },
+            lunarContainer = { lunarContainer },
             galleryContainer = { galleryContainer },
         ).also { tabLayout = it }
-        content.addView(historyAnchor)
+        content.addView(tabsAnchor)
 
         overviewContainer = tabContainer()
         careContainer = tabContainer().apply { visibility = View.GONE }
-        historyContainer = tabContainer().apply { visibility = View.GONE }
+        lunarContainer = tabContainer().apply { visibility = View.GONE }
         galleryContainer = tabContainer().apply { visibility = View.GONE }
         content.addView(overviewContainer)
         content.addView(careContainer)
-        content.addView(historyContainer)
+        content.addView(lunarContainer)
         content.addView(galleryContainer)
         applyRestoredTabSelection()
 
@@ -565,8 +400,8 @@ class PlantDetailActivity : AppCompatActivity() {
         overviewContainer.addView(buildAddObservationEntry())
         extraCards.buildProgressionCard(acceptedScans, currentPlant)?.let { overviewContainer.addView(it) }
         extraCards.buildGuideLink(acceptedScans)?.let { overviewContainer.addView(it) }
-        overviewContainer.addView(sectionLabel(R.string.lunar_title))
-        overviewContainer.addView(
+        lunarContainer.addView(sectionLabel(R.string.lunar_title))
+        lunarContainer.addView(
             LunarCalendarView(this).apply {
                 setSpecies(plant.scientificName, plant.commonName ?: plant.species)
                 setProAccess(entitlementRepository.allows(ProFeature.LUNAR_FULL_CALENDAR)) {
@@ -589,16 +424,15 @@ class PlantDetailActivity : AppCompatActivity() {
         extraCards.buildAdaptiveWateringChip(wateringSuggestion, currentPlant)?.let { careContainer.addView(it) }
         careContainer.addView(extraCards.buildLightMeterEntry(plant))
         careContainer.addView(extraCards.buildWaterCalculatorEntry(plant))
-        val assistantAnchor = extraCards.buildDoctorEntry(plant)
-        careContainer.addView(assistantAnchor)
+        val assistantAnchor = binding.openDoctor
 
         // ── History — Timeline then Journal, both visible together ──────
         timelineContainer = tabContainer()
-        historyContainer.addView(sectionLabel(R.string.timeline))
-        historyContainer.addView(timelineContainer)
+        overviewContainer.addView(sectionLabel(R.string.timeline))
+        overviewContainer.addView(timelineContainer)
         journalContainer = tabContainer()
-        historyContainer.addView(sectionLabel(R.string.plant_journal))
-        historyContainer.addView(journalContainer)
+        overviewContainer.addView(sectionLabel(R.string.plant_journal))
+        overviewContainer.addView(journalContainer)
         timeline.renderTimeline(timelineContainer, plantId, acceptedScans)
         journal.renderJournal(journalContainer, plantId, journalEntries)
 
@@ -610,7 +444,7 @@ class PlantDetailActivity : AppCompatActivity() {
         onboardingCoordinator.registerAnchor(OnboardingAnchorKey.GARDEN_PLANT_SUMMARY, summaryAnchor)
         onboardingCoordinator.registerAnchor(OnboardingAnchorKey.GARDEN_PLANT_ACTIONS, actionsAnchor)
         onboardingCoordinator.registerAnchor(OnboardingAnchorKey.GARDEN_PLANT_CARE, careAnchor)
-        onboardingCoordinator.registerAnchor(OnboardingAnchorKey.GARDEN_PLANT_HISTORY, historyAnchor)
+        onboardingCoordinator.registerAnchor(OnboardingAnchorKey.GARDEN_PLANT_HISTORY, tabsAnchor)
         onboardingCoordinator.registerAnchor(
             OnboardingAnchorKey.GARDEN_PLANT_ASSISTANT,
             assistantAnchor,
@@ -680,6 +514,5 @@ class PlantDetailActivity : AppCompatActivity() {
         private const val KEY_LUNAR_YEAR = "plant_detail_lunar_year"
         private const val KEY_LUNAR_MONTH = "plant_detail_lunar_month"
         private const val KEY_LUNAR_SELECTED_DAY = "plant_detail_lunar_selected_day"
-        private const val KEY_PENDING_SCAN_PATH = "plant_detail_pending_scan_path"
     }
 }

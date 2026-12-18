@@ -23,7 +23,6 @@ import androidx.fragment.app.Fragment
 import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.repeatOnLifecycle
 import com.bumptech.glide.Glide
-import com.google.android.material.bottomnavigation.BottomNavigationView
 import com.plantdiseases.app.BuildConfig
 import com.plantdiseases.app.MainActivity
 import com.plantdiseases.app.PlantDiseasesApp
@@ -188,14 +187,6 @@ class ProfileFragment : Fragment() {
         // on the plant detail with per-plant context. The
         // corresponding cardLightMeter view was deleted from the
         // layout XML in the same pass.
-
-        // Profile empty state CTA
-        binding.btnStartScan.setOnClickListener {
-            // Select the Scan bottom-nav tab (routes through MainActivity) rather
-            // than navigating the camera into Profile's own back stack.
-            requireActivity().findViewById<BottomNavigationView>(R.id.bottom_navigation)
-                ?.selectedItemId = R.id.cameraFragment
-        }
 
         // The tips library moved into the Guide handbook (Home → Guide →
         // App help) — Profile is settings + personal stats only now.
@@ -702,13 +693,11 @@ class ProfileFragment : Fragment() {
             // counts even while their short-lived correction rows persist.
             if (stats.totalScans == 0) {
                 binding.statsLayout.visibility = View.GONE
-                binding.emptyState.visibility = View.VISIBLE
-                registerOnboardingAnchors(binding.emptyState)
+                registerOnboardingAnchors(binding.rowMyScans.root)
                 return@launch
             }
 
             binding.statsLayout.visibility = View.VISIBLE
-            binding.emptyState.visibility = View.GONE
 
             // 7-day activity bar chart + top recurring issues.
             binding.barWeek.setBars(

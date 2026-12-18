@@ -92,6 +92,9 @@ class CameraFragment : Fragment() {
      *  Grant button is the retry path. */
     private var permissionAsked = false
 
+    private val targetPlantId: Long?
+        get() = arguments?.getLong(ARG_PLANT_ID, -1L)?.takeIf { it > 0 }
+
     /** When true, the camera runs as the species-identification front-end
      *  (hosted by SpeciesIdentifyActivity): no model picker / scan-tips /
      *  community menu, and a captured+cropped photo is handed back to the
@@ -123,6 +126,9 @@ class CameraFragment : Fragment() {
 
         private const val PREFS_NAME = "plantdiseases_prefs"
         private const val KEY_GRID_OVERLAY = "grid_overlay_enabled"
+
+        const val ARG_PLANT_ID = "scan_plant_id"
+        const val ARG_PLANT_NAME = "scan_plant_name"
 
         /** Set in the fragment arguments to run the camera as a species
          *  identification front-end (see [identifyMode]). */
@@ -220,6 +226,18 @@ class CameraFragment : Fragment() {
         // don't sit under the clock — the live preview loses that same
         // sliver from the top, same as it always did under the toolbar.
         binding.root.applyStatusBarTopInset()
+        if (targetPlantId != null) {
+            binding.scanPlantName.text = getString(R.string.scan_for_plant, arguments?.getString(ARG_PLANT_NAME))
+            binding.scanTarget.visibility = View.VISIBLE
+            binding.closeScan.setOnClickListener { requireActivity().finish() }
+            val controls = binding.controlsPanel
+            val basePadding = controls.paddingBottom
+            androidx.core.view.ViewCompat.setOnApplyWindowInsetsListener(controls) { view, insets ->
+                val bottom = insets.getInsets(androidx.core.view.WindowInsetsCompat.Type.systemBars()).bottom
+                view.setPadding(view.paddingLeft, view.paddingTop, view.paddingRight, basePadding + bottom)
+                insets
+            }
+        }
 
         // Restore the in-flight crop/capture handoff so a process-death while
         // the cropper or camera is foregrounded doesn't orphan the result.
@@ -309,7 +327,7 @@ class CameraFragment : Fragment() {
      */
     private fun applyOfflineScanState() {
         binding.offlineBanner.setText(
-            if (AquaClassifier.isAvailable(requireContext())) {
+            if (targetPlantId == null && AquaClassifier.isAvailable(requireContext())) {
                 R.string.offline_notice_scan_on_device
             } else {
                 R.string.offline_notice_scan_unavailable
@@ -528,10 +546,10 @@ class CameraFragment : Fragment() {
      */
     private fun refuseOffline(): Boolean {
         if (!isOffline) return false
-        if (!identifyMode && AquaClassifier.isAvailable(requireContext())) return false
+        if (!identifyMode && targetPlantId == null && AquaClassifier.isAvailable(requireContext())) return false
         Toast.makeText(
             requireContext(),
-            if (identifyMode) {
+            if (identifyMode || targetPlantId != null) {
                 R.string.offline_action_unavailable
             } else {
                 R.string.offline_scan_needs_model
@@ -707,9 +725,11 @@ class CameraFragment : Fragment() {
         // Only the offline choice is handed over: online, analysis runs the
         // default server model and keeps its own fallback to the on-device
         // model if the connection drops on the way.
-        val override = effectiveFamily().takeIf { it.onDevice }
+        val plantId = targetPlantId
+        val override = if (plantId != null) ModelFamily.DEFAULT else effectiveFamily().takeIf { it.onDevice }
         val intent = Intent(requireContext(), AnalysisActivity::class.java).apply {
             putExtra(AnalysisActivity.EXTRA_IMAGE_PATH, imagePath)
+            if (plantId != null) putExtra(AnalysisActivity.EXTRA_PLANT_ID, plantId)
             // Camera-origin flag: gates the post-verdict device-gallery
             // autosave in AnalysisActivity (gallery imports are never
             // autosaved — the user already has that photo).
@@ -721,6 +741,7 @@ class CameraFragment : Fragment() {
             override?.let { putExtra(AnalysisActivity.EXTRA_FORCE_FAMILY, it.id) }
         }
         startActivity(intent)
+        if (plantId != null) requireActivity().finish()
     }
 
     private fun toggleFlash() {

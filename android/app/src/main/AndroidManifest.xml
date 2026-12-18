@@ -138,6 +138,11 @@
             android:screenOrientation="portrait" />
 
         <activity
+            android:name=".ui.garden.PlantScanActivity"
+            android:exported="false"
+            android:screenOrientation="portrait" />
+
+        <activity
             android:name=".ui.garden.PlantDetailActivity"
             android:exported="false"
             android:screenOrientation="portrait" />

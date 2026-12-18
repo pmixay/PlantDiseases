@@ -198,7 +198,7 @@ internal class TourContent(
             setPadding(inset, inset, inset, inset)
         }
         val title = label(R.string.tour_context, 14, true)
-        title.setCompoundDrawablesRelativeWithIntrinsicBounds(R.drawable.ic_care, 0, 0, 0)
+        title.setCompoundDrawablesRelativeWithIntrinsicBounds(R.drawable.ic_doctor_chat, 0, 0, 0)
         title.compoundDrawableTintList = android.content.res.ColorStateList.valueOf(green)
         title.compoundDrawablePadding = dp(8)
         title.gravity = Gravity.CENTER_VERTICAL

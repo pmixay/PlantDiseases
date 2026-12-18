@@ -112,6 +112,14 @@ class HelperProfileActivity : AppCompatActivity() {
         binding.tvStatAccepted.text = statText(getString(R.string.forum_stat_accepted, profile.stats.acceptedAnswers))
         binding.tvStatSaved.text = statText(getString(R.string.forum_stat_saved, profile.stats.plantsSaved))
         binding.tvStatTaught.text = statText(getString(R.string.forum_stat_taught, profile.stats.labelsTaught))
+        listOf(binding.tvStatAccepted, binding.tvStatSaved, binding.tvStatTaught).forEach { tile ->
+            tile.setOnClickListener {
+                MaterialAlertDialogBuilder(this)
+                    .setMessage(R.string.helper_counts)
+                    .setPositiveButton(android.R.string.ok, null)
+                    .show()
+            }
+        }
         renderDiscount(profile.discount)
         binding.tvAchievementsTitle.text = getString(R.string.forum_achievements_title, profile.earned, profile.total)
         binding.rvAchievements.adapter = AchievementAdapter(profile.achievements, ::explain)

@@ -1,13 +1,4 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!--
-    Camera screen.
-
-    Material 3 flat surfaces — no translucent glass effects. The bottom
-    panel sits on ``surface`` with a soft top shadow, and on-preview
-    controls (flash, focus, zoom badge) use plain dark scrims so they
-    stay readable on bright leaves without competing with the live
-    image. The shutter is the single capture trigger.
--->
 <androidx.constraintlayout.widget.ConstraintLayout
     xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:app="http://schemas.android.com/apk/res-auto"
@@ -48,6 +39,38 @@
         app:layout_constraintStart_toStartOf="parent"
         app:layout_constraintEnd_toEndOf="parent" />
 
+    <LinearLayout
+        android:id="@+id/scan_target"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:padding="12dp"
+        android:visibility="gone"
+        android:gravity="center_vertical"
+        android:orientation="horizontal"
+        app:layout_constraintTop_toBottomOf="@id/offline_banner">
+        <ImageButton
+            android:id="@+id/close_scan"
+            android:layout_width="48dp"
+            android:layout_height="48dp"
+            android:background="@drawable/bg_camera_pill"
+            android:contentDescription="@string/cancel"
+            android:src="@drawable/ic_close"
+            app:tint="@android:color/white" />
+        <Space android:layout_width="0dp" android:layout_weight="1" android:layout_height="1dp" />
+        <TextView
+            android:id="@+id/scan_plant_name"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:maxWidth="216dp"
+            android:maxLines="1"
+            android:ellipsize="end"
+            android:paddingHorizontal="16dp"
+            android:paddingVertical="10dp"
+            android:background="@drawable/bg_camera_pill"
+            android:textColor="@android:color/white"
+            android:textSize="16sp" />
+    </LinearLayout>
+
     <!-- Shutter flash overlay. -->
     <View
         android:id="@+id/shutter_flash"
@@ -85,7 +108,7 @@
         android:gravity="center"
         android:background="?attr/colorSurface"
         android:visibility="gone"
-        app:layout_constraintTop_toTopOf="parent"
+        app:layout_constraintTop_toBottomOf="@id/scan_target"
         app:layout_constraintBottom_toTopOf="@id/controls_panel">
 
         <ImageView
@@ -114,7 +137,7 @@
 
     </LinearLayout>
 
-    <!-- Bottom controls panel — clean opaque surface, rounded top. -->
+
     <LinearLayout
         android:id="@+id/controls_panel"
         android:layout_width="match_parent"
@@ -123,7 +146,7 @@
         android:background="@drawable/bg_camera_panel"
         android:paddingTop="@dimen/space_xl"
         android:paddingBottom="@dimen/space_md"
-        android:elevation="8dp"
+
         app:layout_constraintBottom_toBottomOf="parent">
 
         <!-- Capture / Gallery row. -->
@@ -147,6 +170,8 @@
                 app:icon="@drawable/ic_gallery"
                 app:iconGravity="textStart"
                 app:iconPadding="0dp"
+                app:backgroundTint="@color/camera_control_scrim"
+                app:iconTint="@android:color/white"
                 app:cornerRadius="28dp" />
 
             <Space
@@ -201,6 +226,8 @@
                 app:icon="@drawable/ic_flash_off"
                 app:iconGravity="textStart"
                 app:iconPadding="0dp"
+                app:backgroundTint="@color/camera_control_scrim"
+                app:iconTint="@android:color/white"
                 app:cornerRadius="28dp" />
 
         </LinearLayout>

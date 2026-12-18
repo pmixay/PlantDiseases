@@ -282,7 +282,7 @@
     <string name="guidance_garden_plant_summary">Здесь - вид растения, сканы, заметки и поливы.</string>
     <string name="guidance_garden_plant_actions">Отметьте полив, добавьте заметку, начните скан или откройте ещё действия.</string>
     <string name="guidance_garden_plant_care">Здесь находится план ухода и лечения.</string>
-    <string name="guidance_garden_plant_history">Переключайтесь между историей, фото и заметками.</string>
+    <string name="guidance_garden_plant_history">История теперь в «Обзоре». Рядом находятся уход, лунный календарь и галерея.</string>
     <string name="guidance_garden_plant_assistant">Спросите ИИ-помощника об уходе за растением.</string>
     <string name="guidance_gallery_filters">Фильтруйте сканы: все, здоровые или с болезнями.</string>
     <string name="guidance_gallery_results">Здесь можно снова открыть готовые сканы.</string>
@@ -563,7 +563,7 @@
         <item quantity="many">%d просрочено</item>
         <item quantity="other">%d просрочено</item>
     </plurals>
-    <string name="calendar_all_caught_up">Всё сделано 🌿</string>
+    <string name="calendar_all_caught_up">Всё сделано</string>
     <string name="calendar_empty_day">На этот день задач нет</string>
     <string name="calendar_show_done">Показать выполненные (%1$d)</string>
     <string name="calendar_hide_done">Скрыть выполненные</string>
@@ -1449,4 +1449,40 @@
 <string name="metered_view_pro">Посмотреть тарифы</string>
 <string name="metered_not_now">Не сейчас</string>
 <string name="metered_retry_photo">Повторить с этим фото</string>
+    <string name="helper_counts">Ответ засчитывается, когда автор вопроса принимает его. Растение считается спасённым, когда автор затем сообщает о выздоровлении. Метка засчитывается, если ваш диагноз совпал с согласованным диагнозом в публикации, разрешённой для обучения.</string>
+    <string name="compare_feature">Возможности</string>
+    <string name="compare_free">Free</string>
+    <string name="compare_scans">Облачные сканы в день</string>
+    <string name="compare_doctor">Вопросы ИИ в день</string>
+    <string name="compare_identify">Определения вида в день</string>
+    <string name="compare_frontier">Точные сканы в день</string>
+    <string name="compare_lunar">Весь лунный календарь</string>
+    <string name="compare_priority">Приоритет в сообществе</string>
+    <string name="compare_better">Улучшенные ответы ИИ</string>
+    <string name="compare_steps">Пошаговые планы ИИ</string>
+    <string name="compare_included">Включено</string>
+    <string name="compare_none">Недоступно</string>
+    <string name="compare_choice">%1$s · %2$s</string>
+    <string name="compare_high">Выше</string>
+    <string name="compare_top">Макс.</string>
+    <string name="room_add_plant_here">Добавить в «%1$s»</string>
+    <string name="scan_for_plant">Для «%1$s»</string>
+    <string name="compare_title">Тарифы</string>
+    <string name="home_short_light">Свет</string>
+    <string name="home_short_water">Полив</string>
+    <string name="home_short_symptom">Симптомы</string>
+    <string name="home_short_guide">Гид</string>
+    <string name="plant_tab_lunar">Луна</string>
+    <plurals name="plant_entry_count">
+        <item quantity="one">%d запись</item>
+        <item quantity="few">%d записи</item>
+        <item quantity="many">%d записей</item>
+        <item quantity="other">%d записи</item>
+    </plurals>
+    <plurals name="plant_watering_count">
+        <item quantity="one">%d полив</item>
+        <item quantity="few">%d полива</item>
+        <item quantity="many">%d поливов</item>
+        <item quantity="other">%d полива</item>
+    </plurals>
 </resources>

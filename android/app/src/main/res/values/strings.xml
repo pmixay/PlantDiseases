@@ -276,7 +276,7 @@
     <string name="guidance_garden_plant_summary">See this plant’s identity, scans, notes, and watering history.</string>
     <string name="guidance_garden_plant_actions">Record watering or a note, start a scan, or open more actions.</string>
     <string name="guidance_garden_plant_care">View this plant’s care and treatment plan.</string>
-    <string name="guidance_garden_plant_history">Switch between health history, photos, and notes.</string>
+    <string name="guidance_garden_plant_history">See history in Overview. Switch to Care, the lunar calendar or the gallery.</string>
     <string name="guidance_garden_plant_assistant">Ask the AI assistant about plant care.</string>
     <string name="guidance_gallery_filters">Filter scans by all, healthy, or diseased.</string>
     <string name="guidance_gallery_results">Reopen completed scans here.</string>
@@ -565,7 +565,7 @@
         <item quantity="one">%d overdue</item>
         <item quantity="other">%d overdue</item>
     </plurals>
-    <string name="calendar_all_caught_up">All caught up 🌿</string>
+    <string name="calendar_all_caught_up">All caught up</string>
     <string name="calendar_empty_day">Nothing scheduled for this day</string>
     <string name="calendar_show_done">Show completed (%1$d)</string>
     <string name="calendar_hide_done">Hide completed</string>
@@ -1451,4 +1451,36 @@
 <string name="metered_view_pro">See plans</string>
 <string name="metered_not_now">Not now</string>
 <string name="metered_retry_photo">Try this photo again</string>
+    <string name="helper_counts">An answer counts when the author accepts it. A recovery counts when the author later reports that the plant recovered. Labels count when your diagnosis matches the agreed label on a post shared for training.</string>
+    <string name="compare_feature">Features</string>
+    <string name="compare_free">Free</string>
+    <string name="compare_scans">Cloud scans / day</string>
+    <string name="compare_doctor">AI questions / day</string>
+    <string name="compare_identify">Species IDs / day</string>
+    <string name="compare_frontier">High-precision scans / day</string>
+    <string name="compare_lunar">Full lunar calendar</string>
+    <string name="compare_priority">Community priority</string>
+    <string name="compare_better">Enhanced AI answers</string>
+    <string name="compare_steps">Step-by-step AI plans</string>
+    <string name="compare_included">Included</string>
+    <string name="compare_none">Not included</string>
+    <string name="compare_choice">%1$s · %2$s</string>
+    <string name="compare_high">High</string>
+    <string name="compare_top">Top</string>
+    <string name="room_add_plant_here">Add to %1$s</string>
+    <string name="scan_for_plant">For %1$s</string>
+    <string name="compare_title">Compare plans</string>
+    <string name="home_short_light">Light</string>
+    <string name="home_short_water">Water</string>
+    <string name="home_short_symptom">Symptoms</string>
+    <string name="home_short_guide">Guide</string>
+    <string name="plant_tab_lunar">Lunar</string>
+    <plurals name="plant_entry_count">
+        <item quantity="one">%d entry</item>
+        <item quantity="other">%d entries</item>
+    </plurals>
+    <plurals name="plant_watering_count">
+        <item quantity="one">%d watering</item>
+        <item quantity="other">%d waterings</item>
+    </plurals>
 </resources>

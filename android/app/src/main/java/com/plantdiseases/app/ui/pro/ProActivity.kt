@@ -5,14 +5,10 @@ import android.content.Context
 import android.content.Intent
 import android.net.Uri
 import android.os.Bundle
-import android.view.MotionEvent
-import android.view.View
-import android.widget.LinearLayout
 import android.widget.Toast
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
-import androidx.core.view.doOnNextLayout
 import androidx.core.view.isVisible
 import androidx.core.view.updatePadding
 import androidx.lifecycle.Lifecycle
@@ -44,7 +40,6 @@ import java.time.Instant
 import java.util.Date
 import java.util.Locale
 import javax.inject.Inject
-import kotlin.math.abs
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
 
@@ -73,10 +68,7 @@ class ProActivity : AppCompatActivity() {
     /** The billing period the plan cards show; yearly is the default offer. */
     private var yearly = true
 
-    private lateinit var planCards: List<View>
-    private var touchingPlans = false
-    private var plansPlaced = false
-    private val snapToPage = Runnable { snapToNearestPlan() }
+    private var chosenTier = SubscriptionTier.PLUS
 
     override fun attachBaseContext(newBase: Context) {
         super.attachBaseContext(LocaleHelper.applyLocale(newBase))
@@ -92,8 +84,7 @@ class ProActivity : AppCompatActivity() {
         setContentView(binding.root)
         ViewCompat.setOnApplyWindowInsetsListener(binding.root) { view, insets ->
             val bars = insets.getInsets(WindowInsetsCompat.Type.systemBars())
-            view.updatePadding(top = bars.top)
-            binding.proScroll.updatePadding(bottom = bars.bottom)
+            view.updatePadding(top = bars.top, bottom = bars.bottom)
             insets
         }
         binding.toolbar.setNavigationOnClickListener { finish() }
@@ -101,12 +92,16 @@ class ProActivity : AppCompatActivity() {
         yearly = savedInstanceState?.getBoolean(STATE_YEARLY, true) ?: true
         renderPeriod()
         checkout = CheckoutAttempt.restore(savedInstanceState)
-        renderPrices()
         binding.btnPeriodMonthly.setOnClickListener { setPeriod(false) }
         binding.btnPeriodYearly.setOnClickListener { setPeriod(true) }
-        setUpPlanPager()
-        binding.btnPlus.setOnClickListener { startPurchase(SubscriptionTier.PLUS) }
-        binding.btnPro.setOnClickListener { startPurchase(SubscriptionTier.PRO) }
+        if (savedInstanceState?.getBoolean(STATE_PRO) == true) chosenTier = SubscriptionTier.PRO
+        buildPlanComparison(binding.comparisonHeader, binding.comparisonRows)
+        binding.planIndicator.isSelected = true
+        binding.planOptions.addOnLayoutChangeListener { _, _, _, _, _, _, _, _, _ -> positionIndicator(false) }
+        binding.selectPlus.setOnClickListener { selectTier(SubscriptionTier.PLUS) }
+        binding.selectPro.setOnClickListener { selectTier(SubscriptionTier.PRO) }
+        binding.btnSubscribe.setOnClickListener { startPurchase(chosenTier) }
+        renderEntitlement()
         binding.btnRestore.setOnClickListener { restorePurchase() }
         binding.btnRefresh.setOnClickListener { refreshEntitlement() }
         binding.btnManageSubscription.setOnClickListener { openSubscriptionManagement() }
@@ -124,6 +119,7 @@ class ProActivity : AppCompatActivity() {
     override fun onSaveInstanceState(outState: Bundle) {
         super.onSaveInstanceState(outState)
         outState.putBoolean(STATE_YEARLY, yearly)
+        outState.putBoolean(STATE_PRO, chosenTier == SubscriptionTier.PRO)
         checkout?.save(outState)
     }
 
@@ -141,72 +137,33 @@ class ProActivity : AppCompatActivity() {
         binding.tvPeriodHint.setText(if (yearly) R.string.pro_yearly_hint else R.string.plan_monthly_hint)
     }
 
-    /**
-     * The plans sit in a row you swipe sideways: each card snaps to the centre
-     * with its neighbour peeking in. Cards the account already holds drop out of
-     * the row.
-     */
-    private fun setUpPlanPager() {
-        planCards = listOf(binding.cardFree, binding.cardPlus, binding.cardPro)
-        val scroller = binding.planScroller
-        scroller.setOnScrollChangeListener { _, _, _, _, _ ->
-            scroller.removeCallbacks(snapToPage)
-            if (!touchingPlans) scroller.postDelayed(snapToPage, SNAP_DELAY_MS)
-        }
-        scroller.setOnTouchListener { _, event ->
-            when (event.actionMasked) {
-                MotionEvent.ACTION_DOWN -> touchingPlans = true
-                MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
-                    touchingPlans = false
-                    scroller.removeCallbacks(snapToPage)
-                    scroller.postDelayed(snapToPage, SNAP_DELAY_MS)
-                }
-            }
-            false
-        }
-        scroller.addOnLayoutChangeListener { _, left, _, right, _, oldLeft, _, oldRight, _ ->
-            if (right - left != oldRight - oldLeft) layoutPlanPager()
-        }
+    private fun selectTier(tier: SubscriptionTier) {
+        if (busy || currentTier().includes(tier)) return
+        chosenTier = tier
+        positionIndicator(true)
     }
 
-    private fun visibleCards(): List<View> = planCards.filter { it.isVisible }
-
-    /** Sizes the cards so one fills most of the width and the next peeks in. */
-    private fun layoutPlanPager() {
-        val width = binding.planScroller.width
-        val shown = visibleCards()
-        binding.planScroller.isVisible = shown.isNotEmpty()
-        if (width <= 0 || shown.isEmpty()) return
-        val margin = resources.getDimensionPixelSize(R.dimen.space_xs)
-        val cardWidth = if (shown.size == 1) width - 2 * margin else (width * CARD_WIDTH_SHARE).toInt()
-        var changed = false
-        shown.forEach { card ->
-            val params = card.layoutParams as LinearLayout.LayoutParams
-            if (params.width != cardWidth) {
-                params.width = cardWidth
-                card.layoutParams = params
-                changed = true
+    private fun positionIndicator(animate: Boolean) {
+        val pro = chosenTier == SubscriptionTier.PRO
+        binding.selectPlus.isSelected = !pro
+        binding.selectPro.isSelected = pro
+        val selected = if (pro) binding.selectPro else binding.selectPlus
+        val indicator = binding.planIndicator
+        if (selected.width == 0) return
+        // A match-parent indicator would expand the wrap-content footer over the table.
+        if (indicator.layoutParams.width != selected.width || indicator.layoutParams.height != selected.height) {
+            indicator.layoutParams = indicator.layoutParams.apply {
+                width = selected.width
+                height = selected.height
             }
         }
-        val side = if (shown.size == 1) 0 else (width - cardWidth) / 2 - margin
-        binding.planRow.setPadding(side.coerceAtLeast(0), 0, side.coerceAtLeast(0), 0)
-        if (!plansPlaced) {
-            plansPlaced = true
-            fun showFirstPlan() = binding.planScroller.scrollTo(pageTarget(shown.first()), 0)
-            if (changed) binding.planRow.doOnNextLayout { showFirstPlan() } else showFirstPlan()
+        indicator.animate().cancel()
+        val offset = selected.left.toFloat()
+        if (animate) {
+            indicator.animate().translationX(offset).setDuration(180L).start()
+        } else {
+            indicator.translationX = offset
         }
-    }
-
-    private fun pageTarget(card: View): Int {
-        val width = binding.planScroller.width
-        val max = (binding.planRow.width - width).coerceAtLeast(0)
-        return (card.left + card.width / 2 - width / 2).coerceIn(0, max)
-    }
-
-    private fun snapToNearestPlan() {
-        val scroller = binding.planScroller
-        val target = visibleCards().map(::pageTarget).minByOrNull { abs(it - scroller.scrollX) } ?: return
-        if (abs(target - scroller.scrollX) > SNAP_SLOP_PX) scroller.smoothScrollTo(target, 0)
     }
 
     private fun currentTier(): SubscriptionTier = EntitlementPolicy.tier(entitlementState)
@@ -230,8 +187,16 @@ class ProActivity : AppCompatActivity() {
 
     private fun renderPrices() {
         val locale = Locale.forLanguageTag(LocaleHelper.getSavedLanguage(this))
-        binding.tvPlusPrice.text = SubscriptionCatalog.price(SubscriptionTier.PLUS, billingPeriod(), locale)
-        binding.tvProPrice.text = SubscriptionCatalog.price(SubscriptionTier.PRO, billingPeriod(), locale)
+        binding.selectPlus.text = getString(
+            R.string.compare_choice,
+            getString(R.string.plan_plus_title),
+            SubscriptionCatalog.price(SubscriptionTier.PLUS, billingPeriod(), locale),
+        )
+        binding.selectPro.text = getString(
+            R.string.compare_choice,
+            getString(R.string.plan_pro_title),
+            SubscriptionCatalog.price(SubscriptionTier.PRO, billingPeriod(), locale),
+        )
     }
 
     private fun startPurchase(target: SubscriptionTier) {
@@ -513,13 +478,10 @@ class ProActivity : AppCompatActivity() {
         val signedIn = authRepository.state.value is AuthState.Authenticated
         val canRestore = billingReadySnapshot()?.let(::allowedProductIds).orEmpty().isNotEmpty()
 
-        // Always tappable for a plan the account lacks: a guest's tap opens
-        // sign-in, a tap before payments open says so, and only a real purchase
-        // reaches the pay sheet (see startPurchase).
-        fun canBuy(target: SubscriptionTier): Boolean = !busy && !tier.includes(target)
-        binding.btnPlus.isEnabled = canBuy(SubscriptionTier.PLUS)
-        binding.btnPro.isEnabled = canBuy(SubscriptionTier.PRO)
-        binding.btnPro.setText(
+        binding.btnSubscribe.isVisible = ProUi.PAYMENTS_OPEN
+        binding.salesClosed.isVisible = !ProUi.PAYMENTS_OPEN
+        binding.btnSubscribe.isEnabled = !busy && !tier.includes(chosenTier)
+        binding.btnSubscribe.setText(
             if (tier == SubscriptionTier.PLUS) R.string.plan_upgrade_to_pro else R.string.pro_subscribe,
         )
         binding.btnRestore.isEnabled = !busy && signedIn && canRestore
@@ -530,10 +492,9 @@ class ProActivity : AppCompatActivity() {
         // Free plan card: a guest signs in here; a member sees it is their plan.
         binding.btnFreeSignIn.isVisible = guest
         binding.tvFreeGuestNote.isVisible = guest
-        binding.tvFreeCurrent.isVisible = signedIn && entitlementState is EntitlementState.Ready
 
         when {
-            !ProUi.PAYMENTS_OPEN -> showBillingMessage(R.string.plan_payments_soon)
+            !ProUi.PAYMENTS_OPEN -> binding.tvBillingMessage.isVisible = false
             guest -> showBillingMessage(R.string.pro_sign_in_required)
             entitlementState is EntitlementState.Checking ->
                 showBillingMessage(R.string.pro_status_checking)
@@ -550,16 +511,11 @@ class ProActivity : AppCompatActivity() {
         val tier = currentTier()
         val plusVisible = shouldShowPlanCard(tier, SubscriptionTier.PLUS)
         val proVisible = shouldShowPlanCard(tier, SubscriptionTier.PRO)
-        binding.cardPlus.isVisible = plusVisible
-        binding.cardPro.isVisible = proVisible
-        val anyVisible = plusVisible || proVisible
-        // The Free card shows until a paid plan is active.
-        val freeVisible = tier == SubscriptionTier.FREE
-        binding.cardFree.isVisible = freeVisible
-        binding.tvChoosePlan.isVisible = anyVisible || freeVisible
-        binding.togglePeriod.isVisible = anyVisible
-        binding.tvPeriodHint.isVisible = anyVisible
-        layoutPlanPager()
+        binding.planControls.isVisible = plusVisible || proVisible
+        binding.selectPlus.isVisible = plusVisible
+        binding.selectPro.isVisible = proVisible
+        if (!plusVisible) chosenTier = SubscriptionTier.PRO
+        positionIndicator(false)
         renderPrices()
     }
 
@@ -635,10 +591,7 @@ class ProActivity : AppCompatActivity() {
         private const val STATE_YEARLY = "pro.yearly"
         private const val PAYMENT_TIMEOUT_MS = 10_000L
 
-        /** Share of the width one plan card takes; the rest lets the next card peek in. */
-        private const val CARD_WIDTH_SHARE = 0.82f
-        private const val SNAP_DELAY_MS = 90L
-        private const val SNAP_SLOP_PX = 2
+        private const val STATE_PRO = "pro.selectedPro"
 
         fun intent(context: Context): Intent = Intent(context, ProActivity::class.java)
     }

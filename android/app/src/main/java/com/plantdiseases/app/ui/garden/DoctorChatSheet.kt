@@ -190,6 +190,7 @@ class DoctorChatSheet : BottomSheetDialogFragment() {
         behavior.maxHeight = maxHeight
         behavior.peekHeight = maxHeight
         behavior.skipCollapsed = true
+        behavior.setShouldRemoveExpandedCorners(false)
         behavior.state = BottomSheetBehavior.STATE_EXPANDED
 
         // Resolve the session. Normal path: show() set plant/scan directly.
