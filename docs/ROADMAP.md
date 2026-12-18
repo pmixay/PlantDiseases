@@ -20,9 +20,9 @@ open); data and human-task items are as last recorded. Line counts are approxima
 | **App** | 1.9 / versionCode 19 on RuStore since 2026-11-22, and it stays the current version for now (no release planned). Later app work waits on the branch for the next release. Free, Plus and Pro are shown, payment stays off (`ProUi.PAYMENTS_OPEN = false`). |
 | **Server** | `main`'s app API and account service have the second-opinion system retired and scan likes, author profiles and scan report/block removed, and following spaces added. For 1.9, which still calls those routes, the reads answer empty (`routes_legacy_app.py`, outside the schema) so its opinion poll stops retrying; the retired writes and profiles answer 404, which 1.9 shows as a failed action. |
 | **Model** | 2.7.6 deployed 2026-12-18 (dataset v9; ledger and served holdout table in `MODEL_HISTORY.md`): gamma and Aqua from `combined-336` (ledger #32), 90.0% accuracy on the 653-photo v9 holdout against 76.7% for 2.7.5, and frontier switched on with ledger #35 (336 px, smooth-mixed INT8), 93.7% on that holdout. The default notebook recipe is gamma at 336 px with the area-weighted vote sealed in `classes.json`; frontier also trains at 336 px with that vote. |
-| **iPhone** | A SwiftUI app in `ios/` (iOS 18 and later, Liquid Glass on iOS 26 and later) whose screens are rebuilt after the Android app's, with its texts, icons and colours read from the Android sources at build time: scanner, result, species page, plant doctor, garden and care, guide, community with posting and the map, Yandex ID and email sign-in, the account screens. CI builds an unsigned `.ipa` and runs demo-mode UI tests on a simulator. It has not run on a physical iPhone and is not on the App Store. Coverage and differences from Android: `../ios/README.md`. |
+| **iPhone** | A SwiftUI app in `ios/` (iOS 18 and later, Liquid Glass on iOS 26 and later) whose screens are rebuilt after the Android app's, with its texts, icons and colours read from the Android sources at build time: scanner, result, species page, plant doctor, garden and care, guide, community with posting and the map, Yandex ID and email sign-in, the account screens. CI builds an unsigned `.ipa` and runs demo-mode UI tests on a simulator. The owner has tested it on a physical iPhone; it is not on the App Store. Coverage and differences from Android: `../ios/README.md`. |
 | **Accounts backend** | Live on the production VDS under `/id/`; real Yandex flow and deletion verified; email sign-in live (owner, 2026-12-14); privacy policy served at `/privacy.html`; a Telegram alert watches for stuck deletions. No backup job (owner's decision). |
-| **Data** | Supplement v9 is published (Kaggle revision of the same handle, 2026-12-07): 3,910 rows after `filter_supplement`, 214 early-scorch and 118 houseplant `leaf_spot` families agreed by agent review, 77 v8 brown-tip negatives relabelled to scorch, leaf boxes on 419 rows. The 2.7.6 experiment batch (13 arms, none deployed) trained on v9 (14,154 train rows on the s0 snapshot; 653-photo holdout with 0 viral and 3 pests photos). Locked test set T and OOD benchmark v3 are specified, not started. |
+| **Data** | Supplement v9 is published (Kaggle revision of the same handle, 2026-12-07): 3,910 rows after `filter_supplement`, 214 early-scorch and 118 houseplant `leaf_spot` families agreed by agent review, 77 v8 brown-tip negatives relabelled to scorch, leaf boxes on 419 rows. The 2.7.6 experiment batch (13 arms, none deployed) trained on v9 (14,154 train rows on the s0 snapshot; 653-photo holdout with 0 viral and 3 pests photos). OOD benchmark v3 is specified, not started; the locked set of real app photos (formerly T_v1) is planned as an arm of v4. |
 | **Code / CI** | `main` is at #190. Work since 2026-11-24 is on `claude/likikikpa` (PR #191, open): OpenRouter replaced by an OpenAI-compatible backend (codex-lb), consented error reports enabled in production, the dataset round tool (`server/tools/dataset_round.py`), the in-app Community Rules accepted at sign-in, a prompt-cache check on the staff panel's Status page, the Plus plan and the panel's Subscriptions page, the YooKassa order ledger (merged 2026-12-14, switched off), push delivery through FCM (2026-12-14, off until the host has the key), shared-scan moderation in the staff panel, season defaults that follow the phone's hemisphere, Android UI polish. Deployment is one Docker stack for both services (`deploy/compose.yml`, the only production configuration; the systemd unit, start scripts and `config.example.json` are gone); the host has run it since 2026-12-14 (cleanup left, P0). Compatibility code for app and server versions before 1.8 was removed on 2026-12-14: the app's database migrations start at schema 5 and the community store upgrades from the 1.8-era server's shape. The server job gates on ruff, mypy (every server module) and pytest; every app response is checked against the app's own models (`tests/app_contract.py`). |
 
 ---
@@ -40,33 +40,21 @@ open); data and human-task items are as last recorded. Line counts are approxima
          memory cap).
       2. Reinstall the deletion alert (`deploy/README.md` §8.4: it now reads the app
          queue inside the container).
-- [ ] **Check the prompt cache on the Docker stack.** On 2026-11-28 codex-lb required
-      a key and served `gpt-5.6-luna`, doctor output and care-plan polishes were
-      counted, and the cache hit ratio stayed 0.0 (16 requests before the 13:47 UTC
-      restart, 4 after it). Read the staff panel's Status page, "Prompt cache"
-      (Integrations): it totals every completion's cached prompt tokens per feature
-      over 7 days and turns degraded after 5 cacheable requests (prompt of 1024+
-      tokens) with no hit.
 - [ ] **Watch 2.7.6 in production for a week.** Deployed 2026-12-18: gamma and Aqua from
       `combined-336` (ledger #32), frontier switched on with the INT8 bundle of #35
       (`PROD_FRONTIER_ENABLED=true`). On the host a 3,072 px photo with four plants took
       6.4 s on frontier with a 1.26 GB peak; frontier shares the one inference slot with
       gamma on a 3.8 GB host. The FP32 frontier (#30) is kept on the host for rollback
       until then. Three gamma 336 runs (#29, #32, #33) average 91.0%, spread 2.2 pp.
-- [ ] **Refresh the README status section and `docs/assets/per-class.svg` for 2.7.6**
-      (the SVG's numbers are hand-copied into `generate_assets.py`).
 
 ---
 
 ## P1 — Scorch, the model's critical path
 
-Nothing done to the scorch class can be judged without T, and nothing fixes it
-without data. Specified in `DATASET_LABELING_PLAN.md`.
+Scorch is judged on the 653-photo v9 holdout today, a single source mix; OOD
+benchmark v3 adds other species and the non-plant arm. Specified in
+`DATASET_LABELING_PLAN.md`.
 
-- [ ] ★ **Carve T_v1.** Adjudicate the 80 export rows and use `server/tools/plan_locked_set.py`
-      on the reviewed export. Carve T before any export row
-      enters a supplement. It is the only slice fair to the deployed model and a
-      candidate alike.
 - [ ] ★ **OOD benchmark v3**: 8–12 species plus a non-plant arm (the non-plant arm
       needs no plants; do it first). The tool is ready: declare the sources in a
       `--config sources.json` for `tools/build_ood_benchmark.py` (layout, class map,
@@ -96,10 +84,6 @@ without data. Specified in `DATASET_LABELING_PLAN.md`.
       now shows the server's hedge: a healthy verdict with `uncertain_healthy` gets an
       amber "Not sure it is healthy" header, and the warning that names the suspected
       disease sits under the status card instead of below the species card.
-- [ ] **Watch feedback correcting "healthy" to scorch** (ongoing,
-      `server/tools/analyse_training_data.py`). 15 of 2.7.5's 25 wrong "healthy" calls
-      on the holdout are scorch; production feedback is the only real-distribution
-      signal until T exists.
 
 ---
 
@@ -177,49 +161,6 @@ before proposing a lever.
       compare them with a few real plants before trusting a red "Poor condition".
       Android and iOS share 13 synthetic histories in `android/app/src/test/resources/health.csv`
       to check boundary behavior. Real-world calibration is still open.
-- [ ] ★ **First run of the iPhone app on a real phone.** Everything in `ios/` was
-      written without a Mac: the macOS job proves it compiles and that the demo-mode
-      UI tests pass on a simulator, nothing more. Install the unsigned `.ipa` from the
-      iOS workflow (signed with your own Apple ID) and walk the list in
-      `ios/README.md`, "Not checked on a device": sign-in and registration against the
-      live account service, token renewal and the Keychain, a scan end to end, a
-      community post and a shared scan, the map's location prompt, notifications,
-      Aqua on the LiteRT runtime against the Android build on the same photos, and
-      the layout with large text. Fix what it shows before anything else on iPhone.
-      Checked by hand off a phone on 2026-12-15, with scratch harnesses that are not in
-      the repository: the app's account engine ran register, code, nickname, relaunch
-      with token rotation, logout, sign-in, password reset and deletion against the
-      account service's test application; every scan and community request the app
-      builds was accepted by the app API's test client and every answer decoded with
-      the app's models; the public production reads (capabilities, feed, a thread,
-      spaces, map, heatmap, a helper profile, the Aqua manifest and its digests)
-      decoded too. Nothing keeps the Swift models in step with the server after that:
-      `tests/app_contract.py` reads only the Kotlin DTOs.
-- [ ] ★ **Yandex ID on iPhone: try it with a real login.** The app asks Yandex for a
-      token in the system web sheet with the Android app's client id and the
-      custom-scheme redirect of Yandex's Android library
-      (`yx<client id>:///auth/finish?platform=android`), then calls the same
-      `auth/yandex/exchange`. Nothing was registered for iPhone. Untried: whether
-      Yandex accepts that redirect for a request that does not come from the Android
-      app. If it does not, the Yandex OAuth client needs an iOS platform of its own
-      (the App ID: team prefix and bundle id) and the sign-in has to follow Yandex's
-      iOS library.
-- [ ] **iPhone gaps against Android** (each is listed in `ios/README.md`): push
-      (answers are asked for when the app opens), model update and revocation for
-      Aqua, VK ID and linking a second sign-in method, checkout, the Profile switches
-      (autosave to the gallery, answer notifications, telemetry, the community photo
-      of a scan), the light meter's peak on the plant, Done and Snooze on a reminder
-      notification.
-      RuStore's subscription restore and the in-app update and review prompts belong
-      to Android's stores and are not planned.
-      The account service labels every session "Android device"
-      (`services/accounts.py`), so an iPhone shows up under that name in the session
-      list of both apps until the label follows the client.
-- [ ] ★ **App Store, if the iPhone app is to be published.** Needs an Apple
-      developer account and signing, a privacy policy and data-disclosure answers
-      that describe the iPhone build, and two review rules checked first: the login
-      rule (guideline 4.8) if Yandex ID is offered, and the in-app purchase rules
-      against the plans screen.
 
 ---
 
@@ -259,6 +200,13 @@ before proposing a lever.
 - **Delete `routes_legacy_app.py`** (with `tests/test_legacy_app_routes.py` and
   `tests/fixtures/app_1_9_models.kt`) once few installs still run 1.9, i.e. after the
   next app release: it answers 1.9's retired-feature reads with empty shapes.
+- **OOD benchmark v4: add a real-photo arm from the app** (what was planned as the
+  separate locked test set T_v1, folded in on 2026-12-18). Consented app scans with
+  user feedback, labelled by two people blind to the model and the user, whole plants
+  kept out of every supplement and never trained on; the recipe is the carve rule in
+  `DATASET_LABELING_PLAN.md` ("Locked deployment-representative test set"). It is the
+  only slice that measures what users actually photograph; it grades nothing until
+  each scored class has about 100 plants.
 - Spider-mite split from `pests` (precision already high).
 - More UI languages (server content is already bilingual).
 - Expert-human consultation (ties into 2.8 safety escalation; builds on the forum).
@@ -324,7 +272,7 @@ holdout comparison in `MODEL_HISTORY.md`):
 Each was run as a single knob and measured; re-proposing costs a run. The scorch
 numbers come from the v2 hibiscus arm, a one-species regression alarm that the
 2026-08-23 audit withdrew as evidence. So read every row but the last as "do not
-retry on the same instrument": a lever may be reopened once T or the v9 holdout can
+retry on the same instrument": a lever may be reopened once OOD benchmark v3 or the v9 holdout can
 judge it. Only the temperature row is arithmetic and stays closed.
 Rows marked "(2.7.6 v9)" were judged on the 653-photo v9 holdout or dropped by the
 owner.

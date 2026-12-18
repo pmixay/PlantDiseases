@@ -102,7 +102,7 @@ at runtime the manifest-bound `classes.json` is the source of truth.
 |---|---|---|
 | `aqua` | MobileNetV3-Small distilled from `gamma` → TFLite float32 | **On the phone, offline.** Blur gate and `not_a_plant` head; no calibrated OOD overlay. |
 | **`gamma`** | frozen DINOv2 ViT-S/14 + LoRA + MLP head → ONNX | **Server default.** Full pipeline above. |
-| `frontier` | frozen DINOv2 ViT-B/14 + LoRA + MLP head | Server, off by default (`FRONTIER_ENABLED`, wants a GPU). Offered as a re-check of uncertain results; the button stays disabled until it is enabled. |
+| `frontier` | frozen DINOv2 ViT-B/14 + LoRA + MLP head → ONNX, INT8 (smooth-mixed) | Server CPU, off unless `FRONTIER_ENABLED` (on in production since 2026-12-18, several seconds per photo). Offered as a re-check of uncertain results; the button stays disabled until it is enabled. |
 
 The app picks the tier itself, with no picker: Aqua when it is offline, Gamma otherwise.
 An uncertain Gamma result (low confidence, a two-class conformal set, "uncertain
@@ -118,21 +118,24 @@ load, verify and run models. Pipeline contract: [`MODEL_CARD.md`](server/models/
 
 ## Project status
 
-**Deployed:** model **2.7.5** (first manifest-bound bundle) · app **1.9** · 72 API operations.
+**Deployed:** model **2.7.6** (2026-12-18: gamma and Aqua from ledger #32, frontier from #35) · app **1.9** · 95 API operations.
 Per-run numbers live in [`docs/MODEL_HISTORY.md`](docs/MODEL_HISTORY.md); the roadmap
 below is a summary of [`docs/ROADMAP.md`](docs/ROADMAP.md).
 
-<img src="docs/assets/per-class.svg" alt="Per-class precision and recall of model 2.7.5; scorch is the weak class" width="100%">
+<img src="docs/assets/per-class.svg" alt="Per-class precision and recall of model 2.7.6 gamma; gray mold recall and nutrient deficiency precision are the weakest" width="100%">
 
-Scorch is the model's weak spot: it is the class most often read as `healthy`. Closing
-that gap is a data problem first, so that is what the roadmap's critical path targets.
+On the 653-photo holdout the served 2.7.6 pipeline is right 90.0% of the time with gamma
+and 93.7% with frontier, against 76.7% for 2.7.5. Scorch, long the weak class, went from
+0.49 to 0.83 recall with gamma (0.91 with frontier). The weakest spots now are gray mold
+recall and nutrient deficiency precision; viral disease and pests cannot be judged on
+real photos yet (the holdout has 0 and 3 of them).
 
 | | Work left, by priority |
 |---|---|
-| 🔴 **Critical path** | Carve the locked test set **T_v1** from 80 export rows · collect **v9 data**: 400 early-stage scorch families with boxes · build **OOD benchmark v3** · ablate the augmentation profile · ship Aqua's OOD floor with the next run |
-| 🟠 **Unblockers** | One server CLI that exports all training material as one bundle · check that capture-family detection catches rotated copies |
-| 🟡 **Model checks** | 2.7.5 is **not** significantly better than 2.7.2 on the shared holdout (paired bootstrap, 2026-10-27) · crop-vs-whole gap · capacity and register runs |
-| 🔵 **Hardening** | Shared request-field types · ratchet detekt · check the XML-converted cards on a phone |
+| 🔴 **Critical path** | Build **OOD benchmark v3**: 8–12 species and a non-plant arm (non-plant arm first) |
+| 🟠 **Production** | Watch 2.7.6 for a week · clean up after the move to the Docker-only stack |
+| 🟡 **Model checks** | Compiled training on frontier and the overlap speed switches, on Colab |
+| 🔵 **Product** | Switch push delivery on · check the plant health thresholds against real scan histories |
 
 Full list, rationale and the "settled — do not retry" table: [`docs/ROADMAP.md`](docs/ROADMAP.md).
 
