@@ -124,6 +124,9 @@ def test_calibrated_bundle_serves_declared_vote(setup, tmp_path, monkeypatch, vo
               temp_cal_dl=loader(10), cal_dl=cal_dl, eval_sess=object(),
               DETECTOR_DATA_ROOT=det_root, yaml_path=det_root / "data.yaml", read_sidecar=sidecar,
               _ort_session=lambda path: object(), torch=torch, _collect_logits=collect)
+    parents = _section(3)
+    exec(parents[parents.index("def _s3_parents("):parents.index("def _s3_rng(")], ns)
+    ns.update(_snapshot_hash=tuple, S3_RECORD={"parents_sha256": ("plantdoc_train_7",)})
     ns.update(S6_SERVED_BACKEND="default", S6_EVAL_PROVIDER=setup["S6_EVAL_PROVIDER"], log_run=lambda _: None,
               SERVED_PASS_WORKERS=workers, _served_worker_count=setup["_served_worker_count"],
               _s6_loader=MagicMock(side_effect=lambda dl: dl))
@@ -137,6 +140,11 @@ def test_calibrated_bundle_serves_declared_vote(setup, tmp_path, monkeypatch, vo
         assert ns["y_cal_np"].tolist() == [1] * 6 + [2] * 2 + [1]
         assert ns["cfg"]["calibration_n"] == 9
         assert ns["cfg"]["excluded_detector_train_n"] == 2
+        extra = train / "plantdoc_train_8.jpg"
+        extra.touch()
+        with pytest.raises(RuntimeError, match="parents changed"):
+            ns["_vote_cal_rows"](cal_dl, None, 1.0, conformal=True)
+        extra.unlink()
         # RAPS excludes two crops. The standalone embedding passes still use
         # all eleven calibration rows, even with batch reuse enabled.
         def embeddings(sess, dl):

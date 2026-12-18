@@ -15,7 +15,7 @@ Constants below are orientation. **Read the live value before relying on one:**
 | 1 | 2 | deps (floors only), `MODEL_VERSION`, `SEED`, `TRAIN_MODE`, GPU and machine preflight (worker sizing), clears the files it owns in `models/`, determinism helper, sidecar schema, loaders, credential helpers, Aqua export env + preflight | `TRAIN_MODE`, `HIRES_FINETUNE`, `MODEL_VERSION`, `SEED`, `CLASS_LOGIT_BIAS`, `INCLUDE_PHYSIOLOGICAL_CLASSES`, `DINOV2_REPO_REF`, `DATA_WORKERS`, `CORPUS_SNAPSHOT_MODE`, `CORPUS_SNAPSHOT_DIR`, `SERVED_PASS_WORKERS`, `S6_EVAL_PROVIDER`, `S6_GPU_PYTHON`, `S6_SERVED_BACKEND`, `AQUA_SKIP_DYNAMIC_RANGE`, `SERVE_VOTE` |
 | 1 | 4 | Kaggle / HF credentials from the environment, hidden prompt as fallback, skipped for snapshot reads | `PROMPT_FOR_MISSING_TOKENS` |
 | 2 | 6 | every fetcher, supplement routing, dedup, holdout + four ratio splits, hard gates, `source_inventory.json`, next manifest | `REQUIRE_SUPPLEMENT`, `SUPPLEMENT_MIN_ROWS`, `SUPPLEMENT_PREFLIGHT`, `HOLDOUT_PERMILLE`, `THRESH_TRAIN_*`, `STRICT_SOURCE_FLOORS`, `PURGE_KAGGLE_CACHE` |
-| 3 | 8 | leakage audit, `data_manifest.json`, Stage 1 detector, backbone probe | `DETECTOR_ARCH`, `TRAIN_DETECTOR_FROM_SCRATCH`, `DETECTOR_HELDOUT_ROOTS`, `DETECTOR_FITNESS_TOL` |
+| 3 | 8 | leakage audit, `data_manifest.json`, Stage 1 detector, backbone probe | §1 `S3_REUSE_DIR`, `DETECTOR_ARCH`, `TRAIN_DETECTOR_FROM_SCRATCH`, `DETECTOR_HELDOUT_ROOTS`, `DETECTOR_FITNESS_TOL` |
 | 4 | 10 | loss, sampler, augmentation, backbone + LoRA + head, training loop | `TRAIN_RGB_CACHE`, `S4_COMPILE_BLOCKS`, `CROSS_SOURCE_SUPCON_WEIGHT`, `CROP_CONSISTENCY_WEIGHT`, `USE_REGISTERS`, `TRAIN_AUGMENTATION`, `USE_LORA`, `LORA_*`, `SOURCE_WEIGHTS`, `PRIOR_SOURCE_WEIGHTS`, `BATCH`, `HEAD_EPOCHS` |
 | 5 | 12 | combined mode only: distil the MobileNetV3-Small student, export FLOAT32 TFLite, fit its OOD floor | `KD_CACHE_VALIDATION`, `KD_TEACHER`, `KD_T`, `KD_ALPHA`, `KD_BETA`, `KD_EPOCHS`, `KD_PATIENCE` |
 | 6 | 14 | ONNX export, INT8 + drift gate, temperature, conformal, OOD, served gate, ship gate, diagnostic, persist, manifests, served pass | `USE_TTA_HFLIP`, `PREFER_FP32`, `WARN_DRIFT`/`FAIL_DRIFT`, `TARGET_PLANT_FPR`, `MIN_DISEASE_F1`, `REQUIRE_OOD_BENCHMARK` |
@@ -71,10 +71,29 @@ change in the source caps.
 
 **§3.** Held-out near-duplicates of train rows are dropped from the held-out side;
 for the holdout the train side is pruned instead, so the holdout never changes. The
-default `DETECTOR_ARCH='yolov8n'` trains a fresh detector for every bundle.
+default `DETECTOR_ARCH='yolov8n'` trains a fresh detector with `S3_REUSE_DIR = ''`.
 The experimental `dfine_n` stops after dataset preparation for the separate
 `tools/detector_lab/` trial. Photos that the
 classifier holds out in a split scored through the detector go to detector validation.
+
+For repeated arms on one trusted worker, set §1 `S3_REUSE_DIR` to the same private
+local directory, e.g. `/content/cache/s3`, outside the snapshot, data and outputs.
+Run the complete cells with source available. §3 always rebuilds the automatic
+dataset. It checks the ordered image and label bytes, normalised YAML, effective
+settings, source, versions, device, seed, ordered probe rows, class indices,
+transforms and actual model weights. A supplied detector YAML always trains fresh
+because it can reference external data. An automatic batch reduction prevents
+publication under the original batch size.
+
+A miss publishes a complete directory by rename. `READY` holds the SHA-256 of
+`stage.json`, which binds both detector files, the probe curve, diagnostics,
+PlantDoc parents and final RNG states. A partial or damaged entry triggers
+training. A hit copies and rechecks the files, replays the probe warnings and
+restores Python, NumPy and torch CPU and CUDA streams. §6 checks the parents
+again before served RAPS. Each consumer keeps its own run ID. Compare `section3`
+in the run manifest and model card for origin, producer, key and digests.
+Check `s3_dataset_build`, `s3_lookup` (when enabled), `s3_detector_train`,
+`s3_export` and `s3_probe` in the run log. Skipped work records zero seconds.
 
 **§4.** Backbone frozen; LoRA (rank 16, alpha 32, dropout 0.05) on `attn.qkv`,
 `attn.proj`, `mlp.fc1`, `mlp.fc2` of the last 8 blocks at `LORA_LR`; head

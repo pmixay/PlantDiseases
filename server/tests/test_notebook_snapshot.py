@@ -172,13 +172,14 @@ def _evidence(cells, ns):
               BACKBONE_LOADER="torch_hub", DETECTOR_ARCH="yolov8n",
               TRAINING_OBJECTIVE={"version": "logit_adjusted_ce_v1"}, TRAINING_EXECUTION={},
               YOLO_BASE_WEIGHT_IDENTITY={}, TRAIN_AUGMENTATION_PROFILE="", DETERMINISM_AT_TRAINING={},
-              DETERMINISM_WARNINGS={})
+              DETERMINISM_WARNINGS={}, S3_RECORD={"origin": "trained"})
     exec(_block(s6, "_run_manifest_payload = {", "_bound = {"), ns)
     for name in ("run", "data"):
         manifest = json.loads(Path(f"models/{name}_manifest.json").read_text())
         assert manifest["corpus_snapshot"] == ns["CORPUS_SNAPSHOT"]
         if name == "run":
             assert manifest["s6_eval_provider"] == ns["_s6_evidence"]
+            assert manifest["section3"] == ns["S3_RECORD"]
             assert "int8_candidate" not in manifest
     return ns["DATA_MANIFEST"]["classification_sha256"]
 
