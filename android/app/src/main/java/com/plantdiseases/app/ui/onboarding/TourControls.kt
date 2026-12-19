@@ -12,6 +12,7 @@ import android.widget.FrameLayout
 import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.TextView
+import androidx.core.view.ViewCompat
 import com.google.android.material.bottomnavigation.BottomNavigationView
 import com.google.android.material.button.MaterialButton
 import com.google.android.material.chip.ChipGroup
@@ -67,23 +68,6 @@ internal class TourControls(
                 topMargin = dp(14)
             }
         )
-        val model = pill(R.string.tour_sample_photo).apply {
-            text = "Aqua"
-            setTextColor(ctx.getColor(R.color.on_surface))
-            background.setTint(ctx.getColor(R.color.primary_light))
-            val icon = ctx.getDrawable(R.drawable.ic_watering)?.mutate()
-            icon?.setTint(ctx.getColor(R.color.on_surface))
-            icon?.setBounds(0, 0, dp(18), dp(18))
-            setCompoundDrawablesRelative(icon, null, null, null)
-            compoundDrawablePadding = dp(6)
-        }
-        hero.addView(
-            model,
-            FrameLayout.LayoutParams(-2, -2, Gravity.TOP or Gravity.END).apply {
-                marginEnd = dp(12)
-                topMargin = dp(14)
-            }
-        )
         hero.addView(
             pill(R.string.tour_trigger),
             FrameLayout.LayoutParams(-2, -2, Gravity.CENTER_HORIZONTAL or Gravity.BOTTOM).apply {
@@ -117,6 +101,9 @@ internal class TourControls(
         nav.setOnItemSelectedListener { false }
         nav.importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS
         nav.isSaveEnabled = false
+        // The tour's root already pads for the system bars. The bar's own inset
+        // padding would add the navigation bar's height a second time.
+        ViewCompat.setOnApplyWindowInsetsListener(nav) { _, insets -> insets }
         column.addView(nav)
         return light
     }

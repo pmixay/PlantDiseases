@@ -253,7 +253,6 @@ struct GuidedTour: View {
           HStack {
             PhotoChip(s.r("tour_example"))
             Spacer()
-            PhotoChip("Aqua", icon: "ic_watering")
           }
           Spacer()
           if scanning {
