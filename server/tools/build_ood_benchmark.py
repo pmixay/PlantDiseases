@@ -160,6 +160,7 @@ import sys
 from collections import Counter, defaultdict, deque
 from dataclasses import dataclass, field
 from pathlib import Path, PurePosixPath
+from typing import Any
 
 IMG_EXTS = {".jpg", ".jpeg", ".png", ".webp", ".bmp"}
 _SERVER_DIR = Path(__file__).resolve().parents[1]
@@ -374,13 +375,32 @@ def _sift_homography_inliers(
     pairs = cv2.BFMatcher(cv2.NORM_L2).knnMatch(desc_left, desc_right, k=2)
     good = [a for pair in pairs if len(pair) == 2
             for a, b in [pair] if a.distance < SIFT_RATIO_TEST * b.distance]
+    # One match per right-hand keypoint (the closest). Without this, many left
+    # keypoints can match ONE right keypoint and RANSAC fits a homography that
+    # collapses the photo onto that point, counting every such match as an
+    # inlier: unrelated photos (a red maple and a variegated calathea) scored
+    # 30-68 "inliers" on benchmark v3 and were merged into one family. v9's
+    # screening harness got the same fix on 2026-11-29.
+    best: dict[int, Any] = {}
+    for m in good:
+        if m.trainIdx not in best or m.distance < best[m.trainIdx].distance:
+            best[m.trainIdx] = m
+    good = list(best.values())
     if len(good) < 4:
         return 0
     src = np.float32([kp_left[m.queryIdx].pt for m in good]).reshape(-1, 1, 2)
     dst = np.float32([kp_right[m.trainIdx].pt for m in good]).reshape(-1, 1, 2)
-    _homography, mask = cv2.findHomography(
+    homography, mask = cv2.findHomography(
         src, dst, cv2.RANSAC, SIFT_RANSAC_REPROJ_THRESHOLD)
-    return 0 if mask is None else int(mask.ravel().sum())
+    if homography is None or mask is None:
+        return 0
+    # A collapsing, exploding or mirroring fit is not a re-capture of the same scene.
+    if not 0.02 < float(np.linalg.det(homography[:2, :2])) < 50.0:
+        return 0
+    keep = mask.ravel().astype(bool)
+    # Count distinct positions on both sides, so stacked matches cannot inflate it.
+    return min(len({tuple(p) for p in np.round(src.reshape(-1, 2)[keep]).astype(int)}),
+               len({tuple(p) for p in np.round(dst.reshape(-1, 2)[keep]).astype(int)}))
 
 
 def cluster_paths(

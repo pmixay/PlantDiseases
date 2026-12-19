@@ -1117,3 +1117,45 @@ def test_report_refuses_reasons_misaligned_with_items(tmp_path):
     preds.write_text(json.dumps(d))
     with pytest.raises(SystemExit, match="abstention_reasons_a"):
         b.report(preds, manifest)
+
+
+
+def test_sift_inliers_reject_many_to_one_matches(tmp_path, monkeypatch):
+    """Many left keypoints matching ONE right keypoint is not a re-capture.
+
+    RANSAC fits a homography that collapses the left photo onto that point and
+    counts every such match as an inlier; on benchmark v3 this linked unrelated
+    photos (a red maple and a variegated calathea) with 30-68 "inliers".
+    """
+    cv2 = pytest.importorskip("cv2")
+    r = np.random.default_rng(0)
+    anchor = r.uniform(0, 255, 128).astype(np.float32)
+    left_kp = [cv2.KeyPoint(float(x), float(y), 8) for x, y in r.uniform(0, 600, (50, 2))]
+    left_desc = (anchor + r.normal(0, 2, (50, 128))).astype(np.float32)
+    right_kp = [cv2.KeyPoint(300.0, 200.0, 8), cv2.KeyPoint(10.0, 10.0, 8), cv2.KeyPoint(590.0, 400.0, 8),
+                cv2.KeyPoint(100.0, 500.0, 8), cv2.KeyPoint(450.0, 90.0, 8)]
+    right_desc = np.vstack([anchor, r.uniform(0, 255, (4, 128))]).astype(np.float32)
+    feats = {tmp_path / "left": (left_kp, left_desc), tmp_path / "right": (right_kp, right_desc)}
+    monkeypatch.setattr(b, "_sift_features", lambda path, cache: feats[path])
+    # What RANSAC returned on the real pairs: a homography that collapses the
+    # left photo onto one point, with every stacked match marked an inlier.
+    collapse = np.array([[0.0, 0.0, 300.0], [0.0, 0.0, 200.0], [0.0, 0.0, 1.0]])
+    monkeypatch.setattr(cv2, "findHomography",
+                        lambda src, dst, *a, **k: (collapse, np.ones((len(src), 1), np.uint8)))
+    assert b._sift_homography_inliers(tmp_path / "left", tmp_path / "right") < b.SIFT_MIN_HOMOGRAPHY_INLIERS
+
+
+def test_sift_inliers_still_link_a_cropped_rotated_copy(tmp_path):
+    cv2 = pytest.importorskip("cv2")
+
+    r = np.random.default_rng(1)
+    img = np.zeros((480, 640, 3), np.uint8) + 40
+    for _ in range(260):
+        x, y = int(r.integers(0, 640)), int(r.integers(0, 480))
+        colour = tuple(int(c) for c in r.integers(60, 255, 3))
+        cv2.circle(img, (x, y), int(r.integers(3, 18)), colour, -1)
+        cv2.line(img, (x, y), (x + int(r.integers(-40, 40)), y + int(r.integers(-40, 40))), colour, 2)
+    first, copy = tmp_path / "first.png", tmp_path / "first_copy.jpg"
+    Image.fromarray(img).save(first)
+    Image.open(first).crop((40, 30, 600, 450)).rotate(90, expand=True).save(copy, quality=70)
+    assert b._sift_homography_inliers(first, copy) >= b.SIFT_MIN_HOMOGRAPHY_INLIERS
