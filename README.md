@@ -284,7 +284,7 @@ plantdiseases/
 │   └── models/             MODEL_CARD.md + .gitkeep (weights provisioned out of band)
 ├── deploy/                 The production Docker stack (both services), its guide, nginx
 │                           files, the deletion alert and the local mock stack
-├── docs/                   ROADMAP · MODEL_HISTORY · DATASET_LABELING_PLAN · assets/
+├── docs/                   ROADMAP · MODEL_HISTORY · DATASET_LABELING_PLAN · LIVE_SCAN · assets/
 ├── .github/workflows/      ci.yml — push-only CI (ruff + pytest for server and account
 │                           service; ktlint + detekt + unit tests + CI-only APK builds)
 ├── CLAUDE.md               Working notes for agents in this repo
@@ -302,6 +302,7 @@ plantdiseases/
 | [`docs/MODEL_HISTORY.md`](docs/MODEL_HISTORY.md) | Every archived training run with its metrics, and how to compare releases fairly |
 | [`server/models/MODEL_CARD.md`](server/models/MODEL_CARD.md) | Version-agnostic pipeline, calibration and limitations contract |
 | [`docs/DATASET_LABELING_PLAN.md`](docs/DATASET_LABELING_PLAN.md) | The data-collection and judging loop |
+| [`docs/LIVE_SCAN.md`](docs/LIVE_SCAN.md) | Live camera scan: design, phases, hardware and the admin-only closed test |
 | [`server/train_notebook.ipynb`](server/train_notebook.ipynb) | Training, calibration, ONNX/TFLite export |
 | [`account-server/README.md`](account-server/README.md) | The account service's contract |
 
