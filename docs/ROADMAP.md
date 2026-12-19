@@ -8,7 +8,7 @@ run, with its numbers, lives in `MODEL_HISTORY.md`. Companions: `DATASET_LABELIN
 ★ = needs a human decision or a human-only task. Tiers are in priority order, and so
 are the items inside each tier. Human (★) and code items run in parallel: a code item
 in a lower tier can start while a ★ item above it waits on a person. Code-checkable
-items were re-verified against the tree on 2026-12-14 (every item below was still
+items were re-verified against the tree on 2026-12-19 (every item below was still
 open); data and human-task items are as last recorded. Line counts are approximate; re-measure before acting on one.
 
 ---
@@ -17,7 +17,7 @@ open); data and human-task items are as last recorded. Line counts are approxima
 
 | track | now |
 |---|---|
-| **App** | 1.9 / versionCode 19 on RuStore since 2026-11-22, and it stays the current version for now (no release planned). Later app work waits on the branch for the next release. Free, Plus and Pro are shown, payment stays off (`ProUi.PAYMENTS_OPEN = false`). |
+| **App** | 1.9 / versionCode 19 on RuStore since 2026-11-22. The next release is 2.0 from `claude/likikikpa`; it was not ready on 2026-12-19 (P0). Free, Plus and Pro are shown, payment stays off (`ProUi.PAYMENTS_OPEN = false`). |
 | **Server** | `main`'s app API and account service have the second-opinion system retired and scan likes, author profiles and scan report/block removed, and following spaces added. For 1.9, which still calls those routes, the reads answer empty (`routes_legacy_app.py`, outside the schema) so its opinion poll stops retrying; the retired writes and profiles answer 404, which 1.9 shows as a failed action. |
 | **Model** | 2.7.6 deployed 2026-12-18 (dataset v9; ledger and served holdout table in `MODEL_HISTORY.md`): gamma and Aqua from `combined-336` (ledger #32), 90.0% accuracy on the 653-photo v9 holdout against 76.7% for 2.7.5, and frontier switched on with ledger #35 (336 px, smooth-mixed INT8), 93.7% on that holdout. The default notebook recipe is gamma at 336 px with the area-weighted vote sealed in `classes.json`; frontier also trains at 336 px with that vote. |
 | **iPhone** | A SwiftUI app in `ios/` (iOS 18 and later, Liquid Glass on iOS 26 and later) whose screens are rebuilt after the Android app's, with its texts, icons and colours read from the Android sources at build time: scanner, result, species page, plant doctor, garden and care, guide, community with posting and the map, Yandex ID and email sign-in, the account screens. CI builds an unsigned `.ipa` and runs demo-mode UI tests on a simulator. The owner has tested it on a physical iPhone; it is not on the App Store. Coverage and differences from Android: `../ios/README.md`. |
@@ -29,6 +29,33 @@ open); data and human-task items are as last recorded. Line counts are approxima
 
 ## P0 — Production
 
+- [ ] ★ **Release app 2.0 on RuStore.** Checked against the tree on 2026-12-19; open:
+      1. `versionCode = 20`, `versionName = "2.0"` (`android/app/build.gradle.kts`, still 19
+         and 1.9).
+      2. ★ The new license. `LICENSE`, the README badge and License section still say
+         Unlicense, and `LICENSE` points to `NOTICE` and `THIRD_PARTY.md`, which do not
+         exist.
+      3. ★ The guided tour bugs the owner reported (the list is not in the repository;
+         the tour has had no fix since 2026-12-15).
+      4. The RuStore review prompt (`util/InAppReviewManager.kt`, one 60-day cooldown,
+         three triggers on the result screen): the care-plan trigger fires while it opens
+         the reminder sheet, so RuStore's dialog covers the sheet, and nothing requires
+         earlier use, so a first-ever scan confirmed correct asks at once.
+      5. ★ Email codes (owner): the Russian HTML template and the 8 to 128 password rule
+         are done. Open: the per-address send limits (3 per 15 min, 5 a day) and the
+         per-address guess limit (10 per 15 min) count requests from any IP, so a stranger
+         can lock one address out for a day, and a few IPs can use up the global 200 a
+         day for everyone (`services/email_codes.py`).
+      6. ★ The limits review (guest 5 cloud scans, 1 frontier, 10 identifications, 5 doctor,
+         10 care plans; Free 15/5/30/15/30; Plus twice Free; Pro twice Plus). The plan
+         screen has the numbers as text (`plan_*_benefit_*`, `plan_free_guest_note`, EN and
+         RU) and no test ties them to `deploy/compose.yml` or `GUEST_*` in `main.py`.
+      7. ★ The "why not just ask a chatbot" text for the RuStore listing.
+      8. Release mechanics: the host runs this branch's server before the app is published
+         (2.0 calls routes 1.9 does not), the current `privacy.html` is published, the
+         served Aqua sidecar carries `ood` (notebook §5 writes it on every combined run and
+         the deployed Aqua is from #32; only apps after 1.9 read it), and the APK is the
+         `app-release.apk` of a green CI run of the release commit (`deploy/README.md` §10).
 - [ ] **Clean up after the move to the Docker-only stack.** The host has run
       `deploy/compose.yml` from `/opt/pd-account-prod/repo` since 2026-12-14. Checked
       2026-12-17: all containers healthy, the site answers, `plantdiseases.service` is
@@ -80,10 +107,7 @@ benchmark v3 adds other species and the non-plant arm. Specified in
       (56% of the frame) says healthy 0.96. No slice measures wide shots apart, so a
       vote change cannot be judged yet: label the owner's evaluation photos as a
       collection round (`DATASET_LABELING_PLAN.md`), report served accuracy on a
-      wide-shot slice, and only then try a frame weight below 1.0 as one knob. The app
-      now shows the server's hedge: a healthy verdict with `uncertain_healthy` gets an
-      amber "Not sure it is healthy" header, and the warning that names the suspected
-      disease sits under the status card instead of below the species card.
+      wide-shot slice, and only then try a frame weight below 1.0 as one knob.
 
 ---
 
@@ -207,10 +231,6 @@ before proposing a lever.
   neither the catalog nor the order amount applies it yet.
 - ★ **VK ID sign-in.** Blocked on an owner with a confirmed Gosuslugi account.
   Merged and switched off; it also needs VK registration.
-- **Ship Aqua's OOD floor** with the first `combined` notebook run after the next app
-  release is planned: §5 writes it into the Aqua sidecar (`ood`), and the server
-  serves the on-device model straight from the deployed bundle's `aqua/`
-  directory. Only apps after 1.9 read it, and the v9 ablation runs are `gamma`-only.
 - **Delete `routes_legacy_app.py`** (with `tests/test_legacy_app_routes.py` and
   `tests/fixtures/app_1_9_models.kt`) once few installs still run 1.9, i.e. after the
   next app release: it answers 1.9's retired-feature reads with empty shapes.
@@ -317,8 +337,8 @@ Run-to-run noise is ~2 pp at `SEED=0`; read any single-knob delta inside it as n
 - **Knowledge cards are best-effort**, never blocking (LLM + cache, graceful `available:false`).
 - **No new disease classes** until the scorch/nutrient boundary is stable.
 - **Target store: RuStore.** No Google Play.
-- **The app stays at 1.9 for now** (owner's decision, 2026-11-24). No release is
-  planned; later app work waits on the branch for the next one.
+- **The next app release is 2.0** (owner, 2026-12-19). Until it is published, 1.9 is
+  the version on RuStore.
 - **No backups of production data** (owner's decision, 2026-11-14). A lost VDS
   loses the accounts and the community store; there is nothing to restore from.
 - **Cost cap is the LLM gateway's own limit** (codex-lb's per-key token/cost
