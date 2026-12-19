@@ -4,14 +4,18 @@ Rules shared by every flow:
 
 - A code is six digits, works once, expires after 15 minutes and dies after
   five wrong guesses. Only a keyed digest of it is stored.
-- Sending is limited per client IP, per canonical email address (collapsing
-  ``name+tag@domain`` to ``name@domain``), and globally across all users.
+- Sending is limited per client IP, per canonical email address from one IP
+  (collapsing ``name+tag@domain`` to ``name@domain``), and globally. A request
+  from one IP never uses up what another IP may send for the same address, so
+  nobody can lock someone else's address out. The global limit protects the
+  mailbox's own daily sending limit: past the soft cap only an IP with no send
+  in the last 24 hours may still send, up to the hard cap. IPv6 counts by /64.
   Send counters are stored in the database as keyed HMAC fingerprints with
   timestamps so limits survive restarts and records older than 24 hours are
   deleted automatically. Limits are checked before the database is asked
   whether the address exists, so a refusal says nothing about it.
-- Guessing is limited per client IP and per address in process memory, plus
-  the five-guess limit per code in the database.
+- Guessing is limited per client IP and per address from one IP in process
+  memory, plus the five-guess limit per code in the database.
 - A request about an address that cannot be used answers exactly like one that
   can. Where a row must exist for later steps to look the same, it holds a
   random digest that no code matches.
@@ -21,6 +25,7 @@ from __future__ import annotations
 
 import hashlib
 import hmac
+import ipaddress
 import logging
 import secrets
 import uuid
@@ -85,15 +90,40 @@ def _as_utc(value: datetime) -> datetime:
     return value.astimezone(UTC)
 
 
+def rate_limit_ip(client_address: str) -> str:
+    """The key one client's email limits count under.
+
+    IPv6 counts by its /64, the block one subscriber usually holds, so walking
+    through addresses inside it gains nothing. An IPv4-mapped IPv6 address
+    counts as its IPv4 address; anything that does not parse counts as given.
+    """
+
+    raw = client_address.strip().lower()
+    try:
+        ip = ipaddress.ip_address(raw)
+    except ValueError:
+        return raw
+    if isinstance(ip, ipaddress.IPv6Address):
+        if ip.ipv4_mapped is not None:
+            return str(ip.ipv4_mapped)
+        return str(ipaddress.IPv6Network((int(ip) >> 64 << 64, 64)))
+    return str(ip)
+
+
 @dataclass(frozen=True, slots=True)
 class EmailSendLimits:
     """Configurable sliding-window limits on sending email verification codes."""
 
     ip_per_hour: int = 10
     ip_per_day: int = 30
+    # Per address *from one IP*: another IP's requests never count here.
     address_per_15m: int = 3
     address_per_day: int = 5
-    global_per_day: int = 200
+    # Past the soft cap only an IP that sent nothing in 24 hours may send; the
+    # hard cap stops everyone. Keep the hard cap below the mailbox's own daily
+    # limit (Yandex Mail: 300 over SMTP, then a 24-hour block).
+    global_per_day: int = 150
+    global_hard_per_day: int = 250
 
     @classmethod
     def from_settings(cls, settings: Settings) -> EmailSendLimits:
@@ -103,6 +133,7 @@ class EmailSendLimits:
             address_per_15m=settings.email_code_address_15m_limit,
             address_per_day=settings.email_code_address_daily_limit,
             global_per_day=settings.email_code_global_daily_limit,
+            global_hard_per_day=settings.email_code_global_hard_daily_limit,
         )
 
 
@@ -137,7 +168,9 @@ class EmailAbuseLimits:
 
     def check_send(self, *, normalized_email: str, client_address: str) -> None:
         canonical_address = canonical_rate_limit_email(normalized_email)
-        ip_fingerprint = self._protector.email_send_ip_fingerprint(client_address)
+        ip_fingerprint = self._protector.email_send_ip_fingerprint(
+            rate_limit_ip(client_address)
+        )
         address_fingerprint = self._protector.email_send_address_fingerprint(
             canonical_address
         )
@@ -179,10 +212,13 @@ class EmailAbuseLimits:
             if ip_daily >= self._limits.ip_per_day:
                 raise AccountAPIError("rate_limited", status_code=429)
 
+            # The address counts only this IP's requests, so a stranger's
+            # requests from elsewhere cannot use up the member's own.
             address_short = (
                 transaction.scalar(
                     select(func.count(EmailSendEvent.id)).where(
                         EmailSendEvent.address_fingerprint == address_fingerprint,
+                        EmailSendEvent.ip_fingerprint == ip_fingerprint,
                         EmailSendEvent.created_at > short_cutoff,
                     )
                 )
@@ -195,6 +231,7 @@ class EmailAbuseLimits:
                 transaction.scalar(
                     select(func.count(EmailSendEvent.id)).where(
                         EmailSendEvent.address_fingerprint == address_fingerprint,
+                        EmailSendEvent.ip_fingerprint == ip_fingerprint,
                         EmailSendEvent.created_at > day_cutoff,
                     )
                 )
@@ -211,9 +248,18 @@ class EmailAbuseLimits:
                 )
                 or 0
             )
-            if global_daily >= self._limits.global_per_day:
+            if global_daily >= self._limits.global_hard_per_day:
                 logger.warning(
                     "Global email code sending limit reached (%d in 24h)",
+                    self._limits.global_hard_per_day,
+                )
+                raise AccountAPIError("rate_limited", status_code=429)
+            # Past the soft cap, whoever filled it cannot keep everyone else
+            # out: an IP's first code of the day still goes.
+            if global_daily >= self._limits.global_per_day and ip_daily > 0:
+                logger.warning(
+                    "Global email code soft limit reached (%d in 24h): "
+                    "only first requests of the day are sent",
                     self._limits.global_per_day,
                 )
                 raise AccountAPIError("rate_limited", status_code=429)
@@ -227,8 +273,12 @@ class EmailAbuseLimits:
             )
 
     def check_guess(self, *, address_key: str, client_address: str) -> None:
-        self._guess_ip.check("email-guess-ip", client_address)
-        self._guess_address.check("email-guess", address_key)
+        # Per address from one IP, like sending: guesses from elsewhere never
+        # lock the member out. The five-guess limit per code still holds for
+        # every IP together.
+        ip_key = rate_limit_ip(client_address)
+        self._guess_ip.check("email-guess-ip", ip_key)
+        self._guess_address.check("email-guess", f"{address_key}|{ip_key}")
 
 
 def _new_code() -> str:

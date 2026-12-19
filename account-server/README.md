@@ -59,13 +59,20 @@ still starts and Yandex is unaffected. Production settings: `deploy/README.md` Â
   Rows store only keyed HMAC-SHA256 fingerprints of the IP address and email
   address with a timestamp, and records older than 24 hours are deleted
   automatically. Defaults (all configurable via `EMAIL_CODE_*` env vars, set in
-  `deploy/compose.yml`): 3 per 15 minutes and 5 per 24 hours per address
-  (`name+tag@domain` counts as `name@domain`), 10 per hour and 30 per 24 hours
-  per IP, and 200 per 24 hours across all users combined (reaching the global
-  cap returns `429 rate_limited` and logs a warning without addresses or IPs).
-  Code-guessing limits (10 guesses per 15 minutes per address, 30 per 15
-  minutes per IP) live in memory, and the five-guess limit per code is in the
-  database.
+  `deploy/compose.yml`): 3 per 15 minutes and 5 per 24 hours per address from
+  one IP (`name+tag@domain` counts as `name@domain`), 10 per hour and 30 per 24
+  hours per IP, and two global caps across all users. Requests from one IP never
+  use up another IP's allowance for the same address, so nobody can lock
+  someone else's address out; a determined sender to one address is held by the
+  per-IP and global caps instead. Past the soft cap (150 per 24 hours) only an IP
+  that sent nothing in the last 24 hours may send, so whoever filled it cannot
+  keep first-time members out; the hard cap (250) stops everyone and stays below
+  Yandex Mail's 300 messages a day over SMTP, past which the mailbox stops
+  sending for 24 hours. Either cap returns `429 rate_limited` and logs a warning
+  without addresses or IPs. IPv6 counts by /64 in every limit.
+  Code-guessing limits (10 guesses per 15 minutes per address from one IP, 30
+  per 15 minutes per IP) live in memory, and the five-guess limit per code is
+  in the database.
 - **No account enumeration.** Registering, adding or resetting an address answers
   the same whether or not it is in use. An address that is in use gets a notice
   instead of a sign-up or add code, and the stored code matches nothing. Mail is

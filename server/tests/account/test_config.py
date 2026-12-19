@@ -224,7 +224,8 @@ def test_email_code_sending_limits_have_expected_defaults_and_env_overrides():
     assert defaults.email_code_ip_daily_limit == 30
     assert defaults.email_code_address_15m_limit == 3
     assert defaults.email_code_address_daily_limit == 5
-    assert defaults.email_code_global_daily_limit == 200
+    assert defaults.email_code_global_daily_limit == 150
+    assert defaults.email_code_global_hard_daily_limit == 250
 
     custom = Settings.from_env(
         _base_env()
@@ -234,6 +235,7 @@ def test_email_code_sending_limits_have_expected_defaults_and_env_overrides():
             "EMAIL_CODE_ADDRESS_15M_LIMIT": "2",
             "EMAIL_CODE_ADDRESS_DAILY_LIMIT": "4",
             "EMAIL_CODE_GLOBAL_DAILY_LIMIT": "50",
+            "EMAIL_CODE_GLOBAL_HARD_DAILY_LIMIT": "80",
         }
     )
     assert custom.email_code_ip_hourly_limit == 4
@@ -241,6 +243,7 @@ def test_email_code_sending_limits_have_expected_defaults_and_env_overrides():
     assert custom.email_code_address_15m_limit == 2
     assert custom.email_code_address_daily_limit == 4
     assert custom.email_code_global_daily_limit == 50
+    assert custom.email_code_global_hard_daily_limit == 80
 
     for var in (
         "EMAIL_CODE_IP_HOURLY_LIMIT",
@@ -248,11 +251,22 @@ def test_email_code_sending_limits_have_expected_defaults_and_env_overrides():
         "EMAIL_CODE_ADDRESS_15M_LIMIT",
         "EMAIL_CODE_ADDRESS_DAILY_LIMIT",
         "EMAIL_CODE_GLOBAL_DAILY_LIMIT",
+        "EMAIL_CODE_GLOBAL_HARD_DAILY_LIMIT",
     ):
         with pytest.raises(SettingsError, match=var):
             Settings.from_env(_base_env() | {var: "0"})
         with pytest.raises(SettingsError, match=var):
             Settings.from_env(_base_env() | {var: "abc"})
+
+    # The hard cap stops everyone, so it cannot sit below the soft cap.
+    with pytest.raises(SettingsError, match="EMAIL_CODE_GLOBAL_HARD_DAILY_LIMIT"):
+        Settings.from_env(
+            _base_env()
+            | {
+                "EMAIL_CODE_GLOBAL_DAILY_LIMIT": "100",
+                "EMAIL_CODE_GLOBAL_HARD_DAILY_LIMIT": "99",
+            }
+        )
 
 
 def test_remote_provider_mode_accepts_each_public_application_id_independently():

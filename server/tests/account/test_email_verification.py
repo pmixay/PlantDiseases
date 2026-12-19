@@ -30,7 +30,7 @@ from app.mail_texts import already_registered_message, code_message
 from app.main import create_app
 from app.security.passwords import canonical_rate_limit_email
 from app.security.push_crypto import PushTokenProtector
-from app.services.email_codes import EmailAbuseLimits, EmailSendLimits
+from app.services.email_codes import EmailAbuseLimits, EmailSendLimits, rate_limit_ip
 from cryptography.exceptions import InvalidTag
 from fastapi.testclient import TestClient
 from sqlalchemy import select
@@ -584,24 +584,59 @@ def test_refused_passwords_do_not_use_up_an_address_limit(api):
 
 def test_sending_is_limited_per_address_per_15m_and_24h(api):
     limits = api.service.email_limits
-    for number in range(3):
-        limits.check_send(normalized_email="a@example.com", client_address=f"10.0.0.{number}")
+    for _ in range(3):
+        limits.check_send(normalized_email="a@example.com", client_address="10.0.0.1")
     with pytest.raises(AccountAPIError, match="rate_limited"):
-        limits.check_send(normalized_email="a@example.com", client_address="10.0.0.99")
+        limits.check_send(normalized_email="a@example.com", client_address="10.0.0.1")
 
     api.clock.advance(timedelta(minutes=15, seconds=1))
-    for number in range(2):
-        limits.check_send(
-            normalized_email="a@example.com", client_address=f"10.0.1.{number}"
-        )
+    for _ in range(2):
+        limits.check_send(normalized_email="a@example.com", client_address="10.0.0.1")
     # 5 sends reached in 24h; waiting 15 minutes does not lift the 24h cap.
     api.clock.advance(timedelta(minutes=16))
     with pytest.raises(AccountAPIError, match="rate_limited"):
-        limits.check_send(normalized_email="a@example.com", client_address="10.0.1.99")
+        limits.check_send(normalized_email="a@example.com", client_address="10.0.0.1")
 
     # After 24h from the first 3 sends, those slots expire and are deleted.
     api.clock.advance(timedelta(hours=24))
-    limits.check_send(normalized_email="a@example.com", client_address="10.0.2.1")
+    limits.check_send(normalized_email="a@example.com", client_address="10.0.0.1")
+
+
+def test_another_ip_cannot_use_up_an_address_limit(api):
+    """A stranger asking for codes to someone else's address locks out only themselves."""
+
+    limits = api.service.email_limits
+    for _ in range(3):
+        limits.check_send(normalized_email="victim@example.com", client_address="203.0.113.7")
+    api.clock.advance(timedelta(minutes=15, seconds=1))
+    for _ in range(2):
+        limits.check_send(normalized_email="victim@example.com", client_address="203.0.113.7")
+    with pytest.raises(AccountAPIError, match="rate_limited"):
+        limits.check_send(normalized_email="victim@example.com", client_address="203.0.113.7")
+
+    # The member's own requests, from their own network, still go: by address
+    # through the API (the test client's peer) and with a plus tag directly.
+    assert _outcome(_reset_request(api, "victim@example.com")) == (202, None)
+    limits.check_send(normalized_email="victim+app@example.com", client_address="198.51.100.4")
+
+
+def test_ipv6_counts_by_its_64_block(api):
+    assert rate_limit_ip("2001:db8:1:2:aaaa::1") == "2001:db8:1:2::/64"
+    assert rate_limit_ip(" 2001:DB8:1:2:FFFF::9 ") == "2001:db8:1:2::/64"
+    assert rate_limit_ip("::ffff:192.0.2.5") == "192.0.2.5"
+    assert rate_limit_ip("192.0.2.5") == "192.0.2.5"
+    assert rate_limit_ip("testclient") == "testclient"
+
+    limits = api.service.email_limits
+    for number in range(3):
+        limits.check_send(
+            normalized_email="six@example.com", client_address=f"2001:db8:1:2::{number + 1}"
+        )
+    # A fourth address in the same /64 is the same client.
+    with pytest.raises(AccountAPIError, match="rate_limited"):
+        limits.check_send(normalized_email="six@example.com", client_address="2001:db8:1:2::99")
+    # Another /64 is another client.
+    limits.check_send(normalized_email="six@example.com", client_address="2001:db8:1:3::1")
 
 
 def test_sending_is_limited_per_ip_per_hour_and_24h(api):
@@ -678,6 +713,7 @@ def test_global_daily_cap_returns_rate_limited_and_logs_warning_without_pii(
             address_per_15m=10,
             address_per_day=10,
             global_per_day=4,
+            global_hard_per_day=4,
         ),
         clock=api.clock,
     )
@@ -746,21 +782,46 @@ def test_send_limits_survive_restart_and_store_only_keyed_fingerprints(api):
         )
 
 
-def test_default_global_daily_cap_of_200_is_enforced(api, caplog: pytest.LogCaptureFixture):
+def test_default_global_caps_keep_first_requests_going_until_the_hard_cap(
+    api, caplog: pytest.LogCaptureFixture
+):
     limits = api.service.email_limits
-    for number in range(200):
+    # Whoever fills the soft cap of 150 (here 30 networks at 5 each)...
+    for number in range(150):
         limits.check_send(
             normalized_email=f"bulk{number}@example.com",
-            client_address=f"198.51.100.{number % 250}-{number // 250}",
+            client_address=f"198.51.100.{number // 5}",
+        )
+    # ...cannot send more from those networks...
+    with caplog.at_level(logging.WARNING, logger="app.services.email_codes"):
+        with pytest.raises(AccountAPIError, match="rate_limited"):
+            limits.check_send(
+                normalized_email="more@example.com", client_address="198.51.100.0"
+            )
+    assert any(
+        "Global email code soft limit reached (150 in 24h)" in record.getMessage()
+        for record in caplog.records
+    )
+    caplog.clear()
+
+    # ...while a first request of the day from anywhere else still goes, once.
+    limits.check_send(normalized_email="member@example.com", client_address="192.0.2.1")
+    with pytest.raises(AccountAPIError, match="rate_limited"):
+        limits.check_send(normalized_email="member@example.com", client_address="192.0.2.1")
+
+    # The hard cap of 250 stops everyone, below the mailbox's 300 a day.
+    for number in range(99):
+        limits.check_send(
+            normalized_email=f"first{number}@example.com",
+            client_address=f"203.0.113.{number}",
         )
     with caplog.at_level(logging.WARNING, logger="app.services.email_codes"):
         with pytest.raises(AccountAPIError, match="rate_limited"):
             limits.check_send(
-                normalized_email="bulk200@example.com",
-                client_address="198.51.100.251",
+                normalized_email="late@example.com", client_address="192.0.2.200"
             )
     assert any(
-        "Global email code sending limit reached (200 in 24h)" in record.getMessage()
+        "Global email code sending limit reached (250 in 24h)" in record.getMessage()
         for record in caplog.records
     )
 
@@ -777,6 +838,21 @@ def test_guessing_is_limited_per_address_and_per_ip(api):
         for number in range(20)
     ]
     assert spread == [(400, "invalid_code")] * 19 + [(429, "rate_limited")]
+
+
+def test_guesses_from_another_ip_never_lock_the_member_out(api):
+    limits = api.service.email_limits
+    for _ in range(10):
+        limits.check_guess(address_key="member", client_address="203.0.113.7")
+    with pytest.raises(AccountAPIError, match="rate_limited"):
+        limits.check_guess(address_key="member", client_address="203.0.113.7")
+
+    limits.check_guess(address_key="member", client_address="198.51.100.4")
+    # A neighbouring IPv6 address is the same client, so it gains nothing.
+    for _ in range(10):
+        limits.check_guess(address_key="other", client_address="2001:db8::1")
+    with pytest.raises(AccountAPIError, match="rate_limited"):
+        limits.check_guess(address_key="other", client_address="2001:db8::2")
 
 
 # ── two sign-in methods on one account ────────────────────────────────

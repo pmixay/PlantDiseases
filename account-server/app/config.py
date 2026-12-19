@@ -181,7 +181,8 @@ class Settings:
     email_code_ip_daily_limit: int = 30
     email_code_address_15m_limit: int = 3
     email_code_address_daily_limit: int = 5
-    email_code_global_daily_limit: int = 200
+    email_code_global_daily_limit: int = 150
+    email_code_global_hard_daily_limit: int = 250
     provider_http_timeout_seconds: int = 5
     # ``rustore_billing_enabled`` is a deprecated read-only compatibility
     # mirror of checkout availability.  New deployments must use the two
@@ -330,7 +331,14 @@ class Settings:
             email_code_global_daily_limit=_bounded_int(
                 source,
                 "EMAIL_CODE_GLOBAL_DAILY_LIMIT",
-                default=200,
+                default=150,
+                minimum=1,
+                maximum=1_000_000,
+            ),
+            email_code_global_hard_daily_limit=_bounded_int(
+                source,
+                "EMAIL_CODE_GLOBAL_HARD_DAILY_LIMIT",
+                default=250,
                 minimum=1,
                 maximum=1_000_000,
             ),
@@ -499,6 +507,11 @@ class Settings:
         if self.rustore_checkout_enabled and not self.rustore_lifecycle_enabled:
             raise SettingsError(
                 "RUSTORE_CHECKOUT_ENABLED requires RUSTORE_LIFECYCLE_ENABLED"
+            )
+        if self.email_code_global_hard_daily_limit < self.email_code_global_daily_limit:
+            raise SettingsError(
+                "EMAIL_CODE_GLOBAL_HARD_DAILY_LIMIT must not be below "
+                "EMAIL_CODE_GLOBAL_DAILY_LIMIT"
             )
         if _POLICY_VERSION.fullmatch(self.entitlement_quota_policy_version) is None:
             raise SettingsError("ENTITLEMENT_QUOTA_POLICY_VERSION is invalid")

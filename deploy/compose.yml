@@ -36,7 +36,8 @@ x-account-environment: &account-environment
   EMAIL_CODE_IP_DAILY_LIMIT: ${EMAIL_CODE_IP_DAILY_LIMIT:-30}
   EMAIL_CODE_ADDRESS_15M_LIMIT: ${EMAIL_CODE_ADDRESS_15M_LIMIT:-3}
   EMAIL_CODE_ADDRESS_DAILY_LIMIT: ${EMAIL_CODE_ADDRESS_DAILY_LIMIT:-5}
-  EMAIL_CODE_GLOBAL_DAILY_LIMIT: ${EMAIL_CODE_GLOBAL_DAILY_LIMIT:-200}
+  EMAIL_CODE_GLOBAL_DAILY_LIMIT: ${EMAIL_CODE_GLOBAL_DAILY_LIMIT:-150}
+  EMAIL_CODE_GLOBAL_HARD_DAILY_LIMIT: ${EMAIL_CODE_GLOBAL_HARD_DAILY_LIMIT:-250}
   # Push wake-ups (FCM): on as soon as the Firebase service-account key is in
   # PROD_PUSH_SECRETS_DIR under this name (mode 0400, owner uid 10002). Without
   # the file push stays off with a startup warning: device registration answers

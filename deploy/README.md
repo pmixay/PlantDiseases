@@ -297,8 +297,11 @@ reports `mail_delivery`. Production sends through Yandex Mail
 policies name it: another provider needs the policies changed first. The
 mailbox can keep a copy of each sent code with the member's address; account
 deletion does not reach those, so delete them when a member asks. Send limits
-per address, per IP and in total are the `EMAIL_CODE_*` values in
-`compose.yml`.
+per address from one IP, per IP and in total are the `EMAIL_CODE_*` values in
+`compose.yml` (details: `account-server/README.md`). Keep
+`EMAIL_CODE_GLOBAL_HARD_DAILY_LIMIT` below the mailbox's own daily limit (Yandex
+Mail: 300 over SMTP, then sending stops for 24 hours) and not below
+`EMAIL_CODE_GLOBAL_DAILY_LIMIT`, or the account service refuses to start.
 
 ### 5.5 Country totals (GeoLite2)
 
