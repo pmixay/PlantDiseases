@@ -443,13 +443,24 @@ raises (`EVAL-ELIGIBLE SUPPLEMENT EMPTY`).
 
 ## OOD benchmark v3 — the replacement for the v2 sentinel
 
+**Status (2026-12-19): built and published**, private, as
+`maxayyt5/plantvision-ood-benchmark-v3`. 649 photos, one SIFT+RANSAC family each:
+scorch 101 families on 12 species (largest 12.9%, at least 5 per species), healthy
+false-fire 116, non-plant 246, difficult plant 186. P6 two-person review was replaced
+by a model final review on the owner's decision (`gpt-6.3-astra` at effort max,
+`claude-opus-5-5-high` for the last 4 rows), with an audit veto from another model
+family. Every row is `release_eligible=false` until a human verifies rights. Notebook §6
+scores it in place of v2 (`REQUIRE_OOD_BENCHMARK = False`). The dataset's README holds
+the requirement table, the review and independence record, and a comparison with v2.
+
 **What v2 is.** `maxayyt5/plantvision-ood-benchmark` revision 2, private:
 182 images = 151 healthy + 31 hibiscus scorch, one studio source, one
 photographic session, ≥ 11 rotated/noised pseudo-replicates among the 31 that
 pHash ≤ 6 missed, `rights_status = dataset_page_declaration_only;
 per-image_rights_unverified`, `release_eligible = false` on every row. Notebook
-§6 scores it classifier-only, marks it `diagnostic_only`, and blocks on nothing.
-It stays as a regression sentinel; it grades no release.
+§6 scored it classifier-only, marked it `diagnostic_only` and blocked on nothing, until
+v3 replaced it there on 2026-12-19. It stays in `KAGGLE_BENCHMARK_SLUGS`, so nothing
+trains on it; it grades no release.
 
 **What v3 must be.** No OOD floor is re-enabled (`REQUIRE_OOD_BENCHMARK = True`)
 until every item holds:

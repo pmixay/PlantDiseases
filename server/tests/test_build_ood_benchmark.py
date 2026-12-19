@@ -747,7 +747,7 @@ def _notebook_cell(marker):
     return next(s for s in cells if marker in s)
 
 
-def _run_section6(bench, *, require=False, slug="maxayyt5/plantvision-ood-benchmark",
+def _run_section6(bench, *, require=False, slug="maxayyt5/plantvision-ood-benchmark-v3",
                   wrong=()):
     """Exec the notebook's own §2 deny block and §6 benchmark block on `bench`.
 
@@ -783,7 +783,7 @@ def _run_section6(bench, *, require=False, slug="maxayyt5/plantvision-ood-benchm
     block = c6[c6.index("OOD_BENCHMARK_SLUG = '"):c6.index("model_card['ood_benchmark']")]
     for old, new in (
             ("REQUIRE_OOD_BENCHMARK = False", f"REQUIRE_OOD_BENCHMARK = {require}"),
-            ("OOD_BENCHMARK_SLUG = 'maxayyt5/plantvision-ood-benchmark'",
+            ("OOD_BENCHMARK_SLUG = 'maxayyt5/plantvision-ood-benchmark-v3'",
              f"OOD_BENCHMARK_SLUG = {slug!r}")):
         assert block.count(old) == 1, old
         block = block.replace(old, new)
@@ -834,6 +834,9 @@ def test_section6_scores_a_tool_built_v3_without_edits(v3, capsys):
     assert ns["_BENCHMARK_FETCH"] == {"slug": None}
     with pytest.raises(RuntimeError, match="BENCHMARK CONTAMINATION"):
         ns["_assert_source_allowed"]("maxayyt5/plantvision-ood-benchmark")
+    # v3 itself, once §6's one sanctioned fetch is over.
+    with pytest.raises(RuntimeError, match="BENCHMARK CONTAMINATION"):
+        ns["_assert_source_allowed"]("maxayyt5/plantvision-ood-benchmark-v3")
 
 
 @pytest.mark.parametrize("arm, prediction, count, metric", [
