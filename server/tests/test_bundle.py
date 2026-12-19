@@ -133,3 +133,76 @@ def test_served_gate_sidecar_validation():
     ):
         with pytest.raises(BundleLoadError):
             _validate_served_gate(bad)
+
+
+def _as_backbone_mode(tmp_path, manifest, train_mode, family):
+    """Rewrite a fixture bundle as a SigLIP 2 run: its mode, family and 0.5 normalisation."""
+    run_path = tmp_path / "run_manifest.json"
+    run = json.loads(run_path.read_text())
+    run.update(train_mode=train_mode, model_family=family)
+    run_path.write_text(json.dumps(run))
+    classes_path = tmp_path / "classes.json"
+    classes = json.loads(classes_path.read_text())
+    classes["model_family"] = family
+    classes["inference"]["normalize_mean"] = [0.5, 0.5, 0.5]
+    classes["inference"]["normalize_std"] = [0.5, 0.5, 0.5]
+    classes_path.write_text(json.dumps(classes))
+    manifest["artifacts"]["run_manifest"] = _record(run_path)
+    manifest["artifacts"]["classes"] = _record(classes_path)
+    manifest["serving_contract"]["classifier"]["normalize_mean"] = [0.5, 0.5, 0.5]
+    manifest["serving_contract"]["classifier"]["normalize_std"] = [0.5, 0.5, 0.5]
+    manifest.update(train_mode=train_mode, model_family=family)
+    _write_manifest(tmp_path, manifest)
+
+
+@pytest.mark.parametrize("train_mode, family", [
+    ("siglip2_gamma", "gamma"), ("siglip2_frontier", "frontier"),
+])
+def test_verify_bundle_accepts_backbone_modes_with_their_family(tmp_path, train_mode, family):
+    _as_backbone_mode(tmp_path, _bundle(tmp_path), train_mode, family)
+    verified = verify_bundle(tmp_path)
+    assert verified.manifest["train_mode"] == train_mode
+
+
+def test_verify_bundle_rejects_backbone_mode_with_another_family(tmp_path):
+    _as_backbone_mode(tmp_path, _bundle(tmp_path), "siglip2_gamma", "frontier")
+    with pytest.raises(BundleLoadError, match="exports the gamma family"):
+        verify_bundle(tmp_path)
+
+
+def test_verify_bundle_still_rejects_unknown_train_mode(tmp_path):
+    _as_backbone_mode(tmp_path, _bundle(tmp_path), "siglip3_gamma", "gamma")
+    with pytest.raises(BundleLoadError, match="train_mode is unsupported"):
+        verify_bundle(tmp_path)
+
+
+def test_detector_layout_bound_to_metadata_and_gate(tmp_path):
+    manifest = _bundle(tmp_path)
+    path = tmp_path / "classes.json"
+    classes = json.loads(path.read_text())
+
+    def seal():
+        path.write_text(json.dumps(classes))
+        manifest["artifacts"]["classes"] = _record(path)
+        _write_manifest(tmp_path, manifest)
+
+    contract = manifest["serving_contract"]
+    for layout in ("future", None, True, []):
+        contract["detector"]["output_layout"] = layout
+        seal()
+        with pytest.raises(BundleLoadError, match="output_layout"):
+            verify_bundle(tmp_path)
+    contract["detector"]["output_layout"] = "detr_cxcywh_v1"
+    seal()
+    with pytest.raises(BundleLoadError, match="disagrees"):
+        verify_bundle(tmp_path)
+    classes["detector"] = {"output_layout": "detr_cxcywh_v1"}
+    gate = {"embedding_threshold": 0.6}
+    classes["ood"]["served_gate"] = contract["ood"]["served_gate"] = gate
+    contract["ood"]["served_gate_enabled"] = True
+    seal()
+    with pytest.raises(BundleLoadError, match="Refit"):
+        verify_bundle(tmp_path)
+    gate["detector"] = classes["detector"]
+    seal()
+    verify_bundle(tmp_path)

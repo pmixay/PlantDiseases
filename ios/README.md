@@ -1,0 +1,183 @@
+# PlantDiseases for iPhone
+
+A SwiftUI app for iOS 18 and later. The Android app remains the reference product; this
+one offers the same core functions with native iOS navigation and, on iOS 26 and later,
+Liquid Glass controls.
+
+The design system is Android's, rebuilt in SwiftUI: the same spacing, radii, type scale,
+colours, cards, buttons, chips, rows, empty states and inputs, under the names they have
+on Android (`App/Design*.swift`; the catalogue of components is the header comment of
+`App/Design.swift`). One rule decides the look of each element: content (cards, lists,
+text, photos, and the buttons, chips and fields in the flow of a page or a form) is opaque,
+in Android's colours; controls that float above content (bars, the tab bar, floating
+buttons, bottom action rows, chips over a photo, the bottom message, sheets) are Liquid
+Glass, the main one tinted with Android's `primary`. Only `App/Design.swift` calls the glass
+APIs, each with its fallback before iOS 26.
+
+It talks to the production services (`https://pdis.arbuz.lol/api/` and the account
+service under `/id/v1/`). Nothing here has been run on a physical iPhone yet: see
+"Not checked on a device" below before trusting a screen.
+
+## Layout
+
+| Path | What it is |
+|---|---|
+| `Sources/PlantCore/` | Everything that is not a view: DTOs, request builders, the account engine, schedules, the lunar calendar, text. Foundation only, so it compiles and is tested on Linux. The app target compiles the same files into the app module. |
+| `App/` | SwiftUI screens, the Keychain vault, the camera and the on-device model runner. |
+| `Tests/PlantCoreTests/` | XCTest for `PlantCore`, plus `TextStyleTests`, which holds the Swift sources to the project's text rules (no middle dot, bullet or long dash in UI text, no greyed text). |
+| `UITests/` | XCUITest on the simulator, in demo mode: no network, no account, a separate garden. |
+| `project.yml` | The XcodeGen spec. The Xcode project is generated, never committed. |
+| `android_content.py` | Writes `App/AndroidContent.json` at generation: the symptom questionnaire, labels and offline care cards from the Android sources, and the plans screen's prices and daily limits from the account service's catalogue and quota policy. |
+| `android_resources.py` | Writes `App/AndroidStrings.json` and `App/Android.xcassets` at generation: every string, plural and string array of Android's `values/` and `values-ru/`, every colour with its night value, and every `<vector>` drawable as an SVG image set. |
+
+## Build
+
+On a Mac with Xcode 27 (the iOS 27 SDK; Liquid Glass needs the iOS 26 SDK or later):
+
+```sh
+brew install xcodegen
+cd ios
+./generate.sh        # the generated Android files and PlantDiseases.xcodeproj
+./simulator.sh       # portable tests, then the UI tests on an iPhone simulator
+./package.sh         # artifacts/PlantDiseases-unsigned.ipa for a real iPhone
+```
+
+For interactive use run `./generate.sh`, open `PlantDiseases.xcodeproj` and choose the
+PlantDiseases scheme. Regenerate after adding a source file or changing anything
+`android_content.py` or `android_resources.py` reads.
+
+On Linux or macOS, `swift test --package-path ios` from the repository root runs the
+`PlantCore` tests with Swift 6 and Python 3. SwiftUI, the camera, MapKit and the model
+runtime need the Apple build.
+
+The one third-party dependency is Google's on-device runtime,
+[LiteRT](https://github.com/google-ai-edge/LiteRT-Swift) 2.4.1, as a Swift package (its
+`TensorFlowLite` product). It ships arm64 slices only, so the simulator needs an Apple
+silicon Mac. The app downloads Aqua (about 6 MB) automatically after onboarding when online,
+including over cellular. If the transfer fails, the app tries again when it returns to the
+foreground or reconnects. Removing Aqua in Profile stops automatic downloads until a
+manual download succeeds.
+
+## Android resources
+
+The screens take their texts, icons and colours from Android's own resource files, by their
+Android names. `android_resources.py` reads every XML file in `values/` and `values-ru/`
+(strings, plurals, string arrays and colours, with `values-night/` for the dark colours) and
+the vector drawables in `drawable/` and `drawable-night/`. It applies aapt's text rules
+(quotes, whitespace, escapes, `@string/` references, inline markup dropped), falls back to the
+English text where Russian has none (the strings marked `translatable="false"`), and converts
+each vector drawable to SVG. Shapes, selectors, layer lists and animated vectors are left out:
+`Design.swift` redraws those. A one-ink icon becomes a template image that follows the
+foreground style; a picture with several colours (flags, plan badges, illustrations) keeps its
+own, with a dark variant where Android has one. Anything it cannot convert stops the run and
+names the resource.
+
+In Swift, with `s` the `Store`:
+
+```swift
+s.r("garden_empty_title")        // getString, with format arguments after the name
+s.rq("plants_count", n)          // getQuantityString, the count is the argument by default
+s.ra("weekday_initials")         // getStringArray
+Icon("ic_leaf", size: 20)        // a vector drawable, 24 points by default
+tone("primary")                  // a colour, light or night
+```
+
+A text that Android has is never retyped in Swift: use `s.r`. `s.t(en, ru)` is for the rare
+text that exists only on the iPhone. Pass names as string literals: `AndroidResourceNamesTests`
+scans `App/*.swift` and fails on a name that Android does not have or that is the wrong kind
+(a string used as a plural, an icon that is not a vector drawable). `AndroidStrings` in
+`Sources/PlantCore` holds the lookups and the `java.util.Formatter` subset the strings use
+(`%s`, `%d`, `%1$s`, `%02d`, `%%`), and the plural rules for English and Russian.
+
+## Install on your own iPhone
+
+`package.sh` and the `ipa` job of the [iOS workflow](../.github/workflows/ios.yml) build
+`PlantDiseases-unsigned.ipa`: a release build for arm64 with no code signature. The job
+keeps it for 7 days as the `PlantDiseases-unsigned-ipa` artifact of each
+[workflow run](https://github.com/pmixay/plantdiseases/actions/workflows/ios.yml).
+
+An iPhone runs only signed apps, so the package has to be signed on the way in:
+
+- with a sideloading tool that signs with your Apple ID (a free Apple ID works; the
+  signature lasts 7 days, then the app has to be installed again), or
+- from Xcode: generate the project, pick your personal team under Signing & Capabilities
+  and run it on the connected phone.
+
+Either way the phone asks to trust the developer profile (Settings, General, VPN & Device
+Management) and, on current iOS, to turn on Developer Mode. Garden data stays on the phone
+between installs as long as the app is updated, not deleted.
+
+## Sign-in
+
+Email sign-in (register with a six-digit code, sign in, reset the password) works against
+the production account service as built. The refresh token, the installation id and a
+pending signup live in the Keychain on this device only; the access token stays in memory.
+
+Yandex ID opens in the system web sheet and uses the registration the Android app already
+has: the same public client id and the custom-scheme redirect of Yandex's Android library
+(`yx<client id>:///auth/finish?platform=android`), which the web sheet can wait for without
+anything registered for iPhone. The token goes to the same `auth/yandex/exchange`. It has
+not been tried with a real Yandex login: if Yandex refuses that redirect outside the
+Android app, its page says so in the sheet, and email sign-in is unaffected.
+`AccountYandexTests` fails when the Android build moves to another version of that library,
+so the redirect is read again from it.
+
+An account that signs in only with VK ID cannot be confirmed on iPhone, so it cannot be
+deleted from this app; the account screen says so.
+
+## Hosted testing
+
+The workflow runs on every push to a work branch that touches the app or a source it is
+generated from (decided per branch, like the main CI). Its one job, `ipa`, runs
+`swift test` and then the unsigned release build with Xcode 27.2.
+
+The UI tests are not run in CI. `simulator.sh` runs them on a Mac with an iPhone simulator
+and keeps the result bundles, the `xcodebuild` logs and the exported screenshots in
+`artifacts/`. A failed test runs once more. When the simulator itself goes down under a
+test (its host process can crash, which kills the app and the test runner),
+`simulator.sh` runs the tests that were lost again, at most twice; a pass that failed on
+assertions alone is not repeated.
+
+The UI tests run the app in demo mode (`-UITest`, debug builds only): they check the
+two-answer symptom threshold, a canned diagnosis in each result state, saving it to a new
+plant, the care calendar and the language switch, the first-launch pages (`-FirstLaunch`:
+the product preview, the privacy page and its policy), and two tours open the main screens
+and the ones behind them (tools, notifications, community filters, search and map, the
+plant doctor, my scans, the plant page's tabs and reminders) and keep a picture of each.
+They use no network and no account.
+
+## What is implemented
+
+| Area | On iPhone | Differences from Android |
+|---|---|---|
+| Home and first launch | Home tab in Android's order (header with the notifications bell, the greeting of the hour, the Scan and Identify cards, the four tools, the popular-species, popular-diseases and guide carousels), the first-launch product preview and the page on how photos are used with "Agree and start" | The first-launch page has no model-training row: photos are sent with `training_consent` false. There are no step-by-step tips over the screens, so "Replay all tips" on Profile shows the first-launch pages again |
+| Scan | The camera page as on Android (live picture, pinch zoom, tap to focus, torch, gallery, glass shutter; the thirds guide behind Android's `grid_overlay_enabled` key, off by default), free-form crop with rotate, the analysis screen with the blur question, the scanning animation and Android's error panels, the model chosen on its own (Aqua offline when installed, else Gamma with fallback to Aqua), Frontier and "improve" rechecks, species identification on its own camera screen, the light meter and the water calculator | The care plan is asked without a season. Photos are re-encoded before upload (no EXIF or GPS) and `training_consent` is always false. Captures are not saved to the photo library. iPhone apps cannot read the ambient light sensor, so the light meter estimates lux from the camera's exposure and does not record its peak on the plant |
+| Result | Android's block order (`activity_result.xml`): photo with leaf boxes and the "Detection Area" label, status card (status, amber "not sure it is healthy" for a hedged healthy verdict, name, appearance dialog, confidence bar, date, low-confidence advice, larger-model recheck), pipeline warning (offline with "Improve with online analysis"), species card, doctor and community buttons, cure plan card (`CarePlanCard`, pills, note, follow-up, reminder defaults, details panel), similar scans, "Why this diagnosis", feedback with the correction sheet, symptom checker; rejections keep the description card. Bottom bar: Add to garden (plant list or the create-plant sheet with species suggestions; the result stays open), New scan, Share | "Use for reminders" sets the plant's watering and feeding intervals directly instead of opening a reminder sheet; attaching starts no treatment checklist; no training-consent toggle |
+| Species and doctor | Species page in Android's section order (hero and photo strip, About with facts, care plan card without details, Fertiliser, Tips, pet toxicity, Flowering chart, Native range, lunar calendar, Diseases and pests folded to two rows, community scans); species card as `SpeciesInfoCardView` with the Wikipedia attribution dialog; plant doctor sheet with header pill, bubbles with time, rotating hint, clear button, conversation saved per scan | Native range is a country list, not a world map; the doctor always keeps the conversation per scan (Android uses the plant's conversation once the scan is in the garden) |
+| Garden | Garden tab with the "Do today" card, search and room cards (rooms can be empty, renamed and deleted), room screen, add and edit plant dialog with the room picker, plant page with Android's header, action tiles and Overview, Care, History and Gallery tabs (health, treatment plan, progression, cure plan that starts the treatment, adaptive watering, timeline, journal, cover photo, gallery), paged photo viewer, before and after compare, care calendar (month grid, day screen with overdue, pending and completed tasks, task screen, undo of a completed task) | "New scan" opens the Scan tab for both the camera and the gallery; the accepted result joins the plant. The doctor entry needs a scan of the plant. No progression notification, no sharing a past scan, no measured light line. Treatment steps show no products or conditions, and a completed step has no history line |
+| Reminders | Reminder sheet of the plant page (More, Reminders) with the list and its switches, editor (name, description, icon, every N days, time), local notifications with Android's texts for watering, feeding and the plant's own reminders | Watering and feeding stay at 9:00 and only their interval can be edited. Notifications have no Done or Snooze action. The next three occurrences are scheduled; there is no background rescheduling |
+| Lunar calendar | Per plant, on the plant page only: month grid coloured by rating, day panel with a drawn moon phase, sign and advice, legend, upcoming favourable days. Today's phase is always visible; the month and the advice sit under a glass panel with "See plans" for the free tier | The hemisphere comes from the time zone. The moon has no texture or libration wobble, and picking an upcoming day does not scroll to the day panel |
+| Community | Android's feed page (rules book, overflow menu, search bar, Filters sheet, removable active filters with Follow, the moderator-decision popup), search with the last-scan card and highlighted words, threads with the inline answer bar (reply, steps, diagnosis, photos), the post composer with similar solved questions, likes, accepted answers, editing and deleting your own posts, report and block for members, community membership (sharing on plus a coarse location; a member's accepted scans are shared once on their own, as on Android), blocked authors, moderation notices and appeals, helper profiles with achievements, the map with the heat grid and pins, the staff moderation queue | No push: new answers are asked for when the app opens or returns to the front, the tab shows their count and a bell in the Community header opens them. The overflow menu also lists moderation notices and blocked authors, which Android reaches from its notifications. The map uses Apple's map tiles, not OpenStreetMap. No profile-photo prompt. Answers cannot be edited, as on Android. Post and answer photos are sent with `training_consent` false |
+| Account | Profile tab in Android's order (avatar, account button, plans card, language and theme, my scans, my achievements, replay guidance, privacy policy, statistics or the first-scan prompt, version), quick sign-in sheet in place of every guest action, account disclosure with the community rules, email sign-in, registration and password reset, account screen (nickname, linked methods, devices, sign out, deletion with re-authentication), plans screen, the daily-limit dialog | Plans are shown, not sold (as on Android while payments are closed). No VK, no linking of a second sign-in method. The account service names every session "Android device", so other sessions keep that name. The Profile settings have no autosave, answer-notification, telemetry or community-photo switches and no moderation row; Profile has controls to remove or retry Aqua |
+| Offline | Aqua download with digest check, blur gate, on-device inference, basic offline care | Model updates and revocation are not handled |
+| Guide, symptoms, notifications, legal, my scans | Android's plant-care guide (26 articles in five tabs, search with highlight and recent searches, article sheet and article page with in-text links), the symptom checker, the notification centre, the privacy policy and community rules as native text with a RU/EN switch, my scans with filters, delete and clear history | Notifications are what the app finds when the screen opens (due care reminders, Community answers and moderators' decisions), not pushes. The privacy policy is the Android app's text. Guide photos other than the eight bundled class photos come from the server and are not cached for offline |
+
+## Not checked on a device
+
+The macOS job proves that the app compiles and that the PlantCore tests pass;
+`simulator.sh` on a Mac shows that the demo-mode UI tests pass and keeps a screenshot of
+every main screen. Neither proves anything about the following, which need a signed build
+on a phone (what was checked by hand without one is dated in
+`docs/ROADMAP.md`):
+
+- every screen that talks to the live services: sign-in and registration, token renewal,
+  account deletion, community writes, sharing a scan, the map and its location prompt;
+- the Keychain vault, and the revocation of a kept session after a reinstall;
+- the camera, the photo picker, notification delivery and the permission-denied paths;
+- Aqua on the LiteRT runtime: speed, memory, and its results against the Android build
+  for the same photos;
+- layout with large Dynamic Type and on small phones, and how the glass controls look
+  over real content.
+
+Health tests reuse [Android's 13 generated histories](../android/app/src/test/resources/health.csv).
+They check that the two implementations agree, not that the thresholds are right.

@@ -47,6 +47,17 @@ class AuthenticatedResponse(StrictResponse):
     session: SessionView
 
 
+class WebAuthenticatedResponse(StrictResponse):
+    """A browser session: the refresh token travels only as an HttpOnly cookie."""
+
+    status: Literal["authenticated"]
+    access_token: str
+    token_type: Literal["Bearer"]
+    expires_in: int
+    profile: TokenProfile
+    session: SessionView
+
+
 class SignupCompletionResponse(StrictResponse):
     """Provisional credentials which are unusable until explicit confirmation."""
 
@@ -66,19 +77,43 @@ class PendingSignupResponse(StrictResponse):
     expires_in: int
 
 
+class EmailVerificationResponse(StrictResponse):
+    """A code was mailed; send it to ``/v1/auth/email/verify``."""
+
+    status: Literal["verification_required"]
+    provider: Literal["email"]
+    pending_signup_token: str
+    expires_in: int
+
+
+class EmailCodeSentResponse(StrictResponse):
+    """A code was mailed; send it to ``/v1/auth/email/add/confirm``."""
+
+    status: Literal["verification_required"]
+    provider: Literal["email"]
+    expires_in: int
+
+
+class PasswordResetRequestedResponse(StrictResponse):
+    """The same answer whether or not the address signs in."""
+
+    status: Literal["code_sent_if_registered"]
+    expires_in: int
+
+
 class SessionListResponse(StrictResponse):
     sessions: list[SessionView]
 
 
 class ReauthResponse(StrictResponse):
     reauth_token: str
-    scope: Literal["deletion", "link_yandex", "link_vk"]
+    scope: Literal["deletion", "link_yandex", "link_vk", "link_email"]
     expires_in: int
 
 
 class LinkResponse(StrictResponse):
     status: Literal["linked"]
-    provider: Literal["yandex", "vk"]
+    provider: Literal["yandex", "vk", "email"]
 
 
 class PrimaryProviderProfile(StrictResponse):
@@ -147,13 +182,15 @@ class EntitlementQuota(StrictResponse):
 
 
 class EntitlementsResponse(StrictResponse):
-    plan: Literal["free", "pro"]
+    plan: Literal["free", "plus", "pro"]
     status: Literal["none", "pending", "trial", "active", "grace", "expired"]
     valid_until: datetime | None
     auto_renewing: bool
     billing_available: bool
     billing_external_id: uuid.UUID
     products: list[str]
+    rustore_restore_products: list[str]
+    rustore_active: bool
     quota_policy_version: str
     quotas: list[EntitlementQuota]
 
@@ -162,7 +199,7 @@ class InternalEntitlementDecision(StrictResponse):
     allowed: bool
     replayed: bool
     released: bool
-    plan: Literal["free", "pro"]
+    plan: Literal["free", "plus", "pro"]
     policy_version: str
     feature: Literal[
         "gamma_analysis",

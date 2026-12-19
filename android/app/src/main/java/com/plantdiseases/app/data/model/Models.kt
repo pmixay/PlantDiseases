@@ -411,10 +411,6 @@ data class CommunityScansResponse(
     // showing a misleading "no scans near you" empty state.
     @SerialName("location_required")
     val locationRequired: Boolean = false,
-    // Legacy timestamp cursor from the pre-`next_cursor` feed. The current
-    // server no longer sends it and no client code reads it; kept only so an
-    // older deployment's `next_before` still lands somewhere typed.
-    @SerialName("next_before") val nextBefore: Long? = null,
     // Recommended pages use an opaque composite cursor because their order is
     // score + time + id, not time alone. Clients must return it unchanged.
     @SerialName("next_cursor") val nextCursor: String? = null,
@@ -765,8 +761,8 @@ data class PopularItem(
 
 /**
  * /api/species-diseases response — the conditions a species is commonly
- * affected by indoors (AI, best-effort). `available=false` (no OpenRouter
- * key or any failure) is a graceful state: the species screen then renders
+ * affected by indoors (AI, best-effort). `available=false` (no AI backend
+ * configured, or any failure) is a graceful state: the species screen then renders
  * the bundled offline disease guide instead, so the section is never empty.
  */
 @Serializable

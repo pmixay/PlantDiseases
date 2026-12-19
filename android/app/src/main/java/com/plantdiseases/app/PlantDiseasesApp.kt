@@ -8,6 +8,9 @@ import com.plantdiseases.app.data.repository.NotificationRepository
 import com.plantdiseases.app.util.LocaleHelper
 import com.plantdiseases.app.util.PrivacyConsentPrefs
 import com.plantdiseases.app.util.ThemeHelper
+import com.plantdiseases.app.util.usage.AppStartCounter
+import com.plantdiseases.app.util.usage.AppStartTracker
+import com.plantdiseases.app.util.usage.UsageReporter
 import dagger.hilt.android.HiltAndroidApp
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -39,6 +42,9 @@ class PlantDiseasesApp : Application() {
 
     @Inject
     lateinit var privacyConsentPrefs: PrivacyConsentPrefs
+
+    @Inject
+    lateinit var usageReporter: UsageReporter
 
     /**
      * Application-scoped CoroutineScope for fire-and-forget work that
@@ -169,11 +175,12 @@ class PlantDiseasesApp : Application() {
         com.plantdiseases.app.util.ResponseCache.init(this)
         purgeLegacyCommunityIdentity()
         setupTelemetry()
+        trackAppStarts()
         if (BuildConfig.ACCOUNT_UI_ENABLED) {
             appScope.launch {
                 authRepository.restore()
                 if (authRepository.state.value is com.plantdiseases.app.auth.AuthState.Authenticated) {
-                    com.plantdiseases.app.push.PushManager.registerIfEnabled(this@PlantDiseasesApp)
+                    com.plantdiseases.app.push.PushManager.syncRegistration(this@PlantDiseasesApp)
                 }
             }
         } else {
@@ -191,6 +198,20 @@ class PlantDiseasesApp : Application() {
         // provider doesn't run under Robolectric). Scheduling is kicked off
         // from MainActivity instead — the same on-demand pattern ReminderManager
         // uses.
+    }
+
+    /**
+     * Count app starts for the anonymous daily usage report: the first visible
+     * activity of the process and a return to the foreground after 30 minutes
+     * in the background. Only the in-memory counter runs on the main thread;
+     * the stored counts and the WorkManager enqueue (which must not happen
+     * here in onCreate) run later on [appScope], after an activity started.
+     */
+    private fun trackAppStarts() {
+        val counter = AppStartCounter {
+            appScope.launch { runCatching { usageReporter.onAppStart() } }
+        }
+        registerActivityLifecycleCallbacks(AppStartTracker(counter))
     }
 
     private fun initializeVkId() {
@@ -269,7 +290,8 @@ class PlantDiseasesApp : Application() {
 
     /** Poll Community for answers on the user's posts every half hour and
      *  notify ([com.plantdiseases.app.worker.ForumAnswerCheckWorker]), or stop
-     *  when the user turned answer notifications off in Profile. Called from
+     *  when the user turned answer notifications off in Profile. A server push
+     *  runs the same check sooner; this poll is what remains without it. Called from
      *  MainActivity and the Profile switch (not Application.onCreate, which
      *  would touch WorkManager before androidx.startup initialised it). */
     fun scheduleForumAnswerChecks() {
@@ -279,6 +301,7 @@ class PlantDiseasesApp : Application() {
             !com.plantdiseases.app.util.ForumNotificationPrefs.answersEnabled(this)
         ) {
             work.cancelUniqueWork(name)
+            work.cancelUniqueWork(com.plantdiseases.app.worker.ForumAnswerCheckWorker.PUSHED)
             return
         }
         val request = androidx.work.PeriodicWorkRequestBuilder<

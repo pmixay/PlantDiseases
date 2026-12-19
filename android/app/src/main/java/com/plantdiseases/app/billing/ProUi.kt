@@ -1,15 +1,16 @@
 package com.plantdiseases.app.billing
 
 /**
- * PRO is not offered yet. While [ENABLED] is false no screen, badge, dialog or
- * text mentions it and nothing in the app is locked behind it. The billing and
- * entitlement code underneath stays in place for a later release; flipping
- * this switch is what brings its entry points back.
+ * The existing plan gates and catalog preview can run independently of checkout.
+ * While [PAYMENTS_OPEN] is false, selecting a paid plan never starts a payment.
  */
 object ProUi {
-    const val ENABLED = false
+    const val ENABLED = true
 
-    /** The gate as screens apply it: every feature is open until PRO is offered. */
+    /** Controls new YooKassa checkout. Legacy restoration uses the server allowlist. */
+    const val PAYMENTS_OPEN = false
+
+    /** The gate as screens apply it: every feature is open until plans are offered. */
     fun allows(
         state: EntitlementState,
         feature: ProFeature,

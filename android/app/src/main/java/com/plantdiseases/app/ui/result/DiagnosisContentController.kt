@@ -43,7 +43,11 @@ class DiagnosisContentController(
         // Confidence is part of the status card (and owns its Retry action).
         // Keep only messages that add distinct, actionable context so the
         // result does not become a warning stack.
-        val warnings = repository.parseWarnings(scan.warnings).filterNot {
+        val allWarnings = repository.parseWarnings(scan.warnings)
+        // The server flags a healthy top-1 under its confidence floor as
+        // `low_confidence`; the plant then does not "look mostly healthy".
+        val weakVerdict = "low_confidence" in allWarnings || "very_low_confidence" in allWarnings
+        val warnings = allWarnings.filterNot {
             it == "very_low_confidence" ||
                 it == "low_confidence"
         }
@@ -79,6 +83,12 @@ class DiagnosisContentController(
             "nap_ood_gated" in warnings -> {
                 binding.tvPipelineWarningTitle.setText(R.string.warning_nap_ood_gated_title)
                 binding.tvPipelineWarningBody.setText(R.string.warning_nap_ood_gated)
+            }
+            suspectedKey != null && weakVerdict -> {
+                val label = displayName(suspectedKey, isRu) ?: suspectedKey
+                binding.tvPipelineWarningTitle.setText(R.string.warning_uncertain_healthy_title)
+                binding.tvPipelineWarningBody.text =
+                    activity.getString(R.string.warning_uncertain_healthy_suspected, label)
             }
             suspectedKey != null -> {
                 val label = displayName(suspectedKey, isRu) ?: suspectedKey
@@ -156,6 +166,9 @@ class DiagnosisContentController(
                 max = 100
                 progress = 0
                 trackCornerRadius = 4.dpToPx()
+                // No stop dot and no gap: near 100% they read as a doubled dot.
+                trackStopIndicatorSize = 0
+                indicatorTrackGapSize = 0
                 trackThickness = if (isMain) 8.dpToPx() else 6.dpToPx()
                 setIndicatorColor(activity.getColor(if (isMain) R.color.primary else R.color.primary_light))
                 trackColor = activity.getColor(R.color.surface_variant)

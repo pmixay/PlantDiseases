@@ -1,5 +1,6 @@
 package com.plantdiseases.app.ui.garden
 
+import android.animation.ValueAnimator
 import android.os.Bundle
 import android.text.InputFilter
 import android.text.Spannable
@@ -20,6 +21,8 @@ import androidx.fragment.app.FragmentManager
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.widget.NestedScrollView
+import androidx.core.view.isVisible
+import androidx.core.widget.doAfterTextChanged
 import androidx.lifecycle.lifecycleScope
 import com.google.android.material.bottomsheet.BottomSheetBehavior
 import com.google.android.material.bottomsheet.BottomSheetDialogFragment
@@ -44,6 +47,7 @@ import dagger.hilt.android.AndroidEntryPoint
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.cancelAndJoin
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.text.SimpleDateFormat
@@ -120,7 +124,6 @@ class DoctorChatSheet : BottomSheetDialogFragment() {
 
     private lateinit var messagesLayout: LinearLayout
     private lateinit var scrollView: NestedScrollView
-    private lateinit var suggestionsContainer: LinearLayout
     private lateinit var inputField: TextInputEditText
     private var thinkingView: View? = null
 
@@ -137,18 +140,14 @@ class DoctorChatSheet : BottomSheetDialogFragment() {
         super.onViewCreated(view, savedInstanceState)
         messagesLayout = binding.chatMessages
         scrollView = binding.chatScroll
-        suggestionsContainer = binding.chatSuggestions
         inputField = binding.chatInput
         inputField.filters = arrayOf(InputFilter.LengthFilter(TEXT_FIELD_MAX_LENGTH))
-
-        // Suggestion chips — label comes from the layout; tapping one
-        // sends it verbatim.
-        listOf(binding.chatChip1, binding.chatChip2, binding.chatChip3).forEach { chip ->
-            chip.setOnClickListener {
-                Haptics.tick(requireContext())
-                sendMessage(chip.text.toString())
-            }
+        // The round send arrow lights up only when there is something to send.
+        inputField.doAfterTextChanged {
+            updateSendEnabled()
+            updateHintVisibility()
         }
+        startHintRotation()
 
         binding.chatClearBtn.setOnClickListener { clearChat() }
         binding.chatSendBtn.setOnClickListener {
@@ -169,8 +168,16 @@ class DoctorChatSheet : BottomSheetDialogFragment() {
             }
         }
         ViewCompat.setOnApplyWindowInsetsListener(binding.chatInputRow) { v, insets ->
-            val bottomInset = insets.getInsets(WindowInsetsCompat.Type.systemBars()).bottom
-            v.setPadding(20.dp(), 8.dp(), 20.dp(), 12.dp() + bottomInset)
+            val bars = insets.getInsets(WindowInsetsCompat.Type.systemBars()).bottom
+            val ime = insets.getInsets(WindowInsetsCompat.Type.ime()).bottom
+            // An edge-to-edge bottom sheet already pads its own container (the
+            // parent of this layout's root) by the navigation bar. Adding the
+            // same inset here again is what left a tall empty band under the
+            // input, so only the part the container has not taken is added.
+            val absorbed = (_binding?.root?.parent as? View)?.paddingBottom ?: 0
+            val bottomInset = (maxOf(bars, ime) - absorbed).coerceAtLeast(0)
+            // Matches the layout's padding (small gap + the remaining inset).
+            v.setPadding(16.dp(), 4.dp(), 16.dp(), 8.dp() + bottomInset)
             insets
         }
 
@@ -183,6 +190,7 @@ class DoctorChatSheet : BottomSheetDialogFragment() {
         behavior.maxHeight = maxHeight
         behavior.peekHeight = maxHeight
         behavior.skipCollapsed = true
+        behavior.setShouldRemoveExpandedCorners(false)
         behavior.state = BottomSheetBehavior.STATE_EXPANDED
 
         // Resolve the session. Normal path: show() set plant/scan directly.
@@ -214,6 +222,9 @@ class DoctorChatSheet : BottomSheetDialogFragment() {
     }
 
     override fun onDestroyView() {
+        // The rotation job lives in the view lifecycle scope and is cancelled
+        // with it; stop a fade that is still running on the overlay too.
+        _binding?.chatHintOverlay?.animate()?.cancel()
         super.onDestroyView()
         _binding = null
     }
@@ -240,20 +251,55 @@ class DoctorChatSheet : BottomSheetDialogFragment() {
                 else -> emptyList()
             }
             if (msgs.isNotEmpty() && _binding != null) {
-                suggestionsContainer.visibility = View.GONE
                 msgs.forEach { (role, content, ts) -> addMessageBubble(role, content, ts) }
                 scrollToBottom()
             }
         }
     }
 
+    /** The overlay hint shows only while the field is empty. */
+    private fun updateHintVisibility() {
+        val b = _binding ?: return
+        b.chatHintOverlay.isVisible = b.chatInput.text.isNullOrEmpty()
+    }
+
+    /**
+     * Cycles the suggestion lines in the overlay over the empty input: one
+     * line stays [HINT_VISIBLE_MS], fades out, the next fades in. With
+     * animations off (reduced motion) the first line is shown statically.
+     */
+    private fun startHintRotation() {
+        val overlay = binding.chatHintOverlay
+        val lines = hintLines(requireContext())
+        overlay.text = lines.first()
+        if (!ValueAnimator.areAnimatorsEnabled() || lines.size < 2) return
+        val slide = HINT_SLIDE_DP.dp().toFloat()
+        viewLifecycleOwner.lifecycleScope.launch {
+            var index = 0
+            while (true) {
+                delay(HINT_VISIBLE_MS)
+                // Paused while the user has typed something.
+                if (!overlay.isVisible) continue
+                overlay.animate().alpha(0f).translationY(-slide).setDuration(HINT_FADE_MS).start()
+                delay(HINT_FADE_MS)
+                index = nextHintIndex(index, lines.size)
+                overlay.text = lines[index]
+                overlay.translationY = slide
+                overlay.animate().alpha(1f).translationY(0f).setDuration(HINT_FADE_MS).start()
+                delay(HINT_FADE_MS)
+            }
+        }
+    }
+
+    private fun updateSendEnabled() {
+        val b = _binding ?: return
+        b.chatSendBtn.isEnabled = !isSending && !b.chatInput.text.isNullOrBlank()
+    }
+
     /** Lock / unlock the send controls while a reply is in flight. */
     private fun setSending(sending: Boolean) {
         isSending = sending
-        _binding?.chatSendBtn?.isEnabled = !sending
-        _binding?.let { b ->
-            listOf(b.chatChip1, b.chatChip2, b.chatChip3).forEach { it.isEnabled = !sending }
-        }
+        updateSendEnabled()
     }
 
     private fun sendMessage(text: String) {
@@ -264,7 +310,6 @@ class DoctorChatSheet : BottomSheetDialogFragment() {
         if (isSending) return
         setSending(true)
         inputField.setText("")
-        suggestionsContainer.visibility = View.GONE
 
         val plantRepo = plantRepository
         val scanRepo = scanRepository
@@ -601,7 +646,6 @@ class DoctorChatSheet : BottomSheetDialogFragment() {
                 }
                 if (_binding != null) {
                     messagesLayout.removeAllViews()
-                    suggestionsContainer.visibility = View.VISIBLE
                 }
             } finally {
                 _binding?.chatClearBtn?.isEnabled = true
@@ -625,6 +669,22 @@ class DoctorChatSheet : BottomSheetDialogFragment() {
 
     companion object {
         private const val TEXT_FIELD_MAX_LENGTH = 1024
+        private const val HINT_VISIBLE_MS = 3_500L
+        private const val HINT_FADE_MS = 250L
+        private const val HINT_SLIDE_DP = 6
+
+        /** Lines rotated as the empty input's hint: the generic prompt first,
+         *  then the suggested questions. */
+        internal fun hintLines(context: android.content.Context): List<String> = listOf(
+            context.getString(R.string.doctor_hint),
+            context.getString(R.string.doctor_q1),
+            context.getString(R.string.doctor_q2),
+            context.getString(R.string.doctor_q3),
+        )
+
+        /** Next line in the loop; wraps around, safe for an empty list. */
+        internal fun nextHintIndex(current: Int, size: Int): Int =
+            if (size <= 0) 0 else (current + 1) % size
         private const val TAG = "DoctorChatSheet"
         private const val ARG_PLANT_ID = "arg_plant_id"
         private const val ARG_SCAN_ID = "arg_scan_id"

@@ -4,7 +4,6 @@ import android.Manifest
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
-import android.content.res.ColorStateList
 import android.net.Uri
 import android.os.Bundle
 import android.os.SystemClock
@@ -40,6 +39,7 @@ import com.plantdiseases.app.util.Haptics
 import com.plantdiseases.app.util.ImageUtils
 import com.plantdiseases.app.util.ModelFamily
 import com.plantdiseases.app.util.ModelFamilyPrefs
+import com.plantdiseases.app.util.ModelSelector
 import com.plantdiseases.app.util.ConnectivityObserver
 import com.plantdiseases.app.util.applyStatusBarTopInset
 import com.plantdiseases.app.util.onConnectivityChanged
@@ -92,6 +92,9 @@ class CameraFragment : Fragment() {
      *  Grant button is the retry path. */
     private var permissionAsked = false
 
+    private val targetPlantId: Long?
+        get() = arguments?.getLong(ARG_PLANT_ID, -1L)?.takeIf { it > 0 }
+
     /** When true, the camera runs as the species-identification front-end
      *  (hosted by SpeciesIdentifyActivity): no model picker / scan-tips /
      *  community menu, and a captured+cropped photo is handed back to the
@@ -124,6 +127,9 @@ class CameraFragment : Fragment() {
         private const val PREFS_NAME = "plantdiseases_prefs"
         private const val KEY_GRID_OVERLAY = "grid_overlay_enabled"
 
+        const val ARG_PLANT_ID = "scan_plant_id"
+        const val ARG_PLANT_NAME = "scan_plant_name"
+
         /** Set in the fragment arguments to run the camera as a species
          *  identification front-end (see [identifyMode]). */
         const val ARG_IDENTIFY_MODE = "identify_mode"
@@ -147,7 +153,7 @@ class CameraFragment : Fragment() {
         // Only the panels here: dismissing the system dialog resumes us, and
         // onResume opens the preview. Starting it here as well would bind the
         // use cases twice.
-        binding.permissionLayout.visibility = if (granted) View.GONE else View.VISIBLE
+        showPermissionPage(!granted)
         binding.cameraPreview.visibility = if (granted) View.VISIBLE else View.GONE
         (activity as? MainActivity)?.resumeOnboardingAfterExternalUi()
     }
@@ -220,6 +226,18 @@ class CameraFragment : Fragment() {
         // don't sit under the clock — the live preview loses that same
         // sliver from the top, same as it always did under the toolbar.
         binding.root.applyStatusBarTopInset()
+        if (targetPlantId != null) {
+            binding.scanPlantName.text = getString(R.string.scan_for_plant, arguments?.getString(ARG_PLANT_NAME))
+            binding.scanTarget.visibility = View.VISIBLE
+            binding.closeScan.setOnClickListener { requireActivity().finish() }
+            val controls = binding.controlsPanel
+            val basePadding = controls.paddingBottom
+            androidx.core.view.ViewCompat.setOnApplyWindowInsetsListener(controls) { view, insets ->
+                val bottom = insets.getInsets(androidx.core.view.WindowInsetsCompat.Type.systemBars()).bottom
+                view.setPadding(view.paddingLeft, view.paddingTop, view.paddingRight, basePadding + bottom)
+                insets
+            }
+        }
 
         // Restore the in-flight crop/capture handoff so a process-death while
         // the cropper or camera is foregrounded doesn't orphan the result.
@@ -278,27 +296,9 @@ class CameraFragment : Fragment() {
             permissionLauncher.launch(Manifest.permission.CAMERA)
         }
 
-        // The diagnosis-model picker is meaningless for species ID, so hide
-        // the chip and skip its wiring in identify mode.
-        if (identifyMode) {
-            binding.btnModelFamily.visibility = View.GONE
-        } else {
-            refreshModelFamilyChip()
-            // Fragment Result instead of a lambda field on the sheet: the
-            // chip-refresh signal survives a config-change recreation while the
-            // picker is open (re-registered here on every view creation).
-            childFragmentManager.setFragmentResultListener(
-                ModelPickerSheet.REQUEST_KEY,
-                viewLifecycleOwner,
-            ) { _, _ ->
-                if (_binding != null) refreshModelFamilyChip()
-            }
-            binding.btnModelFamily.setOnClickListener {
-                Haptics.tick(requireContext())
-                ModelPickerSheet.show(childFragmentManager)
-            }
-            syncModelCapabilities()
-        }
+        // The model is chosen automatically (ModelSelector); species ID uses
+        // no diagnosis model, so only the scan mode syncs capabilities.
+        if (!identifyMode) syncModelCapabilities()
 
         binding.cameraPreview.setOnTouchListener { _, event ->
             scaleGestureDetector.onTouchEvent(event)
@@ -309,48 +309,34 @@ class CameraFragment : Fragment() {
         }
     }
 
-    /** Update the picker chip to show the family a capture would actually
-     *  run on — which offline is Aqua, not whatever the user last picked. */
-    private fun refreshModelFamilyChip() {
-        val family = effectiveFamily()
-        binding.tvModelFamily.setText(family.labelRes)
-        binding.ivModelFamilyIcon.setImageResource(family.iconRes)
-    }
-
     /**
-     * The family this capture will really use. Offline, the two server tiers
-     * cannot run at all, so an installed on-device model takes over — decided
-     * here, before the shutter, rather than after a wasted image re-encode and
-     * a connect timeout downstream.
+     * The family this capture will use: the on-device model offline (when
+     * installed), the default server model otherwise. Decided here, before the
+     * shutter, rather than after a wasted image re-encode and a connect timeout
+     * downstream.
      */
-    private fun effectiveFamily(): ModelFamily {
-        val selected = ModelFamilyPrefs.selected(requireContext())
-        return if (isOffline && !selected.onDevice && AquaClassifier.isAvailable(requireContext())) {
-            ModelFamily.AQUA
-        } else {
-            selected
-        }
-    }
+    private fun effectiveFamily(): ModelFamily = ModelSelector.forScan(
+        online = !isOffline,
+        aquaInstalled = AquaClassifier.isAvailable(requireContext()),
+    )
 
     /**
      * Reflect reachability on the scan screen. Offline the app is limited to
      * the on-device model, so the banner says which of the two situations the
-     * user is in — a limited scan still works, or scanning is unavailable —
-     * and the picker chip switches to the family that will actually run.
+     * user is in: a limited scan still works, or scanning is unavailable.
      */
     private fun applyOfflineScanState() {
         binding.offlineBanner.setText(
-            if (AquaClassifier.isAvailable(requireContext())) {
+            if (targetPlantId == null && AquaClassifier.isAvailable(requireContext())) {
                 R.string.offline_notice_scan_on_device
             } else {
                 R.string.offline_notice_scan_unavailable
             },
         )
-        refreshModelFamilyChip()
     }
 
-    /** Refresh per-family availability from the server so the picker can grey
-     *  out frontier when it isn't enabled, and download/update the Aqua
+    /** Refresh per-family availability from the server so the result screen's
+     *  frontier re-check is enabled only when it can run, and download/update the Aqua
      *  on-device model when the server has one. Best-effort: failures keep the
      *  last-known state (frontier stays disabled; the existing Aqua model, if
      *  any, is untouched). */
@@ -363,9 +349,6 @@ class CameraFragment : Fragment() {
                 if (!isAdded) return@onSuccess
                 val frontier = caps.families.firstOrNull { it.id == "frontier" }?.available ?: false
                 ModelFamilyPrefs.setFrontierAvailable(requireContext(), frontier)
-                // If frontier was selected but is no longer offered, the chip
-                // must reflect the fallback selection.
-                refreshModelFamilyChip()
             }
             // Pull the Aqua on-device model when the server hosts a new build.
             // Runs on the app scope so a tab switch mid-download doesn't cancel
@@ -407,73 +390,22 @@ class CameraFragment : Fragment() {
         }?.start()
     }
 
+    /** Shows or hides the permission page, and tells the host which status-bar
+     *  icons it needs: the page is a plain surface, not the black preview. */
+    private fun showPermissionPage(visible: Boolean) {
+        binding.permissionLayout.visibility = if (visible) View.VISIBLE else View.GONE
+        (activity as? MainActivity)?.setCameraShowsPage(visible)
+    }
+
+    /** Focuses and meters on the tapped point. Silent on purpose: no reticle is
+     *  drawn, so a tap never leaves a circle over the photo being framed. */
     private fun handleTapToFocus(x: Float, y: Float) {
         val cam = camera ?: return
-        val factory = binding.cameraPreview.meteringPointFactory
-        val point = factory.createPoint(x, y)
+        val point = binding.cameraPreview.meteringPointFactory.createPoint(x, y)
         val action = FocusMeteringAction.Builder(point, FocusMeteringAction.FLAG_AF)
             .setAutoCancelDuration(3, java.util.concurrent.TimeUnit.SECONDS)
             .build()
-
-        val future = cam.cameraControl.startFocusAndMetering(action)
-
-        binding.focusIndicator.let { indicator ->
-            indicator.x = x - indicator.width / 2f
-            indicator.y = y - indicator.height / 2f
-            indicator.visibility = View.VISIBLE
-            indicator.alpha = 1f
-            indicator.scaleX = 1.3f
-            indicator.scaleY = 1.3f
-            indicator.animate()
-                .scaleX(1f)
-                .scaleY(1f)
-                .setDuration(200)
-                .start()
-        }
-
-        future.addListener({
-            try {
-                val result = future.get()
-                if (_binding == null) return@addListener
-                if (result.isFocusSuccessful) {
-                    binding.focusIndicator.backgroundTintList =
-                        ColorStateList.valueOf(
-                            ContextCompat.getColor(requireContext(), R.color.healthy_green)
-                        )
-                    Haptics.light(requireContext())
-                    binding.focusIndicator.animate()
-                        .alpha(0f)
-                        .setDuration(500)
-                        .setStartDelay(400)
-                        .withEndAction {
-                            _binding?.focusIndicator?.visibility = View.GONE
-                            _binding?.focusIndicator?.backgroundTintList = null
-                        }
-                        .start()
-                } else {
-                    binding.focusIndicator.backgroundTintList =
-                        ColorStateList.valueOf(
-                            ContextCompat.getColor(requireContext(), R.color.disease_red)
-                        )
-                    binding.focusIndicator.animate()
-                        .alpha(0f)
-                        .setDuration(500)
-                        .setStartDelay(600)
-                        .withEndAction {
-                            _binding?.focusIndicator?.visibility = View.GONE
-                            _binding?.focusIndicator?.backgroundTintList = null
-                        }
-                        .start()
-                }
-            } catch (_: Exception) {
-                _binding?.focusIndicator?.animate()
-                    ?.alpha(0f)
-                    ?.setDuration(500)
-                    ?.setStartDelay(600)
-                    ?.withEndAction { _binding?.focusIndicator?.visibility = View.GONE }
-                    ?.start()
-            }
-        }, ContextCompat.getMainExecutor(requireContext()))
+        cam.cameraControl.startFocusAndMetering(action)
     }
 
     /**
@@ -496,7 +428,7 @@ class CameraFragment : Fragment() {
             startCamera()
             return
         }
-        binding.permissionLayout.visibility = View.VISIBLE
+        showPermissionPage(true)
         binding.cameraPreview.visibility = View.GONE
         // Ask only once the user has actually landed on the Scan page, and only
         // once per fragment — see [permissionAsked].
@@ -514,7 +446,7 @@ class CameraFragment : Fragment() {
     }
 
     private fun startCamera() {
-        binding.permissionLayout.visibility = View.GONE
+        showPermissionPage(false)
         binding.cameraPreview.visibility = View.VISIBLE
 
         val cameraProviderFuture = ProcessCameraProvider.getInstance(requireContext())
@@ -614,10 +546,10 @@ class CameraFragment : Fragment() {
      */
     private fun refuseOffline(): Boolean {
         if (!isOffline) return false
-        if (!identifyMode && AquaClassifier.isAvailable(requireContext())) return false
+        if (!identifyMode && targetPlantId == null && AquaClassifier.isAvailable(requireContext())) return false
         Toast.makeText(
             requireContext(),
-            if (identifyMode) {
+            if (identifyMode || targetPlantId != null) {
                 R.string.offline_action_unavailable
             } else {
                 R.string.offline_scan_needs_model
@@ -790,11 +722,14 @@ class CameraFragment : Fragment() {
 
     private fun navigateToAnalysis(imagePath: String) {
         captureInFlight = true
-        // Only when reachability overrode the user's pick — otherwise let
-        // analysis read the preference itself, as it always has.
-        val override = effectiveFamily().takeIf { it != ModelFamilyPrefs.selected(requireContext()) }
+        // Only the offline choice is handed over: online, analysis runs the
+        // default server model and keeps its own fallback to the on-device
+        // model if the connection drops on the way.
+        val plantId = targetPlantId
+        val override = if (plantId != null) ModelFamily.DEFAULT else effectiveFamily().takeIf { it.onDevice }
         val intent = Intent(requireContext(), AnalysisActivity::class.java).apply {
             putExtra(AnalysisActivity.EXTRA_IMAGE_PATH, imagePath)
+            if (plantId != null) putExtra(AnalysisActivity.EXTRA_PLANT_ID, plantId)
             // Camera-origin flag: gates the post-verdict device-gallery
             // autosave in AnalysisActivity (gallery imports are never
             // autosaved — the user already has that photo).
@@ -806,6 +741,7 @@ class CameraFragment : Fragment() {
             override?.let { putExtra(AnalysisActivity.EXTRA_FORCE_FAMILY, it.id) }
         }
         startActivity(intent)
+        if (plantId != null) requireActivity().finish()
     }
 
     private fun toggleFlash() {
@@ -832,12 +768,6 @@ class CameraFragment : Fragment() {
         // analysis without a fresh photo (cancelled, error, etc.).
         captureInFlight = false
         setShutterBusy(false)
-        // Re-sync the model-family chip from the persisted selection. Covers
-        // the case where the picker sheet's callback was lost to a
-        // config-change recreation while it was open — the chip would
-        // otherwise keep showing the previously-selected family. (No chip in
-        // identify mode.)
-        if (_binding != null && !identifyMode) refreshModelFamilyChip()
         // RESUMED is now the one signal that means "the camera is on screen":
         // the pager resumes only the page the user settled on, and an activity
         // host (species identify) resumes for as long as it's foreground. So

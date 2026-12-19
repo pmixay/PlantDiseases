@@ -98,8 +98,22 @@ the config file's directory)::
 the last one. Tokens: ``condition`` (required), ``species``, ``session``,
 ``split`` and ``_`` (a level to ignore). A source may fix ``species`` or
 ``session`` as a constant instead. ``origin`` is ``kaggle`` (needs ``slug``,
-which must be deny-listed in the notebook) or ``first_party`` (needs
-``acquisition_batch_id``). A condition's ``arm`` defaults to blank for
+which must be deny-listed in the notebook), ``first_party`` (needs
+``acquisition_batch_id``) or ``internet`` (needs ``rights_manifest``).
+
+Use a source-wide ``license_id`` for a uniform batch. For mixed licences
+set ``"rights_manifest": "rights.csv"`` relative to sources.json. This CSV
+replaces the entire source rights record, including release eligibility.
+Use one row per mapped image, keyed by its exact POSIX path under root::
+
+    source_relative_path,license_id,source_url,creator,rights_status,release_eligible,rights_verified_by
+    rose/healthy/a.jpg,CC0-1.0,https://example.org/a,A,verified,true,reviewer-b
+    rose/healthy/b.jpg,CC-BY-4.0,https://example.org/b,B,unverified,false,
+
+The last three columns are optional (default unverified, false, blank).
+Only a human verification with a status can set eligibility to true.
+
+A condition's ``arm`` defaults to blank for
 ``healthy``, ``non_plant`` for ``not_a_plant``, and the species' entry in
 ``species_arms`` for a disease class: declared, never inferred.
 ``retired_disease_species`` drops the diseased folders of a species and keeps
@@ -146,6 +160,7 @@ import sys
 from collections import Counter, defaultdict, deque
 from dataclasses import dataclass, field
 from pathlib import Path, PurePosixPath
+from typing import Any
 
 IMG_EXTS = {".jpg", ".jpeg", ".png", ".webp", ".bmp"}
 _SERVER_DIR = Path(__file__).resolve().parents[1]
@@ -188,7 +203,9 @@ SOURCE_URL = f"https://www.kaggle.com/datasets/{SOURCE_DATASET_SLUG}/versions/{S
 SOURCE_RIGHTS_STATUS = "dataset_page_declaration_only; per-image_rights_unverified"
 LEGACY_LAYOUT = "split/species/condition"
 LAYOUT_TOKENS = ("condition", "species", "session", "split", "_")
-ORIGINS = ("kaggle", "first_party")
+ORIGINS = ("kaggle", "first_party", "internet")
+RIGHTS_FIELDS = ("license_id", "source_url", "creator", "rights_status",
+                 "release_eligible", "rights_verified_by")
 
 # v3 targets from DATASET_LABELING_PLAN.md. Targets, not refusals: the build
 # prints what it misses and records it in build_info.json.
@@ -358,13 +375,32 @@ def _sift_homography_inliers(
     pairs = cv2.BFMatcher(cv2.NORM_L2).knnMatch(desc_left, desc_right, k=2)
     good = [a for pair in pairs if len(pair) == 2
             for a, b in [pair] if a.distance < SIFT_RATIO_TEST * b.distance]
+    # One match per right-hand keypoint (the closest). Without this, many left
+    # keypoints can match ONE right keypoint and RANSAC fits a homography that
+    # collapses the photo onto that point, counting every such match as an
+    # inlier: unrelated photos (a red maple and a variegated calathea) scored
+    # 30-68 "inliers" on benchmark v3 and were merged into one family. v9's
+    # screening harness got the same fix on 2026-11-29.
+    best: dict[int, Any] = {}
+    for m in good:
+        if m.trainIdx not in best or m.distance < best[m.trainIdx].distance:
+            best[m.trainIdx] = m
+    good = list(best.values())
     if len(good) < 4:
         return 0
     src = np.float32([kp_left[m.queryIdx].pt for m in good]).reshape(-1, 1, 2)
     dst = np.float32([kp_right[m.trainIdx].pt for m in good]).reshape(-1, 1, 2)
-    _homography, mask = cv2.findHomography(
+    homography, mask = cv2.findHomography(
         src, dst, cv2.RANSAC, SIFT_RANSAC_REPROJ_THRESHOLD)
-    return 0 if mask is None else int(mask.ravel().sum())
+    if homography is None or mask is None:
+        return 0
+    # A collapsing, exploding or mirroring fit is not a re-capture of the same scene.
+    if not 0.02 < float(np.linalg.det(homography[:2, :2])) < 50.0:
+        return 0
+    keep = mask.ravel().astype(bool)
+    # Count distinct positions on both sides, so stacked matches cannot inflate it.
+    return min(len({tuple(p) for p in np.round(src.reshape(-1, 2)[keep]).astype(int)}),
+               len({tuple(p) for p in np.round(dst.reshape(-1, 2)[keep]).astype(int)}))
 
 
 def cluster_paths(
@@ -513,6 +549,7 @@ class SourceSpec:
     rights_verified_by: str = ""
     acquisition_batch_id: str = ""
     family_manifest: Path | None = None
+    rights_manifest: Path | None = None
 
     @property
     def key(self) -> str:
@@ -582,8 +619,7 @@ def _source_from_config(raw: dict, base: Path, index: int) -> SourceSpec:
     known = {
         "id", "root", "origin", "layout", "conditions", "species_arms",
         "retired_disease_species", "species", "session", "slug", "version",
-        "license_id", "source_url", "creator", "rights_status", "release_eligible",
-        "rights_verified_by", "acquisition_batch_id", "family_manifest"}
+        *RIGHTS_FIELDS, "acquisition_batch_id", "family_manifest", "rights_manifest"}
     unknown = sorted(set(raw) - known)
     if unknown:
         # A misspelt key (`licence_id`, `specie_arms`) would otherwise be a
@@ -628,6 +664,9 @@ def _source_from_config(raw: dict, base: Path, index: int) -> SourceSpec:
     if not isinstance(eligible, bool):
         raise RuntimeError(f"{where}: 'release_eligible' must be true or false")
     family_raw = _text(raw, "family_manifest", where)
+    rights_raw = _text(raw, "rights_manifest", where)
+    if "rights_manifest" in raw and not rights_raw:
+        raise RuntimeError(f"{where}: empty rights_manifest path")
     return SourceSpec(
         source_id=source_id, root=(base / root_raw).resolve(), origin=origin,
         layout=layout, conditions=conditions,
@@ -640,6 +679,7 @@ def _source_from_config(raw: dict, base: Path, index: int) -> SourceSpec:
         rights_status=_text(raw, "rights_status", where), release_eligible=eligible,
         rights_verified_by=_text(raw, "rights_verified_by", where),
         acquisition_batch_id=_text(raw, "acquisition_batch_id", where),
+        rights_manifest=(base / rights_raw).resolve() if rights_raw else None,
         family_manifest=(base / family_raw).resolve() if family_raw else None)
 
 
@@ -695,10 +735,11 @@ def _validate_sources(sources: list[SourceSpec], class_names: list[str]) -> None
                     f"P5 record is its rights basis and its independence claim)")
             if s.slug:
                 raise RuntimeError(f"{where}: a first_party source has no 'slug'")
-        if s.release_eligible and not (s.rights_verified_by and s.rights_status):
-            raise RuntimeError(
-                f"{where}: release_eligible=true needs 'rights_verified_by' (a person) "
-                f"and 'rights_status' (what was verified)")
+        if s.origin == "internet":
+            if s.slug:
+                raise RuntimeError(f"{where}: use origin=kaggle for a source with a slug")
+            if not s.rights_manifest:
+                raise RuntimeError(f"{where}: an internet source needs 'rights_manifest'")
         for folder, cond in s.conditions.items():
             if cond.cls not in class_names:
                 raise RuntimeError(
@@ -720,6 +761,63 @@ def _validate_sources(sources: list[SourceSpec], class_names: list[str]) -> None
                 raise RuntimeError(
                     f"{where}: condition {folder!r} is a plant class but the source "
                     f"declares no species (layout level or constant)")
+
+
+def _resolve_rights(source: SourceSpec, items: list[_Item]) -> dict[Path, dict[str, str]]:
+    """Resolve before dedup or caps. Never transfer verification between photos."""
+    where = f"source {source.source_id!r}"
+
+    def checked(record: dict[str, str], location: str) -> dict[str, str]:
+        if not record["license_id"]:
+            raise RuntimeError(f"{location}: missing rights (license_id)")
+        if record["release_eligible"] not in ("true", "false"):
+            raise RuntimeError(f"{location}: release_eligible must be true or false")
+        if record["release_eligible"] == "true" and not (
+                record["rights_verified_by"] and record["rights_status"]):
+            raise RuntimeError(
+                f"{location}: release_eligible=true needs 'rights_verified_by' (a person) "
+                f"and 'rights_status' (what was verified)")
+        return record
+
+    batch = {key: getattr(source, key) for key in RIGHTS_FIELDS}
+    batch["release_eligible"] = str(source.release_eligible).lower()
+    if source.rights_manifest is None or source.release_eligible:
+        checked(batch, where)
+    if source.rights_manifest is None:
+        return {item.path: batch for item in items}
+
+    required = {"source_relative_path", "license_id", "source_url", "creator"}
+    by_rel = {}
+    with source.rights_manifest.open(newline="", encoding="utf-8-sig") as fh:
+        reader = csv.DictReader(fh, strict=True)
+        fields = reader.fieldnames or []
+        if (len(set(fields)) != len(fields) or not required.issubset(fields)
+                or set(fields) - required - set(RIGHTS_FIELDS)):
+            raise RuntimeError(f"{where}: invalid rights manifest columns, need {sorted(required)}")
+        for line, row in enumerate(reader, 2):
+            location = f"{where} rights manifest line {line}"
+            if None in row or None in row.values():
+                raise RuntimeError(f"{location}: wrong column count")
+            rel = row["source_relative_path"]
+            path = PurePosixPath(rel)
+            if (not path.parts or path.is_absolute() or ":" in path.parts[0]
+                    or ".." in path.parts or "\\" in rel
+                    or path.as_posix() != rel
+                    or not (source.root / rel).resolve().is_relative_to(source.root)):
+                raise RuntimeError(f"{location}: unsafe source_relative_path {rel!r}")
+            if rel in by_rel:
+                raise RuntimeError(f"{location}: duplicate rights path {rel!r}")
+            record = {key: row.get(key, "").strip() for key in RIGHTS_FIELDS}
+            if not record["source_url"] or not record["creator"]:
+                raise RuntimeError(f"{location}: missing source_url or creator")
+            record["release_eligible"] = record["release_eligible"].lower() or "false"
+            if not record["rights_status"] and record["release_eligible"] == "false":
+                record["rights_status"] = "unverified"
+            by_rel[rel] = checked(record, location)
+    missing = [item.rel for item in items if item.rel not in by_rel]
+    if missing:
+        raise RuntimeError(f"{where}: missing rights for {len(missing)} images, e.g. {missing[:3]}")
+    return {item.path: by_rel[item.rel] for item in items}
 
 
 def _resolve_arm(source: SourceSpec, cond: Condition, species: str) -> str:
@@ -854,8 +952,10 @@ def check_deny_lists(items: list[_Item], deny: dict, benchmark_slug: str = "") -
         source = rows[0].source
         label = source_id or source.key
         if source.origin != "kaggle":
+            basis = ("internet photos" if source.origin == "internet"
+                     else f"first_party batch {source.acquisition_batch_id!r}")
             verdicts.append(
-                f"{label}: first_party batch {source.acquisition_batch_id!r}; no slug to "
+                f"{label}: {basis}; no slug to "
                 f"deny, run filter_supplement.py --bench against the supplement")
             continue
         slug = source.slug.lower()
@@ -971,8 +1071,10 @@ def build_benchmark(
     items: list[_Item] = []
     audited: dict[Path, str] = {}        # sift_ransac_v1: replaces the SIFT pass
     claimed: dict[Path, str] = {}        # acquisition_record_v1: joins, never replaces
+    rights = {}
     for s in sources:
         found, skipped = _scan_source(s)
+        rights.update(_resolve_rights(s, found))
         if skipped:
             print(f"  source {s.source_id or s.key}: unmapped condition folders skipped "
                   f"{dict(sorted(skipped.items()))}")
@@ -1154,9 +1256,7 @@ def build_benchmark(
                     "source_slug": source.slug,
                     "source_version": source.version,
                     "source_relative_path": item.rel,
-                    "license_id": source.license_id, "source_url": source.source_url,
-                    "rights_status": source.rights_status,
-                    "release_eligible": "true" if source.release_eligible else "false",
+                    **rights[f],
                     "capture_family_id": family_id,
                     "family_method": method,
                     "source_family_size": family_size_by_path[f],
@@ -1166,9 +1266,7 @@ def build_benchmark(
                     "session": item.session,
                     "source_id": source.source_id,
                     "source_origin": source.origin,
-                    "creator": source.creator,
                     "acquisition_batch_id": source.acquisition_batch_id,
-                    "rights_verified_by": source.rights_verified_by,
                 })
             med = sorted(browns)[len(browns) // 2] if browns else None
             raw_n = raw_counts[(cls, unit)]
@@ -1219,9 +1317,11 @@ def build_benchmark(
             "per_class_cap": per_class_cap},
         "sources": [{
             "id": s.source_id, "origin": s.origin, "slug": s.slug, "version": s.version,
-            "layout": "/".join(s.layout), "license_id": s.license_id,
+            "layout": "/".join(s.layout),
+            "rights_scope": "row" if s.rights_manifest else "source",
+            "license_id": None if s.rights_manifest else s.license_id,
             "acquisition_batch_id": s.acquisition_batch_id,
-            "release_eligible": s.release_eligible,
+            "release_eligible": None if s.rights_manifest else s.release_eligible,
             "conditions": {k: {"class": c.cls, "arm": c.arm}
                            for k, c in sorted(s.conditions.items())},
         } for s in sources],
@@ -1291,6 +1391,21 @@ def report(preds_path: Path, manifest: Path) -> dict:
     ya = np.array(d["y_pred_a"])
     yb = np.array(d.get("y_pred_b") or d["y_pred_a"])
     la, lb = d.get("label_a", "a"), d.get("label_b", "b")
+
+    def _reasons(key: str, fallback: str | None = None):
+        """Per-row abstention reasons ("" = the model answered), or None when
+        this preds.json predates them or was scored in argmax mode."""
+        raw = d.get(key)
+        if raw is None and fallback is not None and "y_pred_b" not in d:
+            raw = d.get(fallback)
+        if raw is None:
+            return None
+        if len(raw) != len(d["items"]):
+            sys.exit(f"preds.json `{key}` has {len(raw)} entries for "
+                     f"{len(d['items'])} items — re-run paired_eval")
+        return np.array([(r or "") for r in raw])
+    reasons_a = _reasons("abstention_reasons_a")
+    reasons_b = _reasons("abstention_reasons_b", "abstention_reasons_a")
     ar = np.array([(r.get("arm") or "") for r in scored])
     # A negative-arm row is told apart by WHAT it is (an empty pot, a variegated
     # leaf); everything else by its species.
@@ -1340,6 +1455,25 @@ def report(preds_path: Path, manifest: Path) -> dict:
                 _rate_line(f"    └ {s:32s}"[:38], a & (unit == s), hit,
                            (cname, arm, s), stat)
 
+    def _reason_breakdown(cname: str, m, title: str) -> None:
+        """Share of the class's rows turned away, by the gate that did it.
+
+        ``ood`` is the OOD AND-gate, ``image_quality`` the blur gate,
+        ``not_a_plant`` the classifier's own rejection head. Only the first and
+        the last say the model recognised a non-plant; a blur rejection says the
+        photo was soft. Skipped for a preds.json without per-row reasons.
+        """
+        if reasons_a is None or reasons_b is None:
+            print(f"{title:38s} (no per-row reasons in preds.json; re-run "
+                  "paired_eval --served to split rejections by gate)")
+            return
+        for reason in sorted((set(reasons_a[m]) | set(reasons_b[m])) - {""}):
+            fa = float((reasons_a[m] == reason).mean())
+            fb = float((reasons_b[m] == reason).mean())
+            print(f"{f'{title} {reason}':38s}"[:38]
+                  + f" {fa:9.3f} {fb:9.3f} {fb - fa:+8.3f} {int(m.sum()):4d}")
+            _record(cname, "*", "*", f"rejected_by:{reason}", fa, fb, m)
+
     # An abstention (-1: blur gate, OOD gate) is scored WRONG for recall and is
     # coverage loss; it is never a false fire. The healthy rows therefore carry
     # separate statistics: recall of ``healthy`` (which an abstention lowers),
@@ -1352,8 +1486,10 @@ def report(preds_path: Path, manifest: Path) -> dict:
     # On a NON-PLANT the reading flips: a `not_a_plant` verdict and an
     # abstention are both the right outcome (no diagnosis was issued), so its
     # recall line UNDERSTATES the gate and the number to read is ACCEPTED AS
-    # PLANT. preds.json keeps no per-row abstention reason, so a blur-gate
-    # abstention on a non-plant counts as a rejection here.
+    # PLANT. A blur-gate abstention on a non-plant still counts as a rejection
+    # in that number; the "rejected by" lines under it split the rejections by
+    # gate (per-row reasons from ``paired_eval --served``), so a benchmark of
+    # soft photos cannot pass as OOD detection.
     print("recall of the row's own class | n | abstentions (scored wrong, not false fires)")
     print(f"{'class / arm / species':38s} {la:>9s} {lb:>9s} {'delta':>8s}   n   "
           f"{'abst_' + la[:3]:>6s} {'abst_' + lb[:3]:>6s}")
@@ -1377,9 +1513,11 @@ def report(preds_path: Path, manifest: Path) -> dict:
                        disease_idx, "false_fire")
             _breakdown(cname, m, "healthy FALSE-REJECT (nap / abstain)",
                        reject_idx, "false_reject")
+            _reason_breakdown(cname, m, "  rejected by")
         if ci == nap_idx:
             _breakdown(cname, m, "not_a_plant ACCEPTED AS PLANT",
                        plant_idx, "accepted_as_plant")
+            _reason_breakdown(cname, m, "  rejected by")
 
     # Between-species spread is what decides whether a pooled number means
     # anything. With k=2 species at SD 0.616 the 95% CI on a domain-level scorch

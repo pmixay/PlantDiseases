@@ -58,8 +58,8 @@ from starlette.middleware.base import BaseHTTPMiddleware
 from starlette.responses import Response as StarletteResponse
 
 # Imports work two ways:
-#   1) Flat, from `server/` (`uvicorn main:app`, which is what `start.sh`
-#      runs) — `from ai_services import …` resolves directly.
+#   1) Flat, from `server/` (`uvicorn main:app`, which is what the Docker
+#      image runs) — `from ai_services import …` resolves directly.
 #   2) From the repo root (`python -m server.main` or `uvicorn
 #      server.main:app`) — same names live under the `server.` package.
 # The try/except below covers both without forcing PYTHONPATH gymnastics.
@@ -67,6 +67,7 @@ try:
     from . import (
         account_auth,
         account_entitlements,
+        account_push,
         account_roles,
         ai_services,
         app_version,
@@ -84,18 +85,26 @@ try:
         config,
         deps,
         feedback_labels,
+        geoip,  # noqa: F401  (routes reach it as m.geoip)
+        moderation_ai,
         plant_doctor,
         plant_photos,
         plantnet,
         popular_bundle,
         popular_plants,
         progression,
+        routes_admin_insights,
+        routes_admin_ops,
+        routes_admin_panel,
+        routes_admin_subscriptions,
+        routes_admin_usage,
         routes_assistant,
         routes_community,
         routes_content,
         routes_diagnosis,
         routes_forum,
         routes_internal,
+        routes_legacy_app,
         routes_meta,
         routes_moderation,
         runtime_paths,
@@ -104,6 +113,9 @@ try:
         synthetic_pipeline,
         telemetry,
         training_store,
+        usage_metrics,
+        usage_snapshot,
+        wikimedia_http,  # noqa: F401  (routes reach it as m.wikimedia_http)
     )
     from . import (
         pipeline as pipeline_module,
@@ -111,6 +123,7 @@ try:
 except ImportError:
     import account_auth
     import account_entitlements
+    import account_push
     import account_roles
     import ai_services  # noqa: F401 - the routes reach it as m.ai_services
     import app_version
@@ -128,6 +141,8 @@ except ImportError:
     import config
     import deps
     import feedback_labels
+    import geoip  # noqa: F401 - the routes reach it as m.geoip
+    import moderation_ai
     import pipeline as pipeline_module
     import plant_doctor  # noqa: F401 - the routes reach it as m.plant_doctor
     import plant_photos
@@ -135,12 +150,18 @@ except ImportError:
     import popular_bundle
     import popular_plants
     import progression  # noqa: F401 - the routes reach it as m.progression
+    import routes_admin_insights
+    import routes_admin_ops
+    import routes_admin_panel
+    import routes_admin_subscriptions
+    import routes_admin_usage
     import routes_assistant
     import routes_community
     import routes_content
     import routes_diagnosis
     import routes_forum
     import routes_internal
+    import routes_legacy_app
     import routes_meta
     import routes_moderation
     import runtime_paths
@@ -149,6 +170,9 @@ except ImportError:
     import synthetic_pipeline
     import telemetry
     import training_store
+    import usage_metrics
+    import usage_snapshot
+    import wikimedia_http  # noqa: F401 - the routes reach it as m.wikimedia_http
 
 
 # Limit Pillow decompression to prevent zip-bomb DoS
@@ -247,7 +271,7 @@ CLASSIFIER_PATH = MODELS_DIR / "classifier.onnx"
 #                artefacts. When disabled, /api/analyze?family=frontier
 #                returns a graceful ``available:false`` payload (never 500)
 #                and /api/capabilities reports it unavailable so the app can
-#                grey it out in the model picker.
+#                disable its frontier re-check button.
 KNOWN_FAMILIES = ("aqua", "gamma", "frontier")
 DEFAULT_FAMILY = "gamma"
 FRONTIER_ENABLED = config.get_bool("FRONTIER_ENABLED", False)
@@ -1022,6 +1046,9 @@ async def _authorize_optional_species_lookup(request: Request) -> dict | None:
 community_roles = account_roles.community_roles_client
 # Levels gate "not helpful", auto-hide reports and label weighting.
 community_achievements.install_hooks()
+# A new answer or an accepted answer wakes the affected member's phone through
+# the account service. A no-op when that service is not configured.
+account_push.install_hooks()
 
 
 def _forum_maintenance() -> dict:
@@ -1062,7 +1089,7 @@ def _consume_daily_write(operation: str, address: str, limit: int) -> bool:
 
 # Daily per-IP allowances on the endpoints that cost money or a shared
 # upstream quota. The write quotas above stop spam; these stop one client
-# from running up the OpenRouter bill or draining PlantNet's 500-a-day pool
+# from running up the LLM bill or draining PlantNet's 500-a-day pool
 # for everyone, which a 2 req/s bucket alone allows (~170k requests a day).
 # Sized far above any real user's day; ``0`` disables one.
 ANALYZE_DAILY_QUOTA = config.get_int("ANALYZE_DAILY_QUOTA", 300)
@@ -1116,7 +1143,6 @@ class _DailyQuota:
         self._day = ""
         self._counts: dict[str, int] = {}
         self._full_logged = False
-        self.rejections = 0
 
     def try_consume(self, key: str) -> bool:
         if self.limit <= 0:
@@ -1129,7 +1155,6 @@ class _DailyQuota:
                 self._full_logged = False
             used = self._counts.get(key, 0)
             if used >= self.limit:
-                self.rejections += 1
                 return False
             if used == 0 and len(self._counts) >= self.max_keys:
                 if not self._full_logged:
@@ -1147,7 +1172,6 @@ class _DailyQuota:
             self._day = ""
             self._counts.clear()
             self._full_logged = False
-            self.rejections = 0
 
 
 _analyze_quota = _DailyQuota("analyze", ANALYZE_DAILY_QUOTA)
@@ -1185,6 +1209,10 @@ TELEMETRY_CONSENT_VERSION = config.get_str(
 ).strip()
 TELEMETRY_DAILY_CAP_PER_IP = config.get_int("TELEMETRY_DAILY_CAP_PER_IP", 200)
 TELEMETRY_RETENTION_DAYS = config.get_int("TELEMETRY_RETENTION_DAYS", 30)
+# Anonymous usage totals (usage_metrics.py): daily reports per IP per UTC
+# day (past it: 200, recorded false) and how long the daily totals are kept.
+USAGE_DAILY_CAP_PER_IP = config.get_int("USAGE_DAILY_CAP_PER_IP", 50)
+USAGE_METRICS_RETENTION_DAYS = config.get_int("USAGE_METRICS_RETENTION_DAYS", 465)
 # Retention windows (days). Daily background task in the FastAPI
 # lifespan drops rows past this age.
 COMMUNITY_RETENTION_DAYS = config.get_int("COMMUNITY_RETENTION_DAYS", 90)
@@ -1205,7 +1233,7 @@ COMMUNITY_ANALYSIS_TOKEN_TTL_DAYS = config.get_int(
 # many-core host can raise this and lower ONNX_INTRA_OP_THREADS to match.
 #
 # ONLY ``pipeline.analyze`` runs on this executor. Slow external HTTP
-# (PlantNet / OpenRouter / Wikipedia) runs on the network executor below;
+# (PlantNet / the chat backend / Wikipedia) runs on the network executor below;
 # everything else that needs a thread (SQLite reads/writes, image decode /
 # hashing, FCM pushes) runs on the event loop's default thread pool —
 # putting it here would queue millisecond DB ops behind a 30-second
@@ -1215,7 +1243,7 @@ INFER_WORKERS = config.get_int("INFER_WORKERS", 1)
 _inference_executor: ThreadPoolExecutor | None = None
 _executor_lock = threading.Lock()
 
-# Dedicated pool for calls that WAIT on an external service (OpenRouter,
+# Dedicated pool for calls that WAIT on an external service (the chat backend,
 # PlantNet, Wikipedia — each can legitimately hold a thread for 10–20 s).
 # The event loop's default executor is sized from CPU count
 # (min(32, cores + 4) = 5 threads on a 1-vCPU host) and is shared by every
@@ -1273,19 +1301,17 @@ INFER_BUSY_RETRY_AFTER_SECONDS = config.get_int("INFER_BUSY_RETRY_AFTER_SECONDS"
 _admission_lock = threading.Lock()
 _inference_inflight = 0
 _inference_inflight_by_ip: dict[str, int] = {}
-_inference_busy_rejections = 0
 
 
 def _try_admit_inference(client_ip: str) -> bool:
     """Claim an inference slot for ``client_ip``; False when either cap is full."""
-    global _inference_inflight, _inference_busy_rejections
+    global _inference_inflight
     with _admission_lock:
         per_ip = _inference_inflight_by_ip.get(client_ip, 0)
         if (
             (INFER_MAX_INFLIGHT > 0 and _inference_inflight >= INFER_MAX_INFLIGHT)
             or (INFER_MAX_INFLIGHT_PER_IP > 0 and per_ip >= INFER_MAX_INFLIGHT_PER_IP)
         ):
-            _inference_busy_rejections += 1
             return False
         _inference_inflight += 1
         _inference_inflight_by_ip[client_ip] = per_ip + 1
@@ -1344,81 +1370,20 @@ async def _inference_slot(request: Request):
         slot.release()
 
 
-# ── Thread-safe server metrics ──────────────────────────────────────
+# Set by the lifespan; /api/health reports uptime from it.
 SERVER_START_TIME: float = 0.0
-_metrics_lock = threading.Lock()
-_total_requests = 0
-_total_analyses = 0
-_total_errors = 0
-_latency_sum_ms = 0.0
-_latency_count = 0
-_class_counts: dict[str, int] = {}
 
-
-def _record_request() -> None:
-    global _total_requests
-    with _metrics_lock:
-        _total_requests += 1
-
-
-def _record_analysis(class_name: str, elapsed_ms: float) -> None:
-    global _total_analyses, _latency_sum_ms, _latency_count
-    with _metrics_lock:
-        _total_analyses += 1
-        _latency_sum_ms += elapsed_ms
-        _latency_count += 1
-        _class_counts[class_name] = _class_counts.get(class_name, 0) + 1
-
-
-def _record_error() -> None:
-    global _total_errors
-    with _metrics_lock:
-        _total_errors += 1
-
-
-# /api/metrics also reports two store aggregates, each several full-table
-# COUNT(*) scans over the training and community databases. They move slowly and
-# a dashboard or scraper has no use for them fresher than its own interval, so
-# requests inside the TTL share one snapshot instead of each re-scanning the
-# tables. 0 disables the cache.
-METRICS_SNAPSHOT_TTL_SECONDS = max(0.0, config.get_float("METRICS_SNAPSHOT_TTL_SECONDS", 5.0))
-_metrics_store_snapshot: tuple[float, dict, dict] | None = None
-
-
-async def _metrics_store_snapshots() -> tuple[dict, dict]:
-    """``(training, community)`` aggregates for /api/metrics, at most
-    ``METRICS_SNAPSHOT_TTL_SECONDS`` old.
-
-    No lock: two requests that both find the snapshot stale each recompute it,
-    which costs what every request cost before and cannot corrupt anything —
-    the last writer simply wins.
-    """
-    global _metrics_store_snapshot
-    ttl = METRICS_SNAPSHOT_TTL_SECONDS
-    cached = _metrics_store_snapshot
-    if ttl > 0 and cached is not None and time.monotonic() - cached[0] < ttl:
-        return cached[1], cached[2]
-    # Blocking sqlite3, so both hop to a worker thread.
-    loop = asyncio.get_running_loop()
-    training = await loop.run_in_executor(None, training_store.training_counts)
-    community_stats = await loop.run_in_executor(None, community.stats_snapshot)
-    _metrics_store_snapshot = (time.monotonic(), training, community_stats)
-    return training, community_stats
-
-
-def _snapshot_metrics() -> dict:
-    with _metrics_lock:
-        avg = _latency_sum_ms / _latency_count if _latency_count else 0.0
-        return {
-            "total_requests": _total_requests,
-            "total_analyses": _total_analyses,
-            "total_errors": _total_errors,
-            "avg_latency_ms": round(avg, 1),
-            "class_counts": dict(_class_counts),
-            "inference_inflight": _inference_inflight,
-            "inference_busy_rejections": _inference_busy_rejections,
-            "daily_quota_rejections": {q.name: q.rejections for q in _DAILY_QUOTAS},
-        }
+# The lifespan's background tasks and the prune loop's last pass (epoch
+# seconds), read by the admin status page (routes_admin_ops.py).
+_prune_task: "asyncio.Task[None] | None" = None
+_warm_task: "asyncio.Task[None] | None" = None
+# AI pre-moderation of community reports (moderation_ai.py); None when off.
+_moderation_ai_task: "asyncio.Task[None] | None" = None
+_prune_last: dict[str, float | None] = {
+    "started_at": None,
+    "finished_at": None,
+    "failed_at": None,
+}
 
 
 pipeline: pipeline_module.PlantDiseasePipeline | synthetic_pipeline.SyntheticPipeline | None = None
@@ -1459,11 +1424,13 @@ def _is_trusted_proxy(ip: ipaddress.IPv4Address | ipaddress.IPv6Address) -> bool
 def _client_ip(request: Request) -> str:
     """Return the real client IP, honouring X-Forwarded-For only for trusted proxies.
 
-    This value is used only by in-process abuse controls. It and its hash are
-    not written to feedback, account-era community rows, or telemetry.
+    This value is used only in process: by the abuse controls and by the
+    in-memory GeoIP lookup of the anonymous usage totals (``geoip.py``). It and
+    its hash are not written to feedback, account-era community rows,
+    telemetry or the usage totals.
 
     The header is walked RIGHT-to-LEFT. The reverse proxy documented in
-    DEPLOYMENT.md forwards ``$proxy_add_x_forwarded_for``, which *appends* the
+    deploy/README.md forwards ``$proxy_add_x_forwarded_for``, which *appends* the
     real peer to whatever the client already sent: a request from 198.51.100.9
     carrying a forged ``X-Forwarded-For: 203.0.113.7`` arrives here as
     ``203.0.113.7, 198.51.100.9``. Reading left-to-right therefore returned the
@@ -1544,14 +1511,6 @@ class RateLimitMiddleware(BaseHTTPMiddleware):
         # Health and metadata are free: both are O(1) reads of in-memory
         # state, and a client that cannot poll /api/health cannot tell "server
         # down" from "you are throttled".
-        #
-        # /api/metrics* is NOT on this list any more. Those two handlers run
-        # full-table SQLite aggregates (feedback_counts, community_stats) on
-        # the event loop, so an exemption made the single most expensive
-        # unauthenticated request in the API also the only unmetered one — a
-        # free amplifier, one cheap GET to many table scans. They are ordinary
-        # rate-limited endpoints now; at the default 2 req/s a Prometheus
-        # scrape every 15 s is nowhere near the bucket.
         path = request.url.path
         if path in ("/api/health", "/api/capabilities"):
             return await call_next(request)
@@ -1590,8 +1549,11 @@ class RateLimitMiddleware(BaseHTTPMiddleware):
             "/api/internal/account-deletions",
             "/api/internal/account-nicknames",
         }
+        # The staff operations routes (``/api/admin/``) take the account JWT
+        # in Authorization too, so it must not be read as a legacy API key.
         protected_account_path = bool(
-            path.startswith("/api/community/") and not public_community_read
+            (path.startswith("/api/community/") and not public_community_read)
+            or path.startswith("/api/admin/")
         )
         metered_account_path = path in {
             "/api/analyze",
@@ -1849,7 +1811,6 @@ class RequestLoggingMiddleware(BaseHTTPMiddleware):
         # backed by the scope dict and survives — so that handler can stamp
         # the SAME trace id on the 500 that this log line carries.
         request.state.trace_id = trace_id
-        _record_request()
         start = time.time()
         try:
             response: StarletteResponse = await call_next(request)
@@ -1870,15 +1831,17 @@ class RequestLoggingMiddleware(BaseHTTPMiddleware):
             # above, so without this arm the access log simply has no line for
             # the request that failed. Log it as the 500 the client will get
             # (`_unhandled_exception_handler` produces the response), then
-            # re-raise so that handler still runs.
+            # re-raise so that handler still runs. Same shape as the success
+            # line: the route template, never the raw path (it can carry ids)
+            # and never the client IP, which is kept out of every log.
             elapsed = time.time() - start
+            route = request.scope.get("route")
             logger.info(
-                "REQUEST %s %s -> %d (%.3fs) IP=%s",
+                "REQUEST %s %s -> %d (%.3fs)",
                 request.method,
-                request.url.path,
+                getattr(route, "path", "unmatched"),
                 500,
                 elapsed,
-                _client_ip(request),
             )
             raise
         finally:
@@ -1896,6 +1859,7 @@ async def lifespan(app: FastAPI):
     notice bad diagnoses.
     """
     global pipeline, pipeline_frontier, SERVER_START_TIME, _inference_executor, _net_executor
+    global _prune_task, _warm_task, _moderation_ai_task
     SERVER_START_TIME = time.time()
     _inference_executor = _get_inference_executor()
     _net_executor = _get_net_executor()
@@ -1950,10 +1914,18 @@ async def lifespan(app: FastAPI):
     # I/O-bound (a single DELETE per table); no thread pool needed.
     # Cancelled cleanly on shutdown so the lifespan exit doesn't
     # leak the task.
-    prune_task = asyncio.create_task(_prune_loop())
+    prune_task = _prune_task = asyncio.create_task(_prune_loop())
     # Warm the curated placeholder plants' lead images so a fresh country
     # (no community scans yet) paints its popular carousel without a wait.
-    warm_task = asyncio.create_task(_warm_placeholder_images()) if POPULAR_WARM_ENABLED else None
+    warm_task = _warm_task = (
+        asyncio.create_task(_warm_placeholder_images()) if POPULAR_WARM_ENABLED else None
+    )
+    # Judges new community reports off the request path, one at a time.
+    moderation_task = _moderation_ai_task = (
+        asyncio.create_task(moderation_ai.run_worker(_get_net_executor))
+        if moderation_ai.active()
+        else None
+    )
     try:
         yield
     finally:
@@ -1961,6 +1933,10 @@ async def lifespan(app: FastAPI):
         prune_task.cancel()
         if warm_task is not None:
             warm_task.cancel()
+        if moderation_task is not None:
+            moderation_task.cancel()
+            with contextlib.suppress(asyncio.CancelledError, Exception):
+                await moderation_task
         with contextlib.suppress(asyncio.CancelledError, Exception):
             await prune_task
         if warm_task is not None:
@@ -1976,7 +1952,7 @@ async def lifespan(app: FastAPI):
                 _inference_executor = None
             if _net_executor is not None:
                 # In-flight external calls drain within their own budgets
-                # (OPENROUTER_TOTAL_TIMEOUT / PLANTNET_TIMEOUT).
+                # (LLM_TOTAL_TIMEOUT / PLANTNET_TIMEOUT).
                 _net_executor.shutdown(wait=True, cancel_futures=True)
                 _net_executor = None
 
@@ -1987,6 +1963,7 @@ async def _prune_loop() -> None:
     immediately so a restart catches up on stale rows.
     """
     while True:
+        _prune_last["started_at"] = time.time()
         try:
             training_pruned = await asyncio.get_running_loop().run_in_executor(
                 None,
@@ -2006,6 +1983,14 @@ async def _prune_loop() -> None:
             removed_tm = await asyncio.get_running_loop().run_in_executor(
                 None, telemetry.prune_older_than, TELEMETRY_RETENTION_DAYS,
             )
+            # Usage totals: drop the expired ones, then snapshot the account
+            # and community figures (set, not added, so a rerun is harmless).
+            await asyncio.get_running_loop().run_in_executor(
+                None, usage_metrics.prune_older_than, USAGE_METRICS_RETENTION_DAYS,
+            )
+            await asyncio.get_running_loop().run_in_executor(
+                _get_net_executor(), usage_snapshot.run,
+            )
             if (
                 training_pruned["samples"]
                 or training_pruned["receipts"]
@@ -2023,9 +2008,11 @@ async def _prune_loop() -> None:
                     cleanup["completed"], cleanup["retried"],
                     forum,
                 )
+            _prune_last["finished_at"] = time.time()
         except asyncio.CancelledError:
             raise
         except Exception:  # noqa: BLE001
+            _prune_last["failed_at"] = time.time()
             logger.warning("Prune pass failed; it will retry")
         try:
             await asyncio.sleep(PRUNE_INTERVAL_SECONDS)
@@ -2039,6 +2026,11 @@ app = FastAPI(
     version=app_version.APP_VERSION,
     root_path=APP_ROOT_PATH,
     lifespan=lifespan,
+    # No public API browser or schema: the committed openapi.json is the
+    # contract (tools/export_openapi.py builds it from app.openapi()).
+    docs_url=None,
+    redoc_url=None,
+    openapi_url=None,
 )
 
 
@@ -2049,10 +2041,9 @@ async def _unhandled_exception_handler(request: Request, exc: Exception) -> JSON
     Without this, an exception escaping a handler is turned into a response by
     Starlette's ServerErrorMiddleware: a bare text/plain "Internal Server
     Error" with NO ``X-Trace-ID`` header (that is only set on the success path
-    in :class:`RequestLoggingMiddleware`) and no metrics increment — so the one
-    request the operator most needs to find is the one with nothing to grep
-    for. Here we count it, log it with a traceback under the request's trace
-    id, and hand back the same JSON ``{"detail": ...}`` shape every other error
+    in :class:`RequestLoggingMiddleware`) — so the one request the operator
+    most needs to find is the one with nothing to grep for. Here we log it
+    with a traceback under the request's trace id, and hand back the same JSON ``{"detail": ...}`` shape every other error
     on this API uses, carrying the trace id the access log line also shows.
 
     The handler runs OUTSIDE every middleware added below, so ``request_id_var``
@@ -2069,7 +2060,6 @@ async def _unhandled_exception_handler(request: Request, exc: Exception) -> JSON
     Starlette re-raises after this returns, so uvicorn still logs the traceback
     and ``TestClient(raise_server_exceptions=True)`` still surfaces it in tests.
     """
-    _record_error()
     # Server-minted only: RequestLoggingMiddleware deliberately ignores any
     # client-supplied trace id, so this must not reintroduce one via headers.
     trace_id = getattr(request.state, "trace_id", "") or uuid.uuid4().hex
@@ -2388,6 +2378,11 @@ for _routes in (
     routes_forum,
     routes_moderation,
     routes_content,
+    routes_legacy_app,
+    routes_admin_ops,
+    routes_admin_insights,
+    routes_admin_subscriptions,
+    routes_admin_usage,
 ):
     _registered = len(api_router.routes)
     _routes.register(api_router, sys.modules[__name__])
@@ -2396,21 +2391,21 @@ for _routes in (
 
 
 app.include_router(api_router)
+# The desktop moderation panel: static files outside /api (routes_admin_panel.py).
+routes_admin_panel.register(app)
 
 
-# Direct-run convenience only. The documented deployment paths (start.sh,
-# start.bat, the systemd unit in DEPLOYMENT.md) all exec ``uvicorn main:app``
-# and pass the host/port/forwarded-allow-ips as CLI flags from the shell
-# environment — so HOST / PORT / FORWARDED_ALLOW_IPS below are read *solely*
-# by ``python main.py``. Setting them in config.json has no effect anywhere
-# else.
+# Direct-run convenience only. The deployed containers exec ``uvicorn
+# main:app`` with the host, port and forwarded-allow-ips as command-line flags
+# (deploy/compose.yml), so HOST / PORT / FORWARDED_ALLOW_IPS below are read
+# *solely* by ``python main.py``.
 if __name__ == "__main__":
     import uvicorn
     uvicorn.run(
         app,
         # The API is intentionally reachable on the container network; the
         # reviewed ingress/firewall owns public exposure and TLS termination.
-        host=config.get_str("HOST", "0.0.0.0"),  # nosec B104
+        host=config.get_str("HOST", "0.0.0.0"),
         port=config.get_int("PORT", 8000),
         forwarded_allow_ips=config.get_str("FORWARDED_ALLOW_IPS", "127.0.0.1"),
         proxy_headers=True,

@@ -1,5 +1,6 @@
 import java.net.URI
 import java.security.MessageDigest
+import java.util.Properties
 
 plugins {
     id("com.android.application")
@@ -42,12 +43,31 @@ val vkClientSecret = configuredValue("VKID_CLIENT_SECRET")
 val rustoreConsoleAppId = configuredValue("RUSTORE_CONSOLE_APP_ID")
 val rustoreProMonthlyProductId = configuredValue("RUSTORE_PRO_MONTHLY_PRODUCT_ID")
 val rustoreProYearlyProductId = configuredValue("RUSTORE_PRO_YEARLY_PRODUCT_ID")
+val rustorePlusMonthlyProductId = configuredValue("RUSTORE_PLUS_MONTHLY_PRODUCT_ID")
+val rustorePlusYearlyProductId = configuredValue("RUSTORE_PLUS_YEARLY_PRODUCT_ID")
 val rustoreConsoleAppIdValid = rustoreConsoleAppId.isNotBlank() &&
     rustoreConsoleAppId.all { it in '0'..'9' } &&
     rustoreConsoleAppId.any { it in '1'..'9' }
 val rustorePayConfigured = rustoreConsoleAppIdValid &&
-    (rustoreProMonthlyProductId.isNotBlank() || rustoreProYearlyProductId.isNotBlank())
+    listOf(
+        rustoreProMonthlyProductId,
+        rustoreProYearlyProductId,
+        rustorePlusMonthlyProductId,
+        rustorePlusYearlyProductId,
+    ).any(String::isNotBlank)
 val rustorePayScheme = "plantdiseases-rustore-pay"
+val subscriptionCatalogFile = rootProject.layout.projectDirectory
+    .file("../account-server/app/billing/subscription_catalog.properties")
+val subscriptionCatalog = Properties().apply {
+    load(providers.fileContents(subscriptionCatalogFile).asText.get().reader())
+}
+val subscriptionCurrency = subscriptionCatalog.getProperty("currency")
+require(subscriptionCurrency == "RUB") { "The subscription catalog must use RUB" }
+
+fun paidPrice(key: String): Int =
+    subscriptionCatalog.getProperty(key)?.toIntOrNull()?.takeIf { it > 0 }
+        ?: throw GradleException("Missing or invalid subscription catalog price: $key")
+
 val yandexOAuthConfigured = yandexClientId.isNotBlank()
 val vkOAuthConfigured = vkClientId.isNotBlank() && vkClientSecret.isNotBlank()
 // Every build talks to the production server. Override both URLs together
@@ -59,7 +79,7 @@ val appApiBaseUrl = configuredValue("APP_API_BASE_URL")
     .ifBlank { productionAppApiBaseUrl }
 val accountApiBaseUrl = configuredValue("ACCOUNT_API_BASE_URL")
     .ifBlank { productionAccountApiBaseUrl }
-val recoveryVersionCode = 20
+val recoveryVersionCode = 21
 val realOAuthEnabled = when (
     val raw = configuredValue("ACCOUNT_REAL_OAUTH").lowercase()
 ) {
@@ -85,25 +105,26 @@ if (unsignedDistributionBuild && distributionChannel.isBlank()) {
     throw GradleException("ANDROID_DISTRIBUTION_CHANNEL is required for an unsigned distribution build")
 }
 if (distributionChannel == "production") {
-    val missingRuStoreValues = buildList {
-        if (rustoreConsoleAppId.isBlank()) add("RUSTORE_CONSOLE_APP_ID")
-        if (rustoreProMonthlyProductId.isBlank()) add("RUSTORE_PRO_MONTHLY_PRODUCT_ID")
-        if (rustoreProYearlyProductId.isBlank()) add("RUSTORE_PRO_YEARLY_PRODUCT_ID")
-    }
-    if (missingRuStoreValues.isNotEmpty()) {
+    // RuStore is optional now (it only restores earlier subscriptions), but a
+    // value that is set must be one the account server accepts: a mistyped
+    // product id would hide the Restore button with no error anywhere.
+    val configuredRuStoreProducts = mapOf(
+        "RUSTORE_PRO_MONTHLY_PRODUCT_ID" to (rustoreProMonthlyProductId to "plantdiseases_pro_monthly"),
+        "RUSTORE_PRO_YEARLY_PRODUCT_ID" to (rustoreProYearlyProductId to "plantdiseases_pro_yearly"),
+        "RUSTORE_PLUS_MONTHLY_PRODUCT_ID" to (rustorePlusMonthlyProductId to "plantdiseases_plus_monthly"),
+        "RUSTORE_PLUS_YEARLY_PRODUCT_ID" to (rustorePlusYearlyProductId to "plantdiseases_plus_yearly"),
+    )
+    val mismatchedRuStoreProducts = configuredRuStoreProducts
+        .filterValues { (configured, expected) -> configured.isNotBlank() && configured != expected }
+        .keys
+    if (mismatchedRuStoreProducts.isNotEmpty()) {
         throw GradleException(
-            "PRO-enabled distribution requires: ${missingRuStoreValues.joinToString()}",
+            "RuStore product IDs must match the account-server allowlist: " +
+                mismatchedRuStoreProducts.joinToString(),
         )
     }
-    if (!rustoreConsoleAppIdValid) {
+    if (rustoreConsoleAppId.isNotBlank() && !rustoreConsoleAppIdValid) {
         throw GradleException("RUSTORE_CONSOLE_APP_ID must be a non-zero decimal RuStore application ID")
-    }
-    if (rustoreProMonthlyProductId != "plantdiseases_pro_monthly" ||
-        rustoreProYearlyProductId != "plantdiseases_pro_yearly"
-    ) {
-        throw GradleException(
-            "RuStore PRO product IDs must match the account-server allowlist",
-        )
     }
 }
 val emailPasswordAuthOverride = when (
@@ -114,18 +135,13 @@ val emailPasswordAuthOverride = when (
     "false" -> false
     else -> throw GradleException("EMAIL_PASSWORD_AUTH_ENABLED must be true or false")
 }
-// Email/password is off unless a local mock-stack build opts in with
-// EMAIL_PASSWORD_AUTH_ENABLED=true: every ordinary build talks to the
-// production account service, which rejects it. A production distribution
-// cannot opt in at all.
-if (distributionChannel == "production" && emailPasswordAuthOverride == true) {
-    throw GradleException(
-        "EMAIL_PASSWORD_AUTH_ENABLED is blocked for production until release gates close",
-    )
-}
+// Email/password sign-in is live on the production account service and enabled
+// by default for production and ordinary builds. Pass
+// EMAIL_PASSWORD_AUTH_ENABLED=false to turn it off. Recovery builds keep all
+// account flows off.
 val emailPasswordAuthEnabled = when (distributionChannel) {
-    "production", "recovery-production" -> false
-    else -> emailPasswordAuthOverride ?: false
+    "recovery-production" -> false
+    else -> emailPasswordAuthOverride ?: true
 }
 
 fun validateHttpsEndpoint(name: String, raw: String): URI {
@@ -199,8 +215,8 @@ android {
         // on its own terms, not a side effect of a dependency refresh.
         // Compiling against a newer SDK than you target is supported.
         targetSdk = 35
-        versionCode = 19
-        versionName = "1.9"
+        versionCode = 20
+        versionName = "2.0"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
 
@@ -257,7 +273,22 @@ android {
             "RUSTORE_PRO_YEARLY_PRODUCT_ID",
             quotedPublicIdentifier(rustoreProYearlyProductId),
         )
+        buildConfigField(
+            "String",
+            "RUSTORE_PLUS_MONTHLY_PRODUCT_ID",
+            quotedPublicIdentifier(rustorePlusMonthlyProductId),
+        )
+        buildConfigField(
+            "String",
+            "RUSTORE_PLUS_YEARLY_PRODUCT_ID",
+            quotedPublicIdentifier(rustorePlusYearlyProductId),
+        )
         buildConfigField("boolean", "RUSTORE_PAY_CONFIGURED", rustorePayConfigured.toString())
+        buildConfigField("String", "SUBSCRIPTION_CURRENCY", "\"$subscriptionCurrency\"")
+        buildConfigField("int", "SUBSCRIPTION_PLUS_MONTH_MINOR", paidPrice("plus.month").toString())
+        buildConfigField("int", "SUBSCRIPTION_PLUS_YEAR_MINOR", paidPrice("plus.year").toString())
+        buildConfigField("int", "SUBSCRIPTION_PRO_MONTH_MINOR", paidPrice("pro.month").toString())
+        buildConfigField("int", "SUBSCRIPTION_PRO_YEAR_MINOR", paidPrice("pro.year").toString())
         manifestPlaceholders += mapOf(
             "YANDEX_CLIENT_ID" to yandexClientId.ifBlank { "0" },
             "YANDEX_OAUTH_ENABLED" to yandexOAuthConfigured.toString(),
@@ -279,7 +310,7 @@ android {
         // normally live in google-services.json). They are NOT injected with
         // any default here — they must be supplied at build time via a Gradle
         // property, a same-named environment variable, or (in CI) a GitHub
-        // Actions variable. See DEPLOYMENT.md (Android release).
+        // Actions variable. See deploy/README.md (Android release).
         //   ./gradlew :app:assembleRelease -PFCM_APP_ID=... -PFCM_API_KEY=...
         // When any of them is blank the app builds fine and push messaging
         // simply stays dormant (PushManager.isConfigured() returns false and
@@ -316,7 +347,7 @@ android {
             // plain env from GitHub Actions secrets. When RELEASE_STORE_FILE is
             // absent the release build falls back to the debug key (see below),
             // which keeps local/CI sideload builds installable without a
-            // keystore. See DEPLOYMENT.md (Android release).
+            // keystore. See deploy/README.md (Android release).
             fun signProp(name: String): String? =
                 (project.findProperty(name) as String?)?.takeIf { it.isNotEmpty() }
                     ?: System.getenv(name)?.takeIf { it.isNotEmpty() }
@@ -364,7 +395,7 @@ android {
         }
 
         // Same-package, same-certificate emergency rollback target: versionCode
-        // 20 with the account UI disabled, always bound to the production
+        // 21 with the account UI disabled, always bound to the production
         // endpoints so its encrypted vault and queued remote revocations stay
         // with the service that issued them.
         create("recoveryProduction") {
@@ -616,9 +647,7 @@ dependencies {
     // (RuStoreRequestLimitReached) and we throttle further locally.
     implementation("ru.rustore.sdk:review:10.0.0")
 
-    // Current RuStore Pay SDK. This is intentionally the Pay API, not the
-    // retired billingClient API. Its public Product.amountLabel is the sole
-    // source of displayed subscription prices.
+    // Optional legacy restore. New checkout and the catalog do not use this SDK.
     implementation("ru.rustore.sdk:pay:11.1.0")
 
     // Glide for images. On 5.x — the app only uses the plain

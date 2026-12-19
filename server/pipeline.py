@@ -1,9 +1,9 @@
 """
 PlantVision two-stage plant disease detection pipeline.
 
-Stage 1 (Detector)   — YOLOv8n single-class. Locates ``plant_leaf``
-                       bboxes (indoor-trained on user/Roboflow Universe
-                       indoor leaf crops, not PlantDoc).
+Stage 1 (Detector)   — locates ``plant_leaf`` boxes. Notebook §3 builds
+                       the default set from PlantDoc, boxed supplement
+                       photos and non-plant backgrounds.
 Stage 2 (Classifier) — frozen DINOv2 ViT-S/14 backbone + LoRA on the
                        later blocks + a trained MLP head at 224 px
                        (architecture-neutral, ONNX-only runtime — there is
@@ -60,14 +60,28 @@ import numpy as np
 from PIL import Image
 
 try:
-    from .bundle import BundleLoadError, VerifiedBundle, verify_bundle
+    from .bundle import (
+        BundleLoadError,
+        VerifiedBundle,
+        Vote,
+        context_margin,
+        detector_output_layout,
+        verify_bundle,
+    )
     from .classifier import DiseaseClassifier
     from .config import get_bool
     from .conformal import ConformalConfig, load_conformal_config, prediction_set
     from .detector import LeafDetector
     from .ood import EmbeddingOODScorer, load_embedding_ood
 except ImportError:
-    from bundle import BundleLoadError, VerifiedBundle, verify_bundle
+    from bundle import (
+        BundleLoadError,
+        VerifiedBundle,
+        Vote,
+        context_margin,
+        detector_output_layout,
+        verify_bundle,
+    )
     from classifier import DiseaseClassifier
     from config import get_bool
     from conformal import ConformalConfig, load_conformal_config, prediction_set
@@ -166,20 +180,9 @@ TOP_K_ALTERNATIVES = 3
 # But on a wide indoor shot the crop is exactly what rescues the leaf
 # from a room full of background, so we can't simply stop cropping.
 #
-# Arbitration: classify the WHOLE FRAME too and FOLD IT INTO THE MEAN
-# VOTE as one extra member (equal weight to a crop). On a leaf-centric
-# input the full-frame verdict reinforces the over-cropped crop and pulls
-# the aggregate toward the higher whole-image score; on a wide indoor
-# shot the single (mostly-background) full-frame vote is outweighed by
-# the leaf crops, so that case does not regress. Averaging probabilities
-# keeps temperature / conformal / OOD operating on the same quantity they
-# were calibrated on.
-#
-# Config-toggleable (``limits.fold_whole_frame_vote``) so the notebook can
-# ablate the recovery and so an operator can drop it as a latency lever
-# without editing source — turning it off removes one full ViT forward per
-# scan. Read once at import like every other constant here, so a change
-# needs a restart.
+# Existing bundles count the frame as one extra crop. A weighted bundle
+# needs the frame last in that same batch. Weights affect calibrated
+# probabilities only, never member selection or the OOD min/max statistics.
 FOLD_WHOLE_FRAME_VOTE = get_bool("FOLD_WHOLE_FRAME_VOTE", True)
 
 # ── Blur gate ─────────────────────────────────────────────────────────
@@ -549,6 +552,8 @@ class PlantDiseasePipeline:
     # FOLD_WHOLE_FRAME_VOTE) before anything else if latency must drop
     # further. Inference now uses all CPU cores (ONNX_INTRA_OP_THREADS=0).
     _MAX_RECLASSIFY = 4
+    vote = Vote()
+    context_margin = 0.0
 
     def __init__(
         self,
@@ -573,6 +578,9 @@ class PlantDiseasePipeline:
             manifest_bound=self.verified_bundle is not None,
         )
         meta = getattr(self.classifier, "meta", None) or {}
+        self.context_margin = context_margin(meta.get("inference", {}))
+        self.vote = Vote.from_metadata(meta.get("inference", {}))
+        self.vote.require_frame(FOLD_WHOLE_FRAME_VOTE)
         (
             self._secondary_ood_gate_enabled,
             self._secondary_ood_gate_contract_reason,
@@ -648,6 +656,10 @@ class PlantDiseasePipeline:
         """Bind manifest claims to every live preprocessing/routing lever."""
         assert self.verified_bundle is not None
         contract = self.verified_bundle.manifest["serving_contract"]
+        if context_margin(contract["crop"]) != self.context_margin:
+            raise BundleLoadError("serving_contract.crop.context_margin differs from runtime")
+        if detector_output_layout(contract["detector"]) != self.detector.output_layout:
+            raise BundleLoadError("serving_contract.detector.output_layout differs from runtime")
         selected = self.verified_bundle.classifier_path.name
         expected = {
             "schema_version": 1,
@@ -663,8 +675,8 @@ class PlantDiseasePipeline:
             "crop.padding_ratio": CROP_PADDING_RATIO,
             "crop.fold_whole_frame_vote": FOLD_WHOLE_FRAME_VOTE,
             "crop.member_selection": "detector_confidence_descending",
-            "crop.vote_aggregation": "equal_mean_probabilities",
-            "crop.whole_frame_vote_weight": 1.0,
+            "crop.vote_aggregation": self.vote.rule,
+            "crop.whole_frame_vote_weight": self.vote.frame_weight,
             "classifier.path": selected,
             "classifier.img_size": self.classifier.img_size,
             "classifier.eval_resize_ratio": self.classifier.eval_resize_ratio,
@@ -1028,7 +1040,7 @@ class PlantDiseasePipeline:
         """
         sized = self._size_filter(detections, img.size)
         ranked = sorted(sized, key=lambda d: -d["confidence"])[: self._MAX_RECLASSIFY]
-        crops = [self._extract_crop(img, box) for box in ranked]
+        crops = [self._extract_crop(img, box, self.context_margin) for box in ranked]
 
         # Whole-image-vs-crop arbitration (see FOLD_WHOLE_FRAME_VOTE): the
         # full frame is classified alongside the crops and folded into the
@@ -1076,7 +1088,12 @@ class PlantDiseasePipeline:
                 plant_max_logit_seen = pml
 
         n_boxes = max(len(member_probs), 1)
-        mean_probs = _fold_votes(member_probs, self.classifier.CLASS_NAMES)
+        if self.vote.rule == "equal_mean_probabilities":
+            mean_probs = _fold_votes(member_probs, self.classifier.CLASS_NAMES)
+        else:
+            mean_probs = _weighted_vote(
+                member_probs, self.classifier.CLASS_NAMES, ranked, img.size, self.vote,
+            )
         # Embedding-space OOD: take the MIN k-NN distance across the voted
         # members (crops + whole frame) — the strongest in-distribution
         # evidence we have. If even the closest member is far from the
@@ -1220,7 +1237,7 @@ class PlantDiseasePipeline:
         return {**classification, "_ood_gated": True}
 
     @staticmethod
-    def _extract_crop(img: Image.Image, region: dict | None) -> Image.Image:
+    def _extract_crop(img: Image.Image, region: dict | None, margin: float = 0.0) -> Image.Image:
         if region is None:
             return img
         x = int(region.get("x", 0))
@@ -1229,8 +1246,9 @@ class PlantDiseasePipeline:
         h = int(region.get("height", 0))
         if w < MIN_CROP_SIZE or h < MIN_CROP_SIZE:
             return img
-        pad_x = int(w * CROP_PADDING_RATIO)
-        pad_y = int(h * CROP_PADDING_RATIO)
+        # Round separately so adding context never changes the legacy pad.
+        pad_x = int(w * CROP_PADDING_RATIO) + int(w * margin)
+        pad_y = int(h * CROP_PADDING_RATIO) + int(h * margin)
         x1 = max(0, x - pad_x)
         y1 = max(0, y - pad_y)
         x2 = min(img.width, x + w + pad_x)
@@ -1352,6 +1370,29 @@ def _derive_abstention(result: dict) -> tuple[bool, str | None]:
     if result.get("abstained") is True or result.get("verdict_status") == "abstained":
         return True, ABSTENTION_REASON_UNKNOWN
     return False, None
+
+
+def _weighted_vote(
+    member_probs: list[dict[str, float]],
+    class_names: list[str],
+    boxes: list[dict],
+    image_size: tuple[int, int],
+    vote: Vote,
+) -> dict[str, float]:
+    """Ranked crops then the frame. Area is the unpadded detector rectangle."""
+    area = max(image_size[0] * image_size[1], 1)
+    weights = [
+        int(box["width"]) * int(box["height"]) / area
+        if vote.rule == "area_weighted_mean" else 1.0
+        for box in boxes
+    ]
+    weights.append(vote.frame_weight)
+    totals = dict.fromkeys(class_names, 0.0)
+    for probs, weight in zip(member_probs, weights, strict=True):
+        for name, prob in probs.items():
+            totals[name] = totals.get(name, 0.0) + weight * float(prob)
+    denominator = sum(weights)
+    return {name: total / denominator for name, total in totals.items()}
 
 
 def _fold_votes(

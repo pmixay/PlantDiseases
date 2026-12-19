@@ -11,11 +11,16 @@ import hashlib
 import json
 import math
 import re
+import sys
 from dataclasses import dataclass
 from pathlib import Path, PurePosixPath
 from typing import cast
 
 _SHA256_RE = re.compile(r"^[0-9a-f]{64}$")
+# Notebook modes that swap the backbone (§1 TRAIN_MODES with a ``loader``) and the
+# one family each exports. Their preprocessing reaches the server through
+# classes.json like every other bundle's, so serving needs no other change.
+_BACKBONE_MODE_FAMILY = {"siglip2_gamma": "gamma", "siglip2_frontier": "frontier"}
 _KNOWN_ARTIFACT_ROLES = {
     "aqua_classes",
     "aqua_classifier",
@@ -47,6 +52,59 @@ _TOP_LEVEL_FIELDS = {
 
 class BundleLoadError(RuntimeError):
     """A serving bundle is missing, mixed, corrupt, or contract-incompatible."""
+
+
+YOLO_LAYOUT = "yolo_cxcywh_v1"
+DETR_LAYOUT = "detr_cxcywh_v1"
+
+
+def detector_output_layout(section: object) -> str:
+    """Missing layout is the original one-output YOLO contract, never auto-detect."""
+    if section is None:
+        return YOLO_LAYOUT
+    if not isinstance(section, dict):
+        raise BundleLoadError("detector must be an object")
+    layout = section.get("output_layout", YOLO_LAYOUT)
+    if layout not in (YOLO_LAYOUT, DETR_LAYOUT):
+        raise BundleLoadError(f"Unsupported detector.output_layout: {layout!r}")
+    return layout
+
+
+def context_margin(metadata: object) -> float:
+    """Extra fraction of each box dimension, per edge, beyond legacy padding."""
+    if isinstance(metadata, dict):
+        value = metadata.get("context_margin", 0.0)
+        if type(value) in (float, int) and 0 <= value <= 1:
+            return float(value)
+    raise BundleLoadError("Invalid inference.context_margin (expected a number in [0, 1])")
+
+
+@dataclass(frozen=True)
+class Vote:
+    """One calibrated probability vote. The legacy contract needs no extra metadata."""
+
+    rule: str = "equal_mean_probabilities"
+    frame_weight: float = 1.0
+
+    @classmethod
+    def parse(cls, raw: object) -> Vote:
+        if isinstance(raw, dict):
+            if raw == {"rule": "equal_mean_probabilities"}:
+                return cls()
+            if (set(raw) == {"rule", "frame_weight"}
+                    and raw["rule"] in ("area_weighted_mean", "frame_weighted_mean")):
+                weight = raw["frame_weight"]
+                if type(weight) in (float, int) and 0 < weight <= sys.float_info.max:
+                    return cls(raw["rule"], float(weight))
+        raise BundleLoadError(f"Invalid inference.vote: {raw!r}")
+
+    @classmethod
+    def from_metadata(cls, metadata: dict) -> Vote:
+        return cls.parse(metadata["vote"]) if "vote" in metadata else cls()
+
+    def require_frame(self, enabled: bool) -> None:
+        if self.rule != "equal_mean_probabilities" and not enabled:
+            raise BundleLoadError("Weighted inference.vote requires fold_whole_frame_vote")
 
 
 @dataclass(frozen=True)
@@ -291,7 +349,7 @@ _SERVING_CONTRACT_SECTIONS = {
 }
 
 
-def _validate_serving_contract_schema(contract: object) -> None:
+def _validate_serving_contract_schema(contract: object) -> dict:
     """Structural serving-contract check that does not load graphs.
 
     Live numeric levers (detector threshold, crop padding, TTA, ...) are
@@ -322,7 +380,9 @@ def _validate_serving_contract_schema(contract: object) -> None:
     crop = contract["crop"]
     if crop.get("member_selection") != "detector_confidence_descending":
         raise BundleLoadError("serving_contract.crop.member_selection is unsupported")
-    if crop.get("vote_aggregation") != "equal_mean_probabilities":
+    if crop.get("vote_aggregation") not in (
+        "equal_mean_probabilities", "area_weighted_mean", "frame_weighted_mean",
+    ):
         raise BundleLoadError("serving_contract.crop.vote_aggregation is unsupported")
     classifier = contract["classifier"]
     if classifier.get("resize") != "shorter_side" or classifier.get("crop") != "center":
@@ -345,13 +405,14 @@ def _validate_serving_contract_schema(contract: object) -> None:
         raise BundleLoadError("serving_contract.ood.served_gate_enabled must be a boolean")
     if ood.get("served_gate") is not None and not isinstance(ood.get("served_gate"), dict):
         raise BundleLoadError("serving_contract.ood.served_gate must be an object or null")
+    return contract
 
 
 def verify_bundle(model_dir: Path) -> VerifiedBundle:
     """Verify one notebook-produced serving bundle and resolve exact graphs.
 
     Recognised sidecars and classifier siblings may not sit outside the
-    manifest.  This prevents a stale file from a reused Colab/server directory
+    manifest.  This prevents a stale file from a reused training/server directory
     from changing behavior merely because a filename happens to exist.
     """
     root = Path(model_dir).resolve(strict=True)
@@ -393,10 +454,15 @@ def verify_bundle(model_dir: Path) -> VerifiedBundle:
     model_family = manifest.get("model_family")
     if not isinstance(run_id, str) or not run_id.strip():
         raise BundleLoadError("bundle_manifest.json -> run_id must be non-empty")
-    if train_mode not in {"gamma", "frontier", "combined"}:
+    if train_mode not in {"gamma", "frontier", "combined", *_BACKBONE_MODE_FAMILY}:
         raise BundleLoadError("bundle_manifest.json -> train_mode is unsupported")
     if model_family not in {"gamma", "frontier"}:
         raise BundleLoadError("Server bundle model_family must be gamma or frontier")
+    if train_mode in _BACKBONE_MODE_FAMILY and model_family != _BACKBONE_MODE_FAMILY[train_mode]:
+        raise BundleLoadError(
+            f"bundle_manifest.json -> train_mode {train_mode} exports the "
+            f"{_BACKBONE_MODE_FAMILY[train_mode]} family, not {model_family}"
+        )
 
     selection = manifest.get("classifier_selection")
     if not isinstance(selection, dict):
@@ -469,12 +535,23 @@ def verify_bundle(model_dir: Path) -> VerifiedBundle:
         family=model_family,
         run_id=run_id,
     )
-    temperature = resolved.get("temperature")
-    if temperature is not None and _strict_json(temperature).get("source") != fit_source:
-        raise BundleLoadError("temperature.json was not fit for the selected classifier graph")
-    conformal = resolved.get("conformal")
-    if conformal is not None and _strict_json(conformal).get("fit_source") != fit_source:
-        raise BundleLoadError("conformal.json was not fit for the selected classifier graph")
+    margin = context_margin(classes["inference"])
+    vote = Vote.from_metadata(classes["inference"])
+    for role, key in (("temperature", "source"), ("conformal", "fit_source")):
+        path = resolved.get(role)
+        if path is not None:
+            sidecar = _strict_json(path)
+            if sidecar.get(key) != fit_source:
+                raise BundleLoadError(f"{role}.json was not fit for the selected classifier graph")
+            if context_margin(sidecar) != margin:
+                raise BundleLoadError(f"{role}.json context_margin differs from inference.context_margin")
+            if Vote.from_metadata(sidecar) != vote:
+                raise BundleLoadError(f"{role}.json vote differs from inference.vote")
+    gate = classes["ood"].get("served_gate")
+    if gate is not None and context_margin(gate.get("crop", {})) != margin:
+        raise BundleLoadError("ood.served_gate.crop context_margin differs from inference.context_margin")
+    if gate is not None and Vote.from_metadata(gate) != vote:
+        raise BundleLoadError("ood.served_gate vote differs from inference.vote")
 
     emb = classes.get("ood", {}).get("embedding") if isinstance(classes.get("ood"), dict) else None
     if isinstance(emb, dict) and "bank_file" not in emb:
@@ -563,8 +640,24 @@ def verify_bundle(model_dir: Path) -> VerifiedBundle:
         if candidate.is_file() and candidate.resolve() not in bound_paths:
             raise BundleLoadError(f"Recognised serving artifact is present but unbound: {candidate}")
 
-    contract = manifest.get("serving_contract")
-    _validate_serving_contract_schema(contract)
+    contract = _validate_serving_contract_schema(manifest.get("serving_contract"))
+    layout = detector_output_layout(classes.get("detector"))
+    if detector_output_layout(contract["detector"]) != layout:
+        raise BundleLoadError("serving_contract.detector.output_layout disagrees with classes.json")
+    gate = classes["ood"].get("served_gate")
+    if gate != contract["ood"]["served_gate"]:
+        raise BundleLoadError("serving_contract.ood.served_gate disagrees with classes.json")
+    if gate is not None and detector_output_layout(gate.get("detector")) != layout:
+        raise BundleLoadError("Refit ood.served_gate for this detector.output_layout")
+
+    crop = contract["crop"]
+    if context_margin(crop) != margin:
+        raise BundleLoadError("serving_contract.crop context_margin differs from inference.context_margin")
+    vote.require_frame(crop["fold_whole_frame_vote"] is True)
+    weight = crop["whole_frame_vote_weight"]
+    if (crop["vote_aggregation"] != vote.rule or type(weight) not in (int, float)
+            or weight != vote.frame_weight):
+        raise BundleLoadError("serving_contract.crop vote differs from inference.vote")
     return VerifiedBundle(
         root=root,
         manifest=manifest,
