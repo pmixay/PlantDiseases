@@ -6,10 +6,10 @@ import org.junit.Test
 
 class ReleaseBuildIdentityTest {
     @Test
-    fun releaseIsPlantDiseases19WithYandexAndEmailAccountSystemOnProduction() {
+    fun releaseIsPlantDiseases20WithYandexAndEmailAccountSystemOnProduction() {
         assertThat(BuildConfig.APPLICATION_ID).isEqualTo("com.plantdiseases.app")
-        assertThat(BuildConfig.VERSION_CODE).isEqualTo(19)
-        assertThat(BuildConfig.VERSION_NAME).isEqualTo("1.9")
+        assertThat(BuildConfig.VERSION_CODE).isEqualTo(20)
+        assertThat(BuildConfig.VERSION_NAME).isEqualTo("2.0")
         assertThat(BuildConfig.ACCOUNT_UI_ENABLED).isTrue()
         assertThat(BuildConfig.SYNTHETIC_AUTH_ENABLED).isFalse()
         assertThat(BuildConfig.EMAIL_PASSWORD_AUTH_ENABLED).isTrue()
