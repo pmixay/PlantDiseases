@@ -130,7 +130,7 @@ class ResultActivity : AppCompatActivity() {
 
     private val diagnosisContent by lazy { DiagnosisContentController(this, binding, plantRepository) }
     private val carePlan by lazy {
-        CarePlanController(this, binding, assistantRepository, plantRepository, reviewManager)
+        CarePlanController(this, binding, assistantRepository, plantRepository)
     }
     private val feedback by lazy {
         FeedbackController(

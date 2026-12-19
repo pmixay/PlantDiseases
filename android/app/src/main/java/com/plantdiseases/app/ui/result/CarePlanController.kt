@@ -16,7 +16,6 @@ import com.plantdiseases.app.databinding.ActivityResultBinding
 import com.plantdiseases.app.ui.common.CarePlanCardView
 import com.plantdiseases.app.ui.common.MeteredAccessUi
 import com.plantdiseases.app.util.Hemisphere
-import com.plantdiseases.app.util.InAppReviewManager
 import kotlinx.coroutines.launch
 
 /**
@@ -30,7 +29,6 @@ class CarePlanController(
     private val binding: ActivityResultBinding,
     private val assistant: AssistantRepository,
     private val plantRepository: PlantRepository,
-    private val reviewManager: InAppReviewManager,
 ) {
     private var card: CarePlanCardView? = null
 
@@ -136,9 +134,8 @@ class CarePlanController(
                 activity.getString(R.string.care_plan_reminders_applied),
                 Toast.LENGTH_SHORT,
             ).show()
-            // Turning a care plan into scheduled reminders is another genuine
-            // engaged-user moment — see InAppReviewManager for the shared cooldown.
-            reviewManager.maybeRequestReview()
+            // No review prompt here: RuStore's dialog would cover the reminder
+            // sheet that just opened (InAppReviewManager lists the triggers).
         }
     }
 
