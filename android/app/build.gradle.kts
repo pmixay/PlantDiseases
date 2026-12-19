@@ -79,7 +79,7 @@ val appApiBaseUrl = configuredValue("APP_API_BASE_URL")
     .ifBlank { productionAppApiBaseUrl }
 val accountApiBaseUrl = configuredValue("ACCOUNT_API_BASE_URL")
     .ifBlank { productionAccountApiBaseUrl }
-val recoveryVersionCode = 20
+val recoveryVersionCode = 21
 val realOAuthEnabled = when (
     val raw = configuredValue("ACCOUNT_REAL_OAUTH").lowercase()
 ) {
@@ -215,8 +215,8 @@ android {
         // on its own terms, not a side effect of a dependency refresh.
         // Compiling against a newer SDK than you target is supported.
         targetSdk = 35
-        versionCode = 19
-        versionName = "1.9"
+        versionCode = 20
+        versionName = "2.0"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
 
@@ -395,7 +395,7 @@ android {
         }
 
         // Same-package, same-certificate emergency rollback target: versionCode
-        // 20 with the account UI disabled, always bound to the production
+        // 21 with the account UI disabled, always bound to the production
         // endpoints so its encrypted vault and queued remote revocations stay
         // with the service that issued them.
         create("recoveryProduction") {
