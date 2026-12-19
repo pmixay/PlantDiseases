@@ -9,7 +9,7 @@
 ![Kotlin](https://img.shields.io/badge/Kotlin-Material%203-7F52FF?logo=kotlin&logoColor=white)
 ![FastAPI](https://img.shields.io/badge/FastAPI-ONNX%20Runtime-009688?logo=fastapi&logoColor=white)
 ![EN · RU](https://img.shields.io/badge/UI-EN%20%C2%B7%20RU-2A6B46)
-[![License: Unlicense](https://img.shields.io/badge/license-Unlicense-blue)](https://unlicense.org)
+![License: proprietary](https://img.shields.io/badge/license-proprietary-lightgrey)
 
 [What it does](#what-it-does) · [Classes](#what-it-recognises) · [How it works](#how-it-works) · [Status](#project-status) · [Quick start](#quick-start) · [API](#api) · [Docs](#documentation)
 
@@ -310,10 +310,10 @@ plantdiseases/
 
 ## License
 
-[Unlicense](https://unlicense.org) — public domain, free for any use.
+Proprietary, all rights reserved ([`LICENSE`](LICENSE)). No part of this repository may
+be used, copied or distributed without the owner's written permission.
 
-The Unlicense covers first-party code. Third-party model weights (DINOv2 — Apache-2.0;
-Ultralytics YOLOv8 — AGPL-3.0, used at training/export time only), datasets
+Third-party model weights (DINOv2 — Apache-2.0; Ultralytics YOLOv8 — AGPL-3.0), datasets
 (PlantVillage, PlantDoc, iNaturalist, COCO, Open Images), and runtime libraries
 (including osmdroid and the RuStore update/review SDKs in the Android app) remain under
 their own licenses.
