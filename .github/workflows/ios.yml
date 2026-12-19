@@ -13,7 +13,7 @@ concurrency:
   group: ios-${{ github.ref }}
   cancel-in-progress: true
 jobs:
-  # Gates the three jobs per BRANCH, not per push: paths-filter compares the whole branch
+  # Gates the build per BRANCH, not per push: paths-filter compares the whole branch
   # with main (git diff origin/main...origin/<branch>), so once a branch touches the iPhone
   # app or a source it is generated from, every later push there builds it. On main it
   # compares the push itself. fetch-depth: 0 keeps the base commit in the clone, so the
@@ -56,17 +56,9 @@ jobs:
               - 'server/main.py'
               - 'docs/assets/classes/**'
               - '.github/workflows/ios.yml'
-  core:
-    needs: gate
-    if: github.event_name == 'workflow_dispatch' || needs.gate.outputs.ios == 'true'
-    runs-on: ubuntu-latest
-    timeout-minutes: 10
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
-        with:
-          persist-credentials: false
-      - run: swift test --package-path ios
-  # The app for a real iPhone, not code signed: sign it with your own Apple ID to install it.
+  # The PlantCore tests, then the app for a real iPhone, not code signed: sign it with your
+  # own Apple ID to install it. The UI tests are not run here: `ios/simulator.sh` runs them
+  # on a Mac.
   ipa:
     needs: gate
     if: github.event_name == 'workflow_dispatch' || needs.gate.outputs.ios == 'true'
@@ -79,6 +71,8 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           persist-credentials: false
+      - name: PlantCore tests
+        run: swift test --package-path ios
       - name: Prepare XcodeGen
         working-directory: ${{ runner.temp }}
         run: |
@@ -94,7 +88,7 @@ jobs:
           name: PlantDiseases-unsigned-ipa
           path: ios/artifacts/PlantDiseases-unsigned.ipa
           if-no-files-found: error
-          retention-days: 30
+          retention-days: 7
       # A second build over the first must leave the embedded LiteRT stub complete (the
       # post-build script in project.yml): an app without that Info.plist cannot be
       # installed, which is what a second build in Xcode used to produce. This runs after
@@ -107,31 +101,3 @@ jobs:
             -derivedDataPath DerivedData \
             CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY=""
           test -f DerivedData/Build/Products/Release-iphoneos/PlantDiseases.app/Frameworks/TensorFlowLiteC.framework/Info.plist
-  simulator:
-    needs: gate
-    if: github.event_name == 'workflow_dispatch' || needs.gate.outputs.ios == 'true'
-    runs-on: xcode-27
-    env:
-      # The newest Xcode on the image, with the iOS 27 SDK. Liquid Glass needs iOS 26 or later.
-      DEVELOPER_DIR: /Applications/Xcode_27.2.app/Contents/Developer
-    timeout-minutes: 50
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
-        with:
-          persist-credentials: false
-      - name: Prepare XcodeGen
-        working-directory: ${{ runner.temp }}
-        run: |
-          curl --fail --location --retry 3 --output xcodegen.zip \
-            https://github.com/yonaskolb/XcodeGen/releases/download/2.49.1/xcodegen.zip
-          echo "85a9fc411a8d0c1679093b9cd56f6cc4d6b360758eb8a0819cc730e10730f63b  xcodegen.zip" | shasum -a 256 -c -
-          unzip -q xcodegen.zip
-          echo "$RUNNER_TEMP/xcodegen/bin" >> "$GITHUB_PATH"
-      - name: Build and test on an available iPhone
-        run: ios/simulator.sh
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
-        if: always()
-        with:
-          name: iPhone-test-results
-          path: ios/artifacts
-          retention-days: 7

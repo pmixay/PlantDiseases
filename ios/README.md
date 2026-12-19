@@ -93,7 +93,7 @@ scans `App/*.swift` and fails on a name that Android does not have or that is th
 
 `package.sh` and the `ipa` job of the [iOS workflow](../.github/workflows/ios.yml) build
 `PlantDiseases-unsigned.ipa`: a release build for arm64 with no code signature. The job
-keeps it for 30 days as the `PlantDiseases-unsigned-ipa` artifact of each
+keeps it for 7 days as the `PlantDiseases-unsigned-ipa` artifact of each
 [workflow run](https://github.com/pmixay/plantdiseases/actions/workflows/ios.yml).
 
 An iPhone runs only signed apps, so the package has to be signed on the way in:
@@ -128,16 +128,15 @@ deleted from this app; the account screen says so.
 ## Hosted testing
 
 The workflow runs on every push to a work branch that touches the app or a source it is
-generated from (decided per branch, like the main CI):
+generated from (decided per branch, like the main CI). Its one job, `ipa`, runs
+`swift test` and then the unsigned release build with Xcode 27.2.
 
-- `core`: `swift test` on Linux.
-- `ipa`: the unsigned release build with Xcode 27.2.
-- `simulator`: the UI tests on an iPhone simulator, keeping the result bundles, the
-  `xcodebuild` logs and the exported screenshots for seven days as `iPhone-test-results`.
-  A failed test runs once more. When the simulator itself goes down under a test (its
-  host process has crashed on the hosted machine, which kills the app and the test
-  runner), `simulator.sh` runs the tests that were lost again, at most twice; a pass
-  that failed on assertions alone is not repeated.
+The UI tests are not run in CI. `simulator.sh` runs them on a Mac with an iPhone simulator
+and keeps the result bundles, the `xcodebuild` logs and the exported screenshots in
+`artifacts/`. A failed test runs once more. When the simulator itself goes down under a
+test (its host process can crash, which kills the app and the test runner),
+`simulator.sh` runs the tests that were lost again, at most twice; a pass that failed on
+assertions alone is not repeated.
 
 The UI tests run the app in demo mode (`-UITest`, debug builds only): they check the
 two-answer symptom threshold, a canned diagnosis in each result state, saving it to a new
@@ -165,10 +164,10 @@ They use no network and no account.
 
 ## Not checked on a device
 
-The macOS job proves that the app compiles and that the
-demo-mode UI tests pass on a simulator; its `iPhone-test-results` artifact holds a
-screenshot of every main screen. It proves nothing about the following, which need a
-signed build on a phone (what was checked by hand without one is dated in
+The macOS job proves that the app compiles and that the PlantCore tests pass;
+`simulator.sh` on a Mac shows that the demo-mode UI tests pass and keeps a screenshot of
+every main screen. Neither proves anything about the following, which need a signed build
+on a phone (what was checked by hand without one is dated in
 `docs/ROADMAP.md`):
 
 - every screen that talks to the live services: sign-in and registration, token renewal,
